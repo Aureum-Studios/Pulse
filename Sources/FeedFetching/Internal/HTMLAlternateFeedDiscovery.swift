@@ -38,16 +38,25 @@ enum HTMLAlternateFeedDiscovery {
   // MARK: - Feed MIME / path heuristics
 
   static func isFeedMIMEType(_ type: String) -> Bool {
-    let media = type
+    let media = normalizedMediaType(type)
+
+    if media.contains("rss") || media.contains("atom") { return true }
+    if media.contains("json") { return true }  // application/feed+json, application/json
+    return false
+  }
+
+  /// `application/xml` / `text/xml` alone are ambiguous; accept only with path hints.
+  static func isAmbiguousXMLType(_ type: String) -> Bool {
+    let media = normalizedMediaType(type)
+    return media == "application/xml" || media == "text/xml"
+  }
+
+  private static func normalizedMediaType(_ type: String) -> String {
+    type
       .split(separator: ";", maxSplits: 1)
       .first
       .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
       ?? type.lowercased()
-
-    if media.contains("rss") || media.contains("atom") { return true }
-    if media.contains("json") { return true }  // application/feed+json, application/json
-    // Bare application/xml / text/xml are too ambiguous without path hints.
-    return false
   }
 
   static func hrefLooksLikeFeedPath(_ href: String) -> Bool {
@@ -61,7 +70,13 @@ enum HTMLAlternateFeedDiscovery {
 
   private static func isFeedCandidate(mimeType: String?, href: String) -> Bool {
     if let mimeType, !mimeType.isEmpty {
-      return isFeedMIMEType(mimeType)
+      if isFeedMIMEType(mimeType) {
+        return true
+      }
+      if isAmbiguousXMLType(mimeType) {
+        return hrefLooksLikeFeedPath(href)
+      }
+      return false
     }
     return hrefLooksLikeFeedPath(href)
   }

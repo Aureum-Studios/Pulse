@@ -96,4 +96,25 @@ struct HTMLAlternateFeedDiscoveryTests {
     #expect(candidates.count == 1)
     #expect(candidates[0].title == "No Type")
   }
+
+  @Test
+  func applicationXmlAcceptedWhenHrefLooksLikeFeed() {
+    let html = """
+    <link rel="alternate" type="application/xml" href="/feed.xml" title="XML Feed">
+    """
+    let candidates = HTMLAlternateFeedDiscovery.discover(html: html, baseURL: base)
+    #expect(candidates.count == 1)
+    #expect(candidates[0].url.absoluteString == "https://Example.COM/feed.xml")
+    #expect(candidates[0].title == "XML Feed")
+    #expect(candidates[0].mimeType == "application/xml")
+  }
+
+  @Test
+  func textXmlRejectedWhenHrefDoesNotLookLikeFeed() {
+    let html = """
+    <link rel="alternate" type="text/xml" href="/about" title="Not Feed">
+    """
+    let candidates = HTMLAlternateFeedDiscovery.discover(html: html, baseURL: base)
+    #expect(candidates.isEmpty)
+  }
 }
