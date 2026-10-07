@@ -1,9 +1,10 @@
 import Foundation
 
-enum FeedURLNormalizer {
-  /// Lowercases host, strips fragment, drops default ports, strips trailing slash
+/// Canonical feed-URL identity used for `NormalizedFeed.id` and duplicate detection.
+public enum FeedURLNormalizer {
+  /// Lowercases host/scheme, strips fragment, drops default ports, strips trailing slash
   /// (root path becomes empty so `https://example.com/` → `https://example.com`).
-  static func normalize(_ url: URL) -> String {
+  public static func normalize(_ url: URL) -> String {
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
       return url.absoluteString
     }
