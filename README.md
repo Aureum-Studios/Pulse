@@ -1,5 +1,24 @@
 # Pulse
 
-RSS/Atom reader by Aureum Studios (`studios.aureum.pulse`).
+A personal magazine for your RSS feeds. Publisher: aureum.studios · Bundle ID: `studios.aureum.pulse`.
 
-This repository currently scaffolds the **FeedFetching** Swift package module: an HTTP transport seam and an internal FeedKit parser adapter. Broader app shell and domain normalization live in follow-up work.
+## Open in Xcode
+
+Open `Pulse.xcodeproj` (multiplatform app target + local `FeedFetching` package).
+
+Optional regenerate from [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`project.yml` uses `supportedDestinations` so you get one multiplatform `Pulse` target, not split iOS/macOS targets):
+
+```bash
+xcodegen generate
+```
+
+## Package tests
+
+FeedFetching is a Swift package at the repo root:
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift test
+```
+
+(Command Line Tools alone may lack the Swift `Testing` module.)
