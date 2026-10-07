@@ -183,6 +183,50 @@ struct FeedKitParserAdapterTests {
     // Explicitly not the phantom nested 1999-01-01 date.
     #expect(parts.year != 1999)
   }
+
+  /// ISO-8859-1 feed bytes must not mojibake when a recoverable pubDate forces
+  /// a rewrite: declaration is aligned to UTF-8 with the re-emitted body.
+  @Test
+  func parseFeedPreservesLatin1TitleWhenNormalizingDates() throws {
+    let malformed = "2026-10-06 12:00:00"
+    #expect(FeedDateParser.parse(malformed) != nil)
+
+    // Source string uses Unicode; we encode as ISO-8859-1 so é is a single 0xE9
+    // byte (not UTF-8 C3 A9). Declaration claims ISO-8859-1 to match.
+    let xml = """
+    <?xml version="1.0" encoding="ISO-8859-1"?>
+    <rss version="2.0">
+      <channel>
+        <title>Café Feed</title>
+        <link>https://example.com/</link>
+        <item>
+          <title>Café Special</title>
+          <link>https://example.com/cafe</link>
+          <guid>guid-latin1-cafe</guid>
+          <pubDate>\(malformed)</pubDate>
+          <description>latin1 title round-trip</description>
+        </item>
+      </channel>
+    </rss>
+    """
+    let data = try #require(xml.data(using: .isoLatin1))
+    // Sanity: latin1 bytes differ from UTF-8 for Café (é = 0xE9 vs C3 A9).
+    #expect(data != Data(xml.utf8))
+
+    let client = FeedFetchingClient(transport: UnusedTransport())
+    let parsed = try client.parseFeed(data: data, sourceFeedURL: sourceURL)
+    #expect(parsed.title == "Café Feed")
+    let item = try #require(parsed.items.first)
+    #expect(item.title == "Café Special")
+
+    let published = try #require(item.published)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let parts = calendar.dateComponents([.year, .month, .day], from: published)
+    #expect(parts.year == 2026)
+    #expect(parts.month == 10)
+    #expect(parts.day == 6)
+  }
 }
 
 /// Transport that must never be called by parse-only tests.
