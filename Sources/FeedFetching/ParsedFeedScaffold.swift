@@ -5,7 +5,6 @@ public struct ParsedFeedScaffold: Sendable, Equatable {
   public enum Format: String, Sendable, Equatable {
     case rss
     case atom
-    case rdf
     case json
   }
 

@@ -2,7 +2,8 @@ import Foundation
 
 /// Production `HTTPTransport` backed by `URLSession` with Pulse timeout defaults.
 public final class URLSessionHTTPTransport: HTTPTransport, @unchecked Sendable {
-  public let session: URLSession
+  /// Module-internal so tests can assert configuration via `@testable import`; not part of the public surface.
+  let session: URLSession
 
   public init(session: URLSession? = nil) {
     if let session {
