@@ -105,10 +105,10 @@ struct SyncStoreModelTests {
   @Test
   func settingsDefaultsAndUpdate() throws {
     let context = try makeContext()
-    let settings = Settings()
-    context.insert(settings)
+    let settings = try SyncStoreSchema.settings(in: context)
     try context.save()
 
+    #expect(settings.id == Settings.singletonID)
     #expect(settings.refreshIntervalSeconds == Settings.defaultRefreshIntervalSeconds)
     #expect(settings.textSize == Settings.defaultTextSize)
     #expect(settings.showUnreadBadge == Settings.defaultShowUnreadBadge)
@@ -120,12 +120,51 @@ struct SyncStoreModelTests {
     settings.todaySectioningMode = .both
     try context.save()
 
+    let again = try SyncStoreSchema.settings(in: context)
+    #expect(again === settings)
+    #expect(again.refreshIntervalSeconds == 900)
+    #expect(again.textSize == 1.25)
+    #expect(again.showUnreadBadge == false)
+    #expect(again.todaySectioningMode == .both)
+
     let fetched = try context.fetch(FetchDescriptor<Settings>())
     #expect(fetched.count == 1)
-    #expect(fetched[0].refreshIntervalSeconds == 900)
-    #expect(fetched[0].textSize == 1.25)
-    #expect(fetched[0].showUnreadBadge == false)
-    #expect(fetched[0].todaySectioningMode == .both)
+    #expect(fetched[0].id == Settings.singletonID)
+  }
+
+  @Test
+  func settingsFactoryIsIdempotent_andUniqueIdPreventsDuplicateRows() throws {
+    let context = try makeContext()
+    let first = try SyncStoreSchema.settings(in: context)
+    first.refreshIntervalSeconds = 42
+    let second = try SyncStoreSchema.settings(in: context)
+    #expect(first === second)
+    try context.save()
+
+    // Factory path never creates a second row.
+    #expect(try context.fetch(FetchDescriptor<Settings>()).count == 1)
+
+    // A second insert with the same unique id must not leave two rows after save.
+    // SwiftData may throw or coalesce; either way the unique invariant holds.
+    let duplicate = Settings(id: Settings.singletonID, refreshIntervalSeconds: 999)
+    context.insert(duplicate)
+    do {
+      try context.save()
+    } catch {
+      // Uniqueness violation rejected — singleton still the only row.
+    }
+
+    let singletonID = Settings.singletonID
+    let matching = try context.fetch(
+      FetchDescriptor<Settings>(predicate: #Predicate { $0.id == singletonID })
+    )
+    #expect(matching.count == 1)
+    #expect(matching[0].id == Settings.singletonID)
+
+    // Factory still returns a single shared row after the duplicate attempt.
+    let again = try SyncStoreSchema.settings(in: context)
+    #expect(again.id == Settings.singletonID)
+    #expect(try context.fetch(FetchDescriptor<Settings>()).count == 1)
   }
 
   // MARK: - Retention
