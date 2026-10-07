@@ -228,11 +228,3 @@ struct FeedKitParserAdapterTests {
     #expect(parts.day == 6)
   }
 }
-
-/// Transport that must never be called by parse-only tests.
-private struct UnusedTransport: HTTPTransport {
-  func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    Issue.record("parseFeed must not hit the network transport")
-    throw URLError(.notConnectedToInternet)
-  }
-}

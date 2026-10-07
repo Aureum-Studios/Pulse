@@ -95,7 +95,7 @@ struct FeedFetchClientTests {
     )
     let client = FeedFetchingClient(transport: fake)
 
-    let result = try await client.fetch(url: original)
+    let result = try await client.fetch(url: original, validators: nil)
 
     #expect(result.body == .bytes(body))
     #expect(result.requestURL == original)
@@ -122,7 +122,7 @@ struct FeedFetchClientTests {
     )
     let client = FeedFetchingClient(transport: fake)
 
-    let result = try await client.fetch(url: original)
+    let result = try await client.fetch(url: original, validators: nil)
 
     #expect(result.body == .bytes(body))
     #expect(result.finalURL == temporary)
@@ -145,7 +145,7 @@ struct FeedFetchClientTests {
     )
     let client = FeedFetchingClient(transport: fake)
 
-    let result = try await client.fetch(url: original)
+    let result = try await client.fetch(url: original, validators: nil)
 
     #expect(result.permanentURL == permanent)
     #expect(result.finalURL == permanent)
@@ -160,7 +160,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected httpStatus throw")
     } catch let error as FeedFetchError {
       #expect(error == .httpStatus(301))
@@ -176,7 +176,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected httpStatus throw")
     } catch let error as FeedFetchError {
       #expect(error == .httpStatus(500))
@@ -190,7 +190,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected timeout")
     } catch let error as FeedFetchError {
       #expect(error == .timeout)
@@ -204,7 +204,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected dns")
     } catch let error as FeedFetchError {
       guard case .dns = error else {
@@ -221,7 +221,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected tls")
     } catch let error as FeedFetchError {
       guard case .tls = error else {
@@ -238,7 +238,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected CancellationError")
     } catch is CancellationError {
       // Cancelled refresh must stop — not look like DNS and get retried.
@@ -256,7 +256,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected CancellationError")
     } catch is CancellationError {
       // expected
@@ -274,7 +274,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected other")
     } catch let error as FeedFetchError {
       guard case .other = error else {
@@ -293,7 +293,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected other")
     } catch let error as FeedFetchError {
       guard case .other = error else {
@@ -313,7 +313,7 @@ struct FeedFetchClientTests {
     let client = FeedFetchingClient(transport: fake)
 
     do {
-      _ = try await client.fetch(url: url)
+      _ = try await client.fetch(url: url, validators: nil)
       Issue.record("expected other")
     } catch let error as FeedFetchError {
       guard case .other = error else {
@@ -359,10 +359,3 @@ struct FeedFetchClientTests {
   }
 }
 
-/// Transport that must never be called by parse-only tests.
-private struct UnusedTransport: HTTPTransport {
-  func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    Issue.record("parseFeed must not hit the network transport")
-    throw URLError(.notConnectedToInternet)
-  }
-}

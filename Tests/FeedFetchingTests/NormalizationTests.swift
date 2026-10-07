@@ -201,10 +201,3 @@ struct NormalizationTests {
     return String(parts[1])
   }
 }
-
-private struct UnusedTransport: HTTPTransport {
-  func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    Issue.record("parseFeed must not hit the network transport")
-    throw URLError(.notConnectedToInternet)
-  }
-}

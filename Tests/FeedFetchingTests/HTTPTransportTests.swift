@@ -8,22 +8,19 @@ struct HTTPTransportTests {
     let expectedURL = URL(string: "https://example.com/feed.xml")!
     let expectedData = Data("payload".utf8)
     let fake = FakeHTTPTransport(
-      response: FakeHTTPHelpers.response(
+      response: TestHTTPResponse.make(
         url: expectedURL,
-        status: 200,
-        headers: ["Content-Type": "application/rss+xml"],
-        body: expectedData
+        data: expectedData,
+        contentType: "application/rss+xml"
       )
     )
 
     let client = FeedFetchingClient(transport: fake)
+    // Simple overload (no validators label) → HTTPTransportResponse
     let result = try await client.fetch(url: expectedURL)
 
-    #expect(result.body == .bytes(expectedData))
+    #expect(result.data == expectedData)
     #expect(result.response.statusCode == 200)
-    #expect(result.requestURL == expectedURL)
-    #expect(result.finalURL == expectedURL)
-    #expect(result.permanentURL == nil)
     #expect(fake.lastRequest?.url == expectedURL)
     #expect(fake.lastRequest?.value(forHTTPHeaderField: "User-Agent") == HTTPDefaults.userAgent)
   }

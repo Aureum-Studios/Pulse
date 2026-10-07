@@ -2,7 +2,7 @@ import Foundation
 
 /// Production `HTTPTransport` backed by `URLSession` with Pulse timeout defaults.
 ///
-/// Redirect following is owned by `FeedFetchingClient`, so the default session
+/// Redirect following is owned by `FeedHTTPFetcher`, so the default session
 /// refuses URLSession auto-follow via a task delegate.
 public final class URLSessionHTTPTransport: HTTPTransport, @unchecked Sendable {
   /// Module-internal so tests can assert configuration via `@testable import`; not part of the public surface.
