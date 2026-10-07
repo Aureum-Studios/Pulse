@@ -8,22 +8,22 @@ struct HTTPTransportTests {
     let expectedURL = URL(string: "https://example.com/feed.xml")!
     let expectedData = Data("payload".utf8)
     let fake = FakeHTTPTransport(
-      response: HTTPTransportResponse(
-        data: expectedData,
-        response: HTTPURLResponse(
-          url: expectedURL,
-          statusCode: 200,
-          httpVersion: nil,
-          headerFields: ["Content-Type": "application/rss+xml"]
-        )!
+      response: FakeHTTPHelpers.response(
+        url: expectedURL,
+        status: 200,
+        headers: ["Content-Type": "application/rss+xml"],
+        body: expectedData
       )
     )
 
     let client = FeedFetchingClient(transport: fake)
     let result = try await client.fetch(url: expectedURL)
 
-    #expect(result.data == expectedData)
+    #expect(result.body == .bytes(expectedData))
     #expect(result.response.statusCode == 200)
+    #expect(result.requestURL == expectedURL)
+    #expect(result.finalURL == expectedURL)
+    #expect(result.permanentURL == nil)
     #expect(fake.lastRequest?.url == expectedURL)
     #expect(fake.lastRequest?.value(forHTTPHeaderField: "User-Agent") == HTTPDefaults.userAgent)
   }
@@ -39,19 +39,5 @@ struct HTTPTransportTests {
   func urlSessionHTTPTransportAppliesTimeout() {
     let transport = URLSessionHTTPTransport()
     #expect(transport.session.configuration.timeoutIntervalForRequest == HTTPDefaults.requestTimeout)
-  }
-}
-
-private final class FakeHTTPTransport: HTTPTransport, @unchecked Sendable {
-  private let response: HTTPTransportResponse
-  private(set) var lastRequest: URLRequest?
-
-  init(response: HTTPTransportResponse) {
-    self.response = response
-  }
-
-  func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    lastRequest = request
-    return response
   }
 }
