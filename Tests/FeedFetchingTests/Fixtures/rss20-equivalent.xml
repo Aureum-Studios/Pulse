@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>AUR-20 Equivalent Feed</title>
+    <link>https://example.com/</link>
+    <description>Same logical item across formats</description>
+    <item>
+      <title>Equivalent Item</title>
+      <link>https://example.com/posts/equivalent-item</link>
+      <guid isPermaLink="false">aur-20-equiv-item-1</guid>
+      <pubDate>Mon, 06 Oct 2026 12:00:00 GMT</pubDate>
+      <description>Shared summary across formats</description>
+    </item>
+  </channel>
+</rss>

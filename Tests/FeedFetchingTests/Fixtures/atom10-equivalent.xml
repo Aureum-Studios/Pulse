@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>AUR-20 Equivalent Feed</title>
+  <link href="https://example.com/" rel="alternate"/>
+  <id>urn:uuid:aur-20-equivalent-feed</id>
+  <updated>2026-10-06T12:00:00Z</updated>
+  <entry>
+    <title>Equivalent Item</title>
+    <id>aur-20-equiv-item-1</id>
+    <link rel="alternate" href="https://example.com/posts/equivalent-item"/>
+    <updated>2026-10-06T12:00:00Z</updated>
+    <published>2026-10-06T12:00:00Z</published>
+    <summary>Shared summary across formats</summary>
+  </entry>
+</feed>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN"
+  "http://www.rssboard.org/rss-0.91.dtd">
+<rss version="0.91">
+  <channel>
+    <title>AUR-20 Equivalent Feed</title>
+    <link>https://example.com/</link>
+    <description>Same logical item across formats</description>
+    <language>en-us</language>
+    <item>
+      <title>Equivalent Item</title>
+      <link>https://example.com/posts/equivalent-item</link>
+      <guid isPermaLink="false">aur-20-equiv-item-1</guid>
+      <description>Shared summary across formats</description>
+      <pubDate>Mon, 06 Oct 2026 12:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
