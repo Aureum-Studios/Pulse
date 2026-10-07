@@ -97,6 +97,43 @@ struct FeedKitParserAdapterTests {
     #expect(item.id == "https://example.com/feed.xml|json-item-1")
     #expect(item.imageURL?.absoluteString == "https://cdn.example.com/cover.jpg")
   }
+  @Test
+  func parseFeedRecoversMalformedPubDateViaFeedDateParser() throws {
+    // FeedKit's permissive RFC822/3339/ISO parsers leave this pubDate as nil
+    // (space separator, no timezone). FeedDateParser recovers it on the normalize path.
+    let malformed = "2026-10-06 12:00:00"
+    #expect(FeedDateParser.parse(malformed) != nil)
+
+    let rss = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+      <channel>
+        <title>Tolerant Dates</title>
+        <link>https://example.com/</link>
+        <item>
+          <title>Recovered</title>
+          <link>https://example.com/recovered</link>
+          <guid>guid-recovered-date</guid>
+          <pubDate>\(malformed)</pubDate>
+          <description>Date recovered by FeedDateParser</description>
+        </item>
+      </channel>
+    </rss>
+    """
+    let client = FeedFetchingClient(transport: UnusedTransport())
+    let parsed = try client.parseFeed(data: Data(rss.utf8), sourceFeedURL: sourceURL)
+    let item = try #require(parsed.items.first)
+    let published = try #require(item.published)
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let parts = calendar.dateComponents([.year, .month, .day], from: published)
+    #expect(parts.year == 2026)
+    #expect(parts.month == 10)
+    #expect(parts.day == 6)
+  }
+
+
 }
 
 /// Transport that must never be called by parse-only tests.

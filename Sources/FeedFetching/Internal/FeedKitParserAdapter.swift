@@ -8,24 +8,33 @@ struct FeedKitParserAdapter: Sendable {
     case .success(let feed):
       switch feed {
       case .rss(let rss):
-        return mapRSS(rss, sourceFeedURL: sourceFeedURL)
+        return mapRSS(rss, sourceFeedURL: sourceFeedURL, rawData: data)
       case .atom(let atom):
-        return mapAtom(atom, sourceFeedURL: sourceFeedURL)
+        return mapAtom(atom, sourceFeedURL: sourceFeedURL, rawData: data)
       case .json(let json):
-        return mapJSON(json, sourceFeedURL: sourceFeedURL)
+        return mapJSON(json, sourceFeedURL: sourceFeedURL, rawData: data)
       }
     case .failure(let error):
       throw error
     }
   }
 
+  /// Prefer FeedKit's `Date?`; when nil, recover via `FeedDateParser` on the raw string.
+  private func coalesceDate(_ feedKitDate: Date?, raw: String?) -> Date? {
+    feedKitDate ?? FeedDateParser.parse(raw)
+  }
+
   // MARK: - RSS
 
-  private func mapRSS(_ rss: RSSFeed, sourceFeedURL: URL) -> NormalizedFeed {
+  private func mapRSS(_ rss: RSSFeed, sourceFeedURL: URL, rawData: Data) -> NormalizedFeed {
     let feedID = FeedURLNormalizer.normalize(sourceFeedURL)
     let siteURL = URLResolution.resolve(rss.link, against: sourceFeedURL)
     let iconURL = URLResolution.resolve(rss.image?.url, against: sourceFeedURL)
-    let items = (rss.items ?? []).map { mapRSSItem($0, feedID: feedID, sourceFeedURL: sourceFeedURL) }
+    let rawPubDates = RawFeedDateExtractor.rssItemPubDates(from: rawData)
+    let items = (rss.items ?? []).enumerated().map { index, item in
+      let rawPub = index < rawPubDates.count ? rawPubDates[index] : nil
+      return mapRSSItem(item, feedID: feedID, sourceFeedURL: sourceFeedURL, rawPubDate: rawPub)
+    }
     return NormalizedFeed(
       id: feedID,
       format: .rss,
@@ -36,9 +45,14 @@ struct FeedKitParserAdapter: Sendable {
     )
   }
 
-  private func mapRSSItem(_ item: RSSFeedItem, feedID: String, sourceFeedURL: URL) -> NormalizedItem {
+  private func mapRSSItem(
+    _ item: RSSFeedItem,
+    feedID: String,
+    sourceFeedURL: URL,
+    rawPubDate: String?
+  ) -> NormalizedItem {
     let link = URLResolution.resolve(item.link, against: sourceFeedURL)
-    let published = item.pubDate
+    let published = coalesceDate(item.pubDate, raw: rawPubDate)
     let contentHTML = item.content?.contentEncoded
     let summary = item.description
     let local = ItemIdentity.localID(
@@ -75,14 +89,18 @@ struct FeedKitParserAdapter: Sendable {
 
   // MARK: - Atom
 
-  private func mapAtom(_ atom: AtomFeed, sourceFeedURL: URL) -> NormalizedFeed {
+  private func mapAtom(_ atom: AtomFeed, sourceFeedURL: URL, rawData: Data) -> NormalizedFeed {
     let feedID = FeedURLNormalizer.normalize(sourceFeedURL)
     let siteHref = atomAlternateLink(atom.links) ?? atomFirstLink(atom.links)
     let siteURL = URLResolution.resolve(siteHref, against: sourceFeedURL)
     let iconURL =
       URLResolution.resolve(atom.icon, against: sourceFeedURL)
       ?? URLResolution.resolve(atom.logo, against: sourceFeedURL)
-    let items = (atom.entries ?? []).map { mapAtomEntry($0, feedID: feedID, sourceFeedURL: sourceFeedURL) }
+    let rawDates = RawFeedDateExtractor.atomEntryDates(from: rawData)
+    let items = (atom.entries ?? []).enumerated().map { index, entry in
+      let raw = index < rawDates.count ? rawDates[index] : RawFeedDateExtractor.ItemDates()
+      return mapAtomEntry(entry, feedID: feedID, sourceFeedURL: sourceFeedURL, rawDates: raw)
+    }
     return NormalizedFeed(
       id: feedID,
       format: .atom,
@@ -93,11 +111,16 @@ struct FeedKitParserAdapter: Sendable {
     )
   }
 
-  private func mapAtomEntry(_ entry: AtomFeedEntry, feedID: String, sourceFeedURL: URL) -> NormalizedItem {
+  private func mapAtomEntry(
+    _ entry: AtomFeedEntry,
+    feedID: String,
+    sourceFeedURL: URL,
+    rawDates: RawFeedDateExtractor.ItemDates
+  ) -> NormalizedItem {
     let linkString = atomAlternateLink(entry.links) ?? atomFirstLink(entry.links)
     let link = URLResolution.resolve(linkString, against: sourceFeedURL)
-    let published = entry.published
-    let updated = entry.updated
+    let published = coalesceDate(entry.published, raw: rawDates.published)
+    let updated = coalesceDate(entry.updated, raw: rawDates.updated)
     let contentHTML = entry.content?.value
     let summary = entry.summary?.value
     let author = entry.authors?.first?.name
@@ -159,13 +182,17 @@ struct FeedKitParserAdapter: Sendable {
 
   // MARK: - JSON Feed
 
-  private func mapJSON(_ json: JSONFeed, sourceFeedURL: URL) -> NormalizedFeed {
+  private func mapJSON(_ json: JSONFeed, sourceFeedURL: URL, rawData: Data) -> NormalizedFeed {
     let feedID = FeedURLNormalizer.normalize(sourceFeedURL)
     let siteURL = URLResolution.resolve(json.homePageURL, against: sourceFeedURL)
     let iconURL =
       URLResolution.resolve(json.icon, against: sourceFeedURL)
       ?? URLResolution.resolve(json.favicon, against: sourceFeedURL)
-    let items = (json.items ?? []).map { mapJSONItem($0, feedID: feedID, sourceFeedURL: sourceFeedURL) }
+    let rawDates = RawFeedDateExtractor.jsonItemDates(from: rawData)
+    let items = (json.items ?? []).enumerated().map { index, item in
+      let raw = index < rawDates.count ? rawDates[index] : RawFeedDateExtractor.ItemDates()
+      return mapJSONItem(item, feedID: feedID, sourceFeedURL: sourceFeedURL, rawDates: raw)
+    }
     return NormalizedFeed(
       id: feedID,
       format: .json,
@@ -176,10 +203,15 @@ struct FeedKitParserAdapter: Sendable {
     )
   }
 
-  private func mapJSONItem(_ item: JSONFeedItem, feedID: String, sourceFeedURL: URL) -> NormalizedItem {
+  private func mapJSONItem(
+    _ item: JSONFeedItem,
+    feedID: String,
+    sourceFeedURL: URL,
+    rawDates: RawFeedDateExtractor.ItemDates
+  ) -> NormalizedItem {
     let link = URLResolution.resolve(item.url, against: sourceFeedURL)
-    let published = item.datePublished
-    let updated = item.dateModified
+    let published = coalesceDate(item.datePublished, raw: rawDates.published)
+    let updated = coalesceDate(item.dateModified, raw: rawDates.updated)
     let contentHTML = item.contentHtml
     let summary = item.summary ?? item.contentText
     let local = ItemIdentity.localID(
