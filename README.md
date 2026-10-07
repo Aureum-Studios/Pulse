@@ -4,7 +4,7 @@ A personal magazine for your RSS feeds. Publisher: aureum.studios · Bundle ID: 
 
 ## Open in Xcode
 
-Open `Pulse.xcodeproj` (multiplatform app target + local `FeedFetching` package).
+Open `Pulse.xcodeproj` (multiplatform app target + local `FeedFetching` / `SyncStore` packages).
 
 Optional regenerate from [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`project.yml` uses `supportedDestinations` so you get one multiplatform `Pulse` target, not split iOS/macOS targets):
 
@@ -14,7 +14,7 @@ xcodegen generate
 
 ## Package tests
 
-FeedFetching is a Swift package at the repo root:
+FeedFetching and SyncStore are Swift package libraries at the repo root:
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

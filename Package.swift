@@ -12,6 +12,10 @@ let package = Package(
             name: "FeedFetching",
             targets: ["FeedFetching"]
         ),
+        .library(
+            name: "SyncStore",
+            targets: ["SyncStore"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -24,11 +28,21 @@ let package = Package(
             ],
             path: "Sources/FeedFetching"
         ),
+        .target(
+            name: "SyncStore",
+            dependencies: [],
+            path: "Sources/SyncStore"
+        ),
         .testTarget(
             name: "FeedFetchingTests",
             dependencies: ["FeedFetching"],
             path: "Tests/FeedFetchingTests",
             resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "SyncStoreTests",
+            dependencies: ["SyncStore"],
+            path: "Tests/SyncStoreTests"
         ),
     ]
 )
