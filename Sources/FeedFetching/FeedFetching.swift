@@ -18,8 +18,9 @@ public struct FeedFetchingClient: Sendable {
     return try await transport.data(for: request)
   }
 
-  /// Parses feed bytes through the internal FeedKit adapter.
-  public func parseFeed(data: Data) throws -> ParsedFeedScaffold {
-    try parser.parse(data: data)
+  /// Parses feed bytes through the internal FeedKit adapter into a normalized model.
+  /// - Parameter sourceFeedURL: The URL that was fetched; drives feed `id` and relative URL bases.
+  public func parseFeed(data: Data, sourceFeedURL: URL) throws -> NormalizedFeed {
+    try parser.parse(data: data, sourceFeedURL: sourceFeedURL)
   }
 }
