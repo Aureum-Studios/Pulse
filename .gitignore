@@ -4,8 +4,11 @@
 Packages/
 Package.pins
 Package.resolved
-*.xcodeproj
-*.xcworkspace
+# Track Pulse.xcodeproj; ignore user-specific Xcode state
+# *.xcodeproj
+Pulse.xcodeproj/xcuserdata/
+Pulse.xcodeproj/project.xcworkspace/xcuserdata/
+# *.xcworkspace
 xcuserdata/
 DerivedData/
 .DS_Store

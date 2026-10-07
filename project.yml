@@ -1,0 +1,38 @@
+# XcodeGen spec — regenerate with: xcodegen generate
+name: Pulse
+options:
+  bundleIdPrefix: studios.aureum
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+packages:
+  PulsePackage:
+    path: .
+targets:
+  Pulse:
+    type: application
+    platform: [iOS, macOS]
+    sources:
+      - path: Apps/Pulse
+    dependencies:
+      - package: PulsePackage
+        product: FeedFetching
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
+        PRODUCT_NAME: Pulse
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+        # macOS
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
