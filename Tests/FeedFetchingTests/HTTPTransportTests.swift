@@ -16,6 +16,7 @@ struct HTTPTransportTests {
     )
 
     let client = FeedFetchingClient(transport: fake)
+    // Simple overload (no validators label) → HTTPTransportResponse
     let result = try await client.fetch(url: expectedURL)
 
     #expect(result.data == expectedData)
