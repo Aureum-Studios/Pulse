@@ -6,7 +6,7 @@ A personal magazine for your RSS feeds. Publisher: aureum.studios · Bundle ID: 
 
 Open `Pulse.xcodeproj` (multiplatform app target + local `FeedFetching` package).
 
-Optional regenerate from [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+Optional regenerate from [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`project.yml` uses `supportedDestinations` so you get one multiplatform `Pulse` target, not split iOS/macOS targets):
 
 ```bash
 xcodegen generate

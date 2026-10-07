@@ -1,4 +1,6 @@
 # XcodeGen spec — regenerate with: xcodegen generate
+# Use supportedDestinations (not platform: [...]) so XcodeGen emits one multiplatform
+# Pulse target matching the checked-in Pulse.xcodeproj.
 name: Pulse
 options:
   bundleIdPrefix: studios.aureum
@@ -13,7 +15,7 @@ packages:
 targets:
   Pulse:
     type: application
-    platform: [iOS, macOS]
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Apps/Pulse
     dependencies:
@@ -24,6 +26,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
         PRODUCT_NAME: Pulse
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Pulse
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
@@ -32,7 +37,6 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"
-        # macOS
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
