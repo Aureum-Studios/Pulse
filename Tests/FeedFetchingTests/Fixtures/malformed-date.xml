@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Malformed Date Fixture</title>
+    <link>https://example.com/</link>
+    <item>
+      <title>Recovered Date</title>
+      <link>https://example.com/posts/recovered-date</link>
+      <guid>aur-20-malformed-date</guid>
+      <pubDate>2026-10-06 12:00:00</pubDate>
+      <description>Space-separated date recovered by FeedDateParser</description>
+    </item>
+  </channel>
+</rss>

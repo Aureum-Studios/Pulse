@@ -27,7 +27,8 @@ let package = Package(
         .testTarget(
             name: "FeedFetchingTests",
             dependencies: ["FeedFetching"],
-            path: "Tests/FeedFetchingTests"
+            path: "Tests/FeedFetchingTests",
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

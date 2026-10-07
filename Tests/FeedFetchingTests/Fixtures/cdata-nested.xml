@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>CDATA Nested Phantom</title>
+    <link>https://example.com/</link>
+    <item>
+      <title>Outer</title>
+      <link>https://example.com/outer</link>
+      <guid>aur-20-cdata-nested</guid>
+      <pubDate>2026-10-07 15:30:00</pubDate>
+      <description><![CDATA[
+        Copied markup with a fake item:
+        <item>
+          <title>Phantom</title>
+          <pubDate>1999-01-01 00:00:00</pubDate>
+        </item>
+      ]]></description>
+    </item>
+  </channel>
+</rss>

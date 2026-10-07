@@ -1,0 +1,15 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "AUR-20 Equivalent Feed",
+  "home_page_url": "https://example.com/",
+  "feed_url": "https://example.com/feed.json",
+  "items": [
+    {
+      "id": "aur-20-equiv-item-1",
+      "url": "https://example.com/posts/equivalent-item",
+      "title": "Equivalent Item",
+      "content_text": "Shared summary across formats",
+      "date_published": "2026-10-06T12:00:00Z"
+    }
+  ]
+}

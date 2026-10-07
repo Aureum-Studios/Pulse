@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>HTML Entities &amp; Friends</title>
+    <link>https://example.com/</link>
+    <item>
+      <title>Tom &amp; Jerry&#39;s &quot;Adventure&quot;</title>
+      <link>https://example.com/posts/entities</link>
+      <guid>aur-20-html-entities</guid>
+      <pubDate>Mon, 06 Oct 2026 12:00:00 GMT</pubDate>
+      <description>Less than &lt;three&gt; &amp; greater &#x2014; ok</description>
+    </item>
+  </channel>
+</rss>

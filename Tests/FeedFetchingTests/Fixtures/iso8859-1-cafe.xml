@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<rss version="2.0">
+  <channel>
+    <title>Café Feed</title>
+    <link>https://example.com/</link>
+    <item>
+      <title>Café Special</title>
+      <link>https://example.com/cafe</link>
+      <guid>aur-20-latin1-cafe</guid>
+      <pubDate>2026-10-06 12:00:00</pubDate>
+      <description>latin1 title round-trip</description>
+    </item>
+  </channel>
+</rss>
