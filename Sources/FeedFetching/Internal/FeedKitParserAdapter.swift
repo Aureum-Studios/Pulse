@@ -4,14 +4,18 @@ import Foundation
 /// Sole FeedKit import site. Maps FeedKit 9.x results onto `NormalizedFeed`.
 struct FeedKitParserAdapter: Sendable {
   func parse(data: Data, sourceFeedURL: URL) throws -> NormalizedFeed {
-    switch FeedParser(data: data).parse() {
+    // Pre-normalize RSS/Atom date element text so FeedKit populates `Date?`
+    // for recoverable forms. Avoids post-parse index-zip against raw XML.
+    let dataForParse = FeedDateNormalizer.normalizeDates(in: data)
+    switch FeedParser(data: dataForParse).parse() {
     case .success(let feed):
       switch feed {
       case .rss(let rss):
-        return mapRSS(rss, sourceFeedURL: sourceFeedURL, rawData: data)
+        return mapRSS(rss, sourceFeedURL: sourceFeedURL)
       case .atom(let atom):
-        return mapAtom(atom, sourceFeedURL: sourceFeedURL, rawData: data)
+        return mapAtom(atom, sourceFeedURL: sourceFeedURL)
       case .json(let json):
+        // JSON path still coalesces via JSONSerialization (no fragile XML index zip).
         return mapJSON(json, sourceFeedURL: sourceFeedURL, rawData: data)
       }
     case .failure(let error):
@@ -20,20 +24,19 @@ struct FeedKitParserAdapter: Sendable {
   }
 
   /// Prefer FeedKit's `Date?`; when nil, recover via `FeedDateParser` on the raw string.
+  /// Used for JSON Feed only — XML dates are pre-normalized into FeedKit-parseable text.
   private func coalesceDate(_ feedKitDate: Date?, raw: String?) -> Date? {
     feedKitDate ?? FeedDateParser.parse(raw)
   }
 
   // MARK: - RSS
 
-  private func mapRSS(_ rss: RSSFeed, sourceFeedURL: URL, rawData: Data) -> NormalizedFeed {
+  private func mapRSS(_ rss: RSSFeed, sourceFeedURL: URL) -> NormalizedFeed {
     let feedID = FeedURLNormalizer.normalize(sourceFeedURL)
     let siteURL = URLResolution.resolve(rss.link, against: sourceFeedURL)
     let iconURL = URLResolution.resolve(rss.image?.url, against: sourceFeedURL)
-    let rawPubDates = RawFeedDateExtractor.rssItemPubDates(from: rawData)
-    let items = (rss.items ?? []).enumerated().map { index, item in
-      let rawPub = index < rawPubDates.count ? rawPubDates[index] : nil
-      return mapRSSItem(item, feedID: feedID, sourceFeedURL: sourceFeedURL, rawPubDate: rawPub)
+    let items = (rss.items ?? []).map { item in
+      mapRSSItem(item, feedID: feedID, sourceFeedURL: sourceFeedURL)
     }
     return NormalizedFeed(
       id: feedID,
@@ -48,11 +51,10 @@ struct FeedKitParserAdapter: Sendable {
   private func mapRSSItem(
     _ item: RSSFeedItem,
     feedID: String,
-    sourceFeedURL: URL,
-    rawPubDate: String?
+    sourceFeedURL: URL
   ) -> NormalizedItem {
     let link = URLResolution.resolve(item.link, against: sourceFeedURL)
-    let published = coalesceDate(item.pubDate, raw: rawPubDate)
+    let published = item.pubDate
     let contentHTML = item.content?.contentEncoded
     let summary = item.description
     let local = ItemIdentity.localID(
@@ -89,17 +91,15 @@ struct FeedKitParserAdapter: Sendable {
 
   // MARK: - Atom
 
-  private func mapAtom(_ atom: AtomFeed, sourceFeedURL: URL, rawData: Data) -> NormalizedFeed {
+  private func mapAtom(_ atom: AtomFeed, sourceFeedURL: URL) -> NormalizedFeed {
     let feedID = FeedURLNormalizer.normalize(sourceFeedURL)
     let siteHref = atomAlternateLink(atom.links) ?? atomFirstLink(atom.links)
     let siteURL = URLResolution.resolve(siteHref, against: sourceFeedURL)
     let iconURL =
       URLResolution.resolve(atom.icon, against: sourceFeedURL)
       ?? URLResolution.resolve(atom.logo, against: sourceFeedURL)
-    let rawDates = RawFeedDateExtractor.atomEntryDates(from: rawData)
-    let items = (atom.entries ?? []).enumerated().map { index, entry in
-      let raw = index < rawDates.count ? rawDates[index] : RawFeedDateExtractor.ItemDates()
-      return mapAtomEntry(entry, feedID: feedID, sourceFeedURL: sourceFeedURL, rawDates: raw)
+    let items = (atom.entries ?? []).map { entry in
+      mapAtomEntry(entry, feedID: feedID, sourceFeedURL: sourceFeedURL)
     }
     return NormalizedFeed(
       id: feedID,
@@ -114,13 +114,12 @@ struct FeedKitParserAdapter: Sendable {
   private func mapAtomEntry(
     _ entry: AtomFeedEntry,
     feedID: String,
-    sourceFeedURL: URL,
-    rawDates: RawFeedDateExtractor.ItemDates
+    sourceFeedURL: URL
   ) -> NormalizedItem {
     let linkString = atomAlternateLink(entry.links) ?? atomFirstLink(entry.links)
     let link = URLResolution.resolve(linkString, against: sourceFeedURL)
-    let published = coalesceDate(entry.published, raw: rawDates.published)
-    let updated = coalesceDate(entry.updated, raw: rawDates.updated)
+    let published = entry.published
+    let updated = entry.updated
     let contentHTML = entry.content?.value
     let summary = entry.summary?.value
     let author = entry.authors?.first?.name

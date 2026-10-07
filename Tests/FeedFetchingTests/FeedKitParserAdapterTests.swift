@@ -97,10 +97,12 @@ struct FeedKitParserAdapterTests {
     #expect(item.id == "https://example.com/feed.xml|json-item-1")
     #expect(item.imageURL?.absoluteString == "https://cdn.example.com/cover.jpg")
   }
+
   @Test
   func parseFeedRecoversMalformedPubDateViaFeedDateParser() throws {
     // FeedKit's permissive RFC822/3339/ISO parsers leave this pubDate as nil
-    // (space separator, no timezone). FeedDateParser recovers it on the normalize path.
+    // (space separator, no timezone). FeedDateParser recovers it via pre-normalize
+    // so FeedKit sees a canonical RFC 822 string.
     let malformed = "2026-10-06 12:00:00"
     #expect(FeedDateParser.parse(malformed) != nil)
 
@@ -133,7 +135,54 @@ struct FeedKitParserAdapterTests {
     #expect(parts.day == 6)
   }
 
+  /// Nested `<item>…<pubDate>1999-…</pubDate>…</item>` inside CDATA must never
+  /// bind to the outer item. Pre-normalization rewrites only real date elements
+  /// (CDATA masked), so the outer recoverable pubDate wins.
+  @Test
+  func parseFeedIgnoresNestedItemPubDateInsideCDATA() throws {
+    let outerMalformed = "2026-10-07 15:30:00"
+    #expect(FeedDateParser.parse(outerMalformed) != nil)
 
+    let rss = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+      <channel>
+        <title>Nested Phantom Dates</title>
+        <link>https://example.com/</link>
+        <item>
+          <title>Outer</title>
+          <link>https://example.com/outer</link>
+          <guid>guid-outer-nested-cdata</guid>
+          <pubDate>\(outerMalformed)</pubDate>
+          <description><![CDATA[
+            Copied markup with a fake item:
+            <item>
+              <title>Phantom</title>
+              <pubDate>1999-01-01 00:00:00</pubDate>
+            </item>
+          ]]></description>
+        </item>
+      </channel>
+    </rss>
+    """
+    let client = FeedFetchingClient(transport: UnusedTransport())
+    let parsed = try client.parseFeed(data: Data(rss.utf8), sourceFeedURL: sourceURL)
+    #expect(parsed.items.count == 1)
+    let item = try #require(parsed.items.first)
+    #expect(item.title == "Outer")
+    let published = try #require(item.published)
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: published)
+    #expect(parts.year == 2026)
+    #expect(parts.month == 10)
+    #expect(parts.day == 7)
+    #expect(parts.hour == 15)
+    #expect(parts.minute == 30)
+    // Explicitly not the phantom nested 1999-01-01 date.
+    #expect(parts.year != 1999)
+  }
 }
 
 /// Transport that must never be called by parse-only tests.
