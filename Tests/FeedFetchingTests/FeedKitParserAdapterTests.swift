@@ -3,6 +3,8 @@ import Testing
 @testable import FeedFetching
 
 struct FeedKitParserAdapterTests {
+  private let sourceURL = URL(string: "https://example.com/feed.xml")!
+
   @Test
   func parseFeedAcceptsTinyRSSFixture() throws {
     let rss = """
@@ -11,18 +13,29 @@ struct FeedKitParserAdapterTests {
       <channel>
         <title>Pulse RSS Fixture</title>
         <link>https://example.com/</link>
-        <description>Tiny RSS for AUR-16</description>
+        <description>Tiny RSS for AUR-17</description>
         <item>
           <title>Hello</title>
           <link>https://example.com/hello</link>
+          <guid>guid-hello-1</guid>
+          <pubDate>Mon, 06 Oct 2026 12:00:00 GMT</pubDate>
+          <description>A summary</description>
         </item>
       </channel>
     </rss>
     """
     let client = FeedFetchingClient(transport: UnusedTransport())
-    let parsed = try client.parseFeed(data: Data(rss.utf8))
+    let parsed = try client.parseFeed(data: Data(rss.utf8), sourceFeedURL: sourceURL)
     #expect(parsed.format == .rss)
     #expect(parsed.title == "Pulse RSS Fixture")
+    #expect(parsed.id == "https://example.com/feed.xml")
+    #expect(parsed.items.count == 1)
+    let item = try #require(parsed.items.first)
+    #expect(item.title == "Hello")
+    #expect(item.link?.absoluteString == "https://example.com/hello")
+    #expect(item.id == "https://example.com/feed.xml|guid-hello-1")
+    #expect(item.summary == "A summary")
+    #expect(item.published != nil)
   }
 
   @Test
@@ -32,19 +45,57 @@ struct FeedKitParserAdapterTests {
     <feed xmlns="http://www.w3.org/2005/Atom">
       <title>Pulse Atom Fixture</title>
       <link href="https://example.com/"/>
-      <id>urn:uuid:aur-16-atom</id>
+      <id>urn:uuid:aur-17-atom</id>
       <updated>2026-10-06T00:00:00Z</updated>
       <entry>
         <title>Hello</title>
-        <id>urn:uuid:aur-16-entry</id>
+        <id>urn:uuid:aur-17-entry</id>
+        <link rel="alternate" href="https://example.com/hello"/>
         <updated>2026-10-06T00:00:00Z</updated>
+        <published>2026-10-06T00:00:00Z</published>
+        <summary>Atom summary</summary>
+        <author><name>Ada</name></author>
       </entry>
     </feed>
     """
     let client = FeedFetchingClient(transport: UnusedTransport())
-    let parsed = try client.parseFeed(data: Data(atom.utf8))
+    let parsed = try client.parseFeed(data: Data(atom.utf8), sourceFeedURL: sourceURL)
     #expect(parsed.format == .atom)
     #expect(parsed.title == "Pulse Atom Fixture")
+    #expect(parsed.items.count == 1)
+    let item = try #require(parsed.items.first)
+    #expect(item.id == "https://example.com/feed.xml|urn:uuid:aur-17-entry")
+    #expect(item.link?.absoluteString == "https://example.com/hello")
+    #expect(item.author == "Ada")
+    #expect(item.summary == "Atom summary")
+  }
+
+  @Test
+  func parseJSONFeedUsesImageField() throws {
+    let json = """
+    {
+      "version": "https://jsonfeed.org/version/1.1",
+      "title": "Pulse JSON Fixture",
+      "home_page_url": "https://example.com/",
+      "items": [
+        {
+          "id": "json-item-1",
+          "url": "https://example.com/post",
+          "title": "JSON Hello",
+          "content_html": "<p>Hi</p>",
+          "image": "https://cdn.example.com/cover.jpg",
+          "date_published": "2026-10-06T12:00:00Z"
+        }
+      ]
+    }
+    """
+    let client = FeedFetchingClient(transport: UnusedTransport())
+    let parsed = try client.parseFeed(data: Data(json.utf8), sourceFeedURL: sourceURL)
+    #expect(parsed.format == .json)
+    #expect(parsed.title == "Pulse JSON Fixture")
+    let item = try #require(parsed.items.first)
+    #expect(item.id == "https://example.com/feed.xml|json-item-1")
+    #expect(item.imageURL?.absoluteString == "https://cdn.example.com/cover.jpg")
   }
 }
 
