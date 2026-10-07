@@ -21,6 +21,8 @@ targets:
     dependencies:
       - package: PulsePackage
         product: FeedFetching
+      - package: PulsePackage
+        product: SyncStore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
