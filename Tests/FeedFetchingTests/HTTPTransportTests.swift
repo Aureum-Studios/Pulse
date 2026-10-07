@@ -8,14 +8,10 @@ struct HTTPTransportTests {
     let expectedURL = URL(string: "https://example.com/feed.xml")!
     let expectedData = Data("payload".utf8)
     let fake = FakeHTTPTransport(
-      response: HTTPTransportResponse(
+      response: TestHTTPResponse.make(
+        url: expectedURL,
         data: expectedData,
-        response: HTTPURLResponse(
-          url: expectedURL,
-          statusCode: 200,
-          httpVersion: nil,
-          headerFields: ["Content-Type": "application/rss+xml"]
-        )!
+        contentType: "application/rss+xml"
       )
     )
 
@@ -39,19 +35,5 @@ struct HTTPTransportTests {
   func urlSessionHTTPTransportAppliesTimeout() {
     let transport = URLSessionHTTPTransport()
     #expect(transport.session.configuration.timeoutIntervalForRequest == HTTPDefaults.requestTimeout)
-  }
-}
-
-private final class FakeHTTPTransport: HTTPTransport, @unchecked Sendable {
-  private let response: HTTPTransportResponse
-  private(set) var lastRequest: URLRequest?
-
-  init(response: HTTPTransportResponse) {
-    self.response = response
-  }
-
-  func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    lastRequest = request
-    return response
   }
 }
