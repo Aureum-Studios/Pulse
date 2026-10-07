@@ -232,6 +232,117 @@ struct FeedFetchClientTests {
   }
 
   @Test
+  func cancellationErrorPropagatesAsCancellation() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    let fake = FakeHTTPTransport(results: [.failure(CancellationError())])
+    let client = FeedFetchingClient(transport: fake)
+
+    do {
+      _ = try await client.fetch(url: url)
+      Issue.record("expected CancellationError")
+    } catch is CancellationError {
+      // Cancelled refresh must stop — not look like DNS and get retried.
+    } catch let error as FeedFetchError {
+      Issue.record("expected CancellationError, got FeedFetchError.\(error)")
+    } catch {
+      Issue.record("expected CancellationError, got \(error)")
+    }
+  }
+
+  @Test
+  func urlErrorCancelledPropagatesAsCancellation() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    let fake = FakeHTTPTransport(results: [.failure(URLError(.cancelled))])
+    let client = FeedFetchingClient(transport: fake)
+
+    do {
+      _ = try await client.fetch(url: url)
+      Issue.record("expected CancellationError")
+    } catch is CancellationError {
+      // expected
+    } catch let error as FeedFetchError {
+      Issue.record("expected CancellationError, got FeedFetchError.\(error)")
+    } catch {
+      Issue.record("expected CancellationError, got \(error)")
+    }
+  }
+
+  @Test
+  func notConnectedToInternetMapsToOther() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    let fake = FakeHTTPTransport(results: [.failure(URLError(.notConnectedToInternet))])
+    let client = FeedFetchingClient(transport: fake)
+
+    do {
+      _ = try await client.fetch(url: url)
+      Issue.record("expected other")
+    } catch let error as FeedFetchError {
+      guard case .other = error else {
+        Issue.record("expected .other, got \(error)")
+        return
+      }
+    } catch {
+      Issue.record("expected FeedFetchError.other, got \(error)")
+    }
+  }
+
+  @Test
+  func networkConnectionLostMapsToOther() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    let fake = FakeHTTPTransport(results: [.failure(URLError(.networkConnectionLost))])
+    let client = FeedFetchingClient(transport: fake)
+
+    do {
+      _ = try await client.fetch(url: url)
+      Issue.record("expected other")
+    } catch let error as FeedFetchError {
+      guard case .other = error else {
+        Issue.record("expected .other, got \(error)")
+        return
+      }
+    } catch {
+      Issue.record("expected FeedFetchError.other, got \(error)")
+    }
+  }
+
+  @Test
+  func unmappedArbitraryErrorMapsToOther() async throws {
+    struct WeirdTransportError: Error {}
+    let url = URL(string: "https://example.com/feed.xml")!
+    let fake = FakeHTTPTransport(results: [.failure(WeirdTransportError())])
+    let client = FeedFetchingClient(transport: fake)
+
+    do {
+      _ = try await client.fetch(url: url)
+      Issue.record("expected other")
+    } catch let error as FeedFetchError {
+      guard case .other = error else {
+        Issue.record("expected .other, got \(error)")
+        return
+      }
+    } catch {
+      Issue.record("expected FeedFetchError.other, got \(error)")
+    }
+  }
+
+  @Test
+  func mapTransportErrorCancellationDoesNotBecomeDNS() throws {
+    do {
+      _ = try FeedFetchError.mapTransportError(CancellationError())
+      Issue.record("expected CancellationError throw")
+    } catch is CancellationError {
+      // expected
+    }
+
+    do {
+      _ = try FeedFetchError.mapTransportError(URLError(.cancelled))
+      Issue.record("expected CancellationError throw")
+    } catch is CancellationError {
+      // expected
+    }
+  }
+
+  @Test
   func parseFeedBadDataThrowsParse() {
     let client = FeedFetchingClient(transport: UnusedTransport())
     do {

@@ -34,7 +34,7 @@ public struct FeedFetchingClient: Sendable {
       do {
         transportResponse = try await transport.data(for: request)
       } catch {
-        throw FeedFetchError.mapTransportError(error)
+        throw try FeedFetchError.mapTransportError(error)
       }
 
       let status = transportResponse.response.statusCode
