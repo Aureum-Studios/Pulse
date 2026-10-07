@@ -85,11 +85,12 @@ public struct FeedFetchingClient: Sendable {
     }
   }
 
-  /// Parses feed bytes through the internal FeedKit adapter.
+  /// Parses feed bytes through the internal FeedKit adapter into a normalized model.
+  /// - Parameter sourceFeedURL: The URL that was fetched; drives feed `id` and relative URL bases.
   /// Parse failures are wrapped as `FeedFetchError.parse`.
-  public func parseFeed(data: Data) throws -> ParsedFeedScaffold {
+  public func parseFeed(data: Data, sourceFeedURL: URL) throws -> NormalizedFeed {
     do {
-      return try parser.parse(data: data)
+      return try parser.parse(data: data, sourceFeedURL: sourceFeedURL)
     } catch let error as FeedFetchError {
       throw error
     } catch {

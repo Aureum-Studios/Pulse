@@ -346,7 +346,7 @@ struct FeedFetchClientTests {
   func parseFeedBadDataThrowsParse() {
     let client = FeedFetchingClient(transport: UnusedTransport())
     do {
-      _ = try client.parseFeed(data: Data("not a feed".utf8))
+      _ = try client.parseFeed(data: Data("not a feed".utf8), sourceFeedURL: URL(string: "https://example.com/feed.xml")!)
       Issue.record("expected parse error")
     } catch let error as FeedFetchError {
       guard case .parse = error else {
