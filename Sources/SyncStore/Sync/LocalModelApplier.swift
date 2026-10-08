@@ -1,0 +1,177 @@
+import Foundation
+import SwiftData
+
+/// Projects merged records onto the local SwiftData models (the inverse of
+/// ``LocalLibrarySnapshot``). Never touches fetch-only fields (validators, health) or item content.
+/// Does not save the context; the engine owns transaction boundaries.
+@MainActor
+struct LocalModelApplier {
+  let context: ModelContext
+
+  /// Applies `records` (merged versions that differ from what this device had).
+  ///
+  /// `membershipShadows` is every membership this device knows after merging: when a feed or
+  /// folder appears locally, its memberships are restored from it even if they weren't in this batch.
+  func apply(_ records: [SyncRecord], membershipShadows: [MembershipRecord]) throws {
+    var createdFeedURLs: Set<String> = []
+    var createdFolderIDs: Set<String> = []
+    var memberships: [MembershipRecord] = []
+    var itemStates: [ItemStateRecord] = []
+
+    for record in records {
+      switch record {
+      case .settings(let settings):
+        try apply(settings)
+      case .feed(let feed):
+        if try apply(feed) { createdFeedURLs.insert(feed.feedURL) }
+      case .folder(let folder):
+        if try apply(folder) { createdFolderIDs.insert(folder.folderID) }
+      case .membership(let membership):
+        memberships.append(membership)
+      case .itemState(let state):
+        itemStates.append(state)
+      }
+    }
+
+    let restored = membershipShadows.filter {
+      createdFeedURLs.contains($0.feedURL) || createdFolderIDs.contains($0.folderID)
+    }
+    for membership in memberships + restored {
+      try apply(membership)
+    }
+    for state in itemStates {
+      try apply(state)
+    }
+  }
+
+  // MARK: - Per kind
+
+  private func apply(_ record: SettingsRecord) throws {
+    let settings = try SyncStoreSchema.settings(in: context)
+    let values = record.values
+    settings.refreshIntervalSeconds = values.refreshIntervalSeconds
+    settings.textSize = values.textSize
+    settings.showUnreadBadge = values.showUnreadBadge
+    settings.todaySectioningMode = values.todaySectioningMode
+  }
+
+  /// Returns true when the feed was created locally.
+  private func apply(_ record: FeedRecord) throws -> Bool {
+    let existing = try feed(record.feedURL)
+    guard record.isSubscribed.value else {
+      if let existing { try FeedUnsubscription.unsubscribe(existing, in: context) }
+      return false
+    }
+    let feed = existing ?? Feed(normalizedURL: record.feedURL)
+    let values = record.values
+    feed.title = values.title
+    feed.customTitle = values.customTitle
+    feed.siteURL = values.siteURL
+    feed.iconURL = values.iconURL
+    feed.format = values.format
+    guard existing == nil else { return false }
+    context.insert(feed)
+    return true
+  }
+
+  /// Returns true when the folder was created locally.
+  private func apply(_ record: FolderRecord) throws -> Bool {
+    let existing = try folder(record.folderID)
+    guard !record.isDeleted.value else {
+      // `.nullify` drops memberships only; the feeds stay subscribed.
+      if let existing { context.delete(existing) }
+      return false
+    }
+    let values = record.values
+    if let existing {
+      existing.name = values.name
+      existing.sortOrder = values.sortOrder
+      return false
+    }
+    context.insert(Folder(id: record.folderID, name: values.name, sortOrder: values.sortOrder))
+    return true
+  }
+
+  private func apply(_ record: MembershipRecord) throws {
+    guard let folder = try folder(record.folderID), let feed = try feed(record.feedURL) else { return }
+    let isMember = folder.feeds.contains { $0.normalizedURL == record.feedURL }
+    if record.isMember.value && !isMember {
+      folder.feeds.append(feed)
+    } else if !record.isMember.value && isMember {
+      folder.feeds.removeAll { $0.normalizedURL == record.feedURL }
+    }
+  }
+
+  private func apply(_ record: ItemStateRecord) throws {
+    let itemID = record.itemID
+    var descriptor = FetchDescriptor<ItemState>(predicate: #Predicate { $0.itemID == itemID })
+    descriptor.fetchLimit = 1
+    let existing = try context.fetch(descriptor).first
+    let anyFlagSet =
+      record.isRead.value || record.isStarred.value || record.isSavedForLater.value || record.isHidden.value
+    guard existing != nil || anyFlagSet else { return }
+
+    let state: ItemState
+    if let existing {
+      state = existing
+    } else {
+      state = ItemState(itemID: itemID)
+      context.insert(state)
+    }
+    state.isRead = record.isRead.value
+    state.readChangedAt = Self.changedAt(record.isRead.stamp)
+    state.isStarred = record.isStarred.value
+    state.starredChangedAt = Self.changedAt(record.isStarred.stamp)
+    state.isSavedForLater = record.isSavedForLater.value
+    state.savedForLaterChangedAt = Self.changedAt(record.isSavedForLater.stamp)
+    state.isHidden = record.isHidden.value
+    state.hiddenChangedAt = Self.changedAt(record.isHidden.stamp)
+  }
+
+  /// Story 64 invariant: every kept (starred/saved) item with a synced reference has a local
+  /// `Item`. Recreates missing ones as reference-only so they can be listed and re-fetched: on a
+  /// device that never fetched the item, or one whose copy was deleted along with its feed.
+  /// Existing items are left alone. Idempotent.
+  func restoreMissingKeptItems(from states: [ItemStateRecord]) throws {
+    for state in states where state.isKept {
+      guard let reference = state.reference.value else { continue }
+      try insertReferenceItemIfMissing(itemID: state.itemID, reference: reference)
+    }
+  }
+
+  private func insertReferenceItemIfMissing(itemID: String, reference: ItemReference) throws {
+    var descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })
+    descriptor.fetchLimit = 1
+    guard try context.fetch(descriptor).isEmpty else { return }
+    context.insert(
+      Item(
+        id: itemID,
+        title: reference.title,
+        link: reference.link,
+        published: reference.published,
+        updatedAt: reference.updatedAt,
+        summary: reference.summary,
+        retentionStatus: .referenceOnly,
+        feed: try feed(reference.feedURL)
+      )
+    )
+  }
+
+  // MARK: - Lookups
+
+  private static func changedAt(_ stamp: SyncStamp) -> Date? {
+    stamp.isBaseline ? nil : stamp.date
+  }
+
+  private func feed(_ normalizedURL: String) throws -> Feed? {
+    var descriptor = FetchDescriptor<Feed>(predicate: #Predicate { $0.normalizedURL == normalizedURL })
+    descriptor.fetchLimit = 1
+    return try context.fetch(descriptor).first
+  }
+
+  private func folder(_ folderID: String) throws -> Folder? {
+    var descriptor = FetchDescriptor<Folder>(predicate: #Predicate { $0.id == folderID })
+    descriptor.fetchLimit = 1
+    return try context.fetch(descriptor).first
+  }
+}
