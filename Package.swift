@@ -16,6 +16,15 @@ let package = Package(
             name: "SyncStore",
             targets: ["SyncStore"]
         ),
+        .library(
+            name: "OPMLService",
+            targets: ["OPMLService"]
+        ),
+        // Apple platforms only (SwiftData).
+        .library(
+            name: "SyncStoreOPML",
+            targets: ["SyncStoreOPML"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -33,6 +42,18 @@ let package = Package(
             dependencies: [],
             path: "Sources/SyncStore"
         ),
+        .target(
+            name: "OPMLService",
+            dependencies: [],
+            path: "Sources/OPMLService"
+        ),
+        // OPMLLibraryStore conformer over SyncStore's SwiftData models.
+        // Apple platforms only: SwiftData doesn't exist on Linux.
+        .target(
+            name: "SyncStoreOPML",
+            dependencies: ["SyncStore", "OPMLService"],
+            path: "Sources/SyncStoreOPML"
+        ),
         .testTarget(
             name: "FeedFetchingTests",
             dependencies: ["FeedFetching"],
@@ -43,6 +64,24 @@ let package = Package(
             name: "SyncStoreTests",
             dependencies: ["SyncStore"],
             path: "Tests/SyncStoreTests"
+        ),
+        .testTarget(
+            name: "OPMLServiceTests",
+            dependencies: ["OPMLService"],
+            path: "Tests/OPMLServiceTests"
+        ),
+        // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
+        // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
+        .testTarget(
+            name: "OPMLServiceParityTests",
+            dependencies: ["OPMLService", "FeedFetching"],
+            path: "Tests/OPMLServiceParityTests"
+        ),
+        // Apple platforms only (SwiftData).
+        .testTarget(
+            name: "SyncStoreOPMLTests",
+            dependencies: ["SyncStoreOPML", "SyncStore", "OPMLService"],
+            path: "Tests/SyncStoreOPMLTests"
         ),
     ]
 )
