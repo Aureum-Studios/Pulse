@@ -6,14 +6,17 @@ import Testing
 /// AUR-27 — read / starred / saved / hidden state converging across devices (per-field LWW) and
 /// mark-all-read watermarks (AUR-23) across devices.
 ///
-/// **Known gap (AUR-23 → sync):** `Feed.markAllReadBefore` and `Settings.globalMarkAllReadBefore` are
-/// not part of `FeedRecord` / `SettingsRecord`, so a mark-all-read never leaves the device. The
-/// SPEC behaviour ("after mark-all-read, the feed reports zero unread and syncs a watermark") is
-/// written below as `withKnownIssue` tests: they run today, their failures are expected, and once
-/// watermarks are wired into sync records (merged with `advanceMarkAllRead(to:)` /
-/// `advanceGlobalMarkAllRead(to:)`, a max-register, never LWW) Swift Testing reports "known issue
-/// was not recorded" so the wrappers get removed. Tests outside `withKnownIssue` pin behaviour that
-/// must hold both now and after the fix.
+/// **Known gaps, tracked in Linear:**
+/// - AUR-68: `Feed.markAllReadBefore` and `Settings.globalMarkAllReadBefore` are not part of
+///   `FeedRecord` / `SettingsRecord`, so a mark-all-read never leaves the device. The SPEC behaviour
+///   ("after mark-all-read, the feed reports zero unread and syncs a watermark") is written below as
+///   `withKnownIssue` tests. Once watermarks are in sync records (merged with `advanceMarkAllRead(to:)`
+///   / `advanceGlobalMarkAllRead(to:)`, a max-register, never LWW), Swift Testing reports "known issue
+///   was not recorded" and the wrappers get removed.
+/// - AUR-66 (blocks AUR-68): an explicit mark-unread on an item with no prior `ItemState` never syncs.
+///
+/// Each `withKnownIssue` block holds one expectation, so a partial fix shows up. Tests outside
+/// `withKnownIssue` pin behaviour that must hold both now and after the fixes.
 @MainActor
 struct ItemStateAndWatermarkSyncTests {
   private let feedURL = "https://example.com/feed.xml"
@@ -192,7 +195,7 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(onB.readChangedAt == world.clock.now, "the unread's time travels with it")
   }
 
-  /// Second gap found by this suite: an explicit mark-unread on an item that never had state is
+  /// AUR-66, found by this suite: an explicit mark-unread on an item that never had state is
   /// all-default (`isRead == false`), so `SyncChangeCapture` produces no `ItemStateRecord` and its
   /// `readChangedAt` never leaves the device. Harmless while watermarks are device-local; once they
   /// sync, "mark unread after mark-all-read" would show unread here and read everywhere else.
@@ -216,13 +219,15 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(try a.unreadCount(feed: feedURL) == 1, "explicit unread after the watermark wins locally")
     let readChangedAtOnB = try b.itemState(itemID)?.readChangedAt
     let itemStateRecordsInCloud = try await world.cloud.records(of: .itemState).count
-    withKnownIssue("AUR-27 gap: an all-default ItemState (explicit unread) produces no ItemStateRecord") {
+    withKnownIssue("AUR-66: an all-default ItemState (explicit unread) produces no ItemStateRecord") {
       #expect(itemStateRecordsInCloud == 1)
+    }
+    withKnownIssue("AUR-66: so B never learns the unread's readChangedAt") {
       #expect(readChangedAtOnB == world.clock.now)
     }
   }
 
-  // MARK: - Watermarks across devices (SPEC) — known gap until watermarks are in sync records
+  // MARK: - Watermarks across devices (SPEC) — known gap until AUR-68 puts them in sync records
 
   @Test
   func perFeedMarkAllReadOnOneDevice_zeroesThatFeedsUnreadOnAnother() async throws {
@@ -249,8 +254,10 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(try a.unreadCount(feed: feedURL) == 0)
     let watermarkOnB = try b.feed(feedURL)?.markAllReadBefore
     let unreadOnB = try b.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-23 gap: Feed.markAllReadBefore is not in FeedRecord, so it never syncs") {
+    withKnownIssue("AUR-68: Feed.markAllReadBefore is not in FeedRecord, so it never syncs") {
       #expect(watermarkOnB == markedAt)
+    }
+    withKnownIssue("AUR-68: without the synced watermark, B still counts the feed's items as unread") {
       #expect(unreadOnB == 0)
     }
     #expect(try b.unreadCount(feed: otherFeedURL) == 1, "other feeds are unaffected")
@@ -281,8 +288,10 @@ struct ItemStateAndWatermarkSyncTests {
 
     let globalOnB = try b.settings()?.globalMarkAllReadBefore
     let unreadOnB = try b.unreadCount()
-    withKnownIssue("AUR-23 gap: Settings.globalMarkAllReadBefore is not in SettingsRecord, so it never syncs") {
+    withKnownIssue("AUR-68: Settings.globalMarkAllReadBefore is not in SettingsRecord, so it never syncs") {
       #expect(globalOnB == markedAt)
+    }
+    withKnownIssue("AUR-68: without the synced global watermark, B still counts covered items as unread") {
       #expect(unreadOnB == 1, "only the item dated after the watermark")
     }
     #expect(
@@ -311,13 +320,17 @@ struct ItemStateAndWatermarkSyncTests {
     try a.context.save()
     try await world.syncAll([a, b])
 
-    // Must hold now and after the fix: a remote value never moves B's watermark backward.
+    // Forward guard: a remote value never moves B's watermark backward. Today these two can't fail,
+    // because no watermark ever reaches B (AUR-68). Once watermarks sync, they pin the max-register
+    // merge against an LWW regression. The local no-regress rule is covered by SyncStoreWatermarkTests.
     #expect(try b.feed(feedURL)?.markAllReadBefore == newer)
     #expect(try b.settings()?.globalMarkAllReadBefore == newer)
     let feedWatermarkOnA = try a.feed(feedURL)?.markAllReadBefore
     let globalOnA = try a.settings()?.globalMarkAllReadBefore
-    withKnownIssue("AUR-23 gap: watermarks don't sync, so A never learns B's newer watermark") {
+    withKnownIssue("AUR-68: the feed watermark doesn't sync, so A never learns B's newer one") {
       #expect(feedWatermarkOnA == newer)
+    }
+    withKnownIssue("AUR-68: the global watermark doesn't sync, so A never learns B's newer one") {
       #expect(globalOnA == newer)
     }
   }
@@ -338,7 +351,7 @@ struct ItemStateAndWatermarkSyncTests {
     try a.context.save()
     try await world.syncAll(devices)
     let unreadOnBAfterMarkAllRead = try b.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-23 gap: B never receives A's watermark") {
+    withKnownIssue("AUR-68: B never receives A's watermark") {
       #expect(unreadOnBAfterMarkAllRead == 0)
     }
 
@@ -350,7 +363,7 @@ struct ItemStateAndWatermarkSyncTests {
     // Explicit unread strictly after the watermark wins on both devices.
     #expect(try b.unreadCount(feed: feedURL) == 1)
     let unreadOnA = try a.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-27 gap: B's unread on an item with no prior state is all-default and never syncs") {
+    withKnownIssue("AUR-66: B's unread on an item with no prior state is all-default and never syncs") {
       #expect(unreadOnA == 1)
     }
   }

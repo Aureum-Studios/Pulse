@@ -167,8 +167,9 @@ struct OPMLFixtureSyncTests {
   // MARK: - Same file imported on two devices before they first sync
 
   /// Feeds are keyed by normalized URL, so they merge. Folders are keyed by a per-device UUID, so the
-  /// same folder names created offline on two devices stay separate folders after sync (AUR-27 open
-  /// question; recorded as a known issue rather than decided here). Nothing is lost either way.
+  /// same folder names created offline on two devices stay separate folders after sync. Whether they
+  /// should merge by name is a product decision (AUR-67), recorded here as a known issue rather than
+  /// decided. Nothing is lost either way.
   @Test
   func sameFileImportedOnTwoDevicesBeforeFirstSync_feedsMerge_foldersDuplicate() async throws {
     let fixture = OPMLFixture.libraryNested
@@ -191,7 +192,7 @@ struct OPMLFixtureSyncTests {
     #expect(try await world.cloud.records(of: .feed).count == expected.feeds.count)
 
     let folderNames = try devices[0].folders().map(\.name)
-    withKnownIssue("AUR-27 open question: same-named folders created on two devices don't merge") {
+    withKnownIssue("AUR-67: same-named folders created on two devices don't merge") {
       #expect(folderNames.count == expected.folders.count)
     }
     // An export from such a library still re-imports into one folder per name.

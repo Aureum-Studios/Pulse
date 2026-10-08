@@ -166,6 +166,8 @@ struct MultiDeviceLibrarySyncTests {
     }
 
     // Only an explicit, newer subscribe brings it back; it comes back unfiled on every device.
+    // That pins current behaviour, which the SPEC doesn't require either way. Whether a re-subscribe
+    // should restore the feed's previous folders is an open product question (no issue filed yet).
     world.clock.advance()
     try c.subscribe(feedURL, title: "Example")
     try c.engine.captureLocalChanges()
@@ -173,7 +175,7 @@ struct MultiDeviceLibrarySyncTests {
 
     for device in devices {
       let back = try #require(try device.feed(feedURL))
-      #expect(back.folders.isEmpty)
+      #expect(back.folders.isEmpty, "current behaviour: a re-subscribed feed is unfiled")
     }
     try world.expectConverged(devices)
   }
