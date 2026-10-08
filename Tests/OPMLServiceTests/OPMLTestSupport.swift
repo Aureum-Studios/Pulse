@@ -8,11 +8,11 @@ struct LibraryView: Equatable, CustomStringConvertible {
     let title: String?
     let customTitle: String?
     let siteURL: String?
-    let folders: Set<OPMLFolderPath>
+    let folders: Set<String>
   }
 
   let feeds: Set<FeedView>
-  let folders: Set<OPMLFolderPath>
+  let folders: Set<String>
 
   init(_ snapshot: OPMLLibrarySnapshot) {
     feeds = Set(snapshot.feeds.map {
@@ -29,9 +29,9 @@ struct LibraryView: Equatable, CustomStringConvertible {
 
   var description: String {
     let feedLines = feeds.sorted { $0.url < $1.url }.map {
-      "\($0.url) title=\($0.title ?? "nil") custom=\($0.customTitle ?? "nil") site=\($0.siteURL ?? "nil") folders=\($0.folders.map(\.description).sorted())"
+      "\($0.url) title=\($0.title ?? "nil") custom=\($0.customTitle ?? "nil") site=\($0.siteURL ?? "nil") folders=\($0.folders.sorted())"
     }
-    return (feedLines + ["folders: \(folders.map(\.description).sorted())"]).joined(separator: "\n")
+    return (feedLines + ["folders: \(folders.sorted())"]).joined(separator: "\n")
   }
 }
 
@@ -65,10 +65,10 @@ actor FailingStore: OPMLLibraryStore {
 
   private let inner = InMemoryOPMLLibraryStore()
   private let failingInserts: Set<String>
-  private let failingFolders: Set<OPMLFolderPath>
+  private let failingFolders: Set<String>
   private let failingLinks: Set<String>
 
-  init(failingInserts: Set<String> = [], failingFolders: Set<OPMLFolderPath> = [], failingLinks: Set<String> = []) {
+  init(failingInserts: Set<String> = [], failingFolders: Set<String> = [], failingLinks: Set<String> = []) {
     self.failingInserts = failingInserts
     self.failingFolders = failingFolders
     self.failingLinks = failingLinks
@@ -83,14 +83,43 @@ actor FailingStore: OPMLLibraryStore {
     return await inner.insertFeedIfAbsent(feed)
   }
 
-  func ensureFolder(_ path: OPMLFolderPath) async throws -> Bool {
-    if failingFolders.contains(path) { throw Boom() }
-    return await inner.ensureFolder(path)
+  func ensureFolder(named name: String) async throws -> Bool {
+    if failingFolders.contains(where: { OPMLFolderName.key($0) == OPMLFolderName.key(name) }) { throw Boom() }
+    return await inner.ensureFolder(named: name)
   }
 
-  func linkFeed(normalizedURL: String, toFolder path: OPMLFolderPath) async throws -> Bool {
+  func linkFeed(normalizedURL: String, toFolderNamed name: String) async throws -> Bool {
     if failingLinks.contains(normalizedURL) { throw Boom() }
-    return await inner.linkFeed(normalizedURL: normalizedURL, toFolder: path)
+    return await inner.linkFeed(normalizedURL: normalizedURL, toFolderNamed: name)
+  }
+}
+
+/// In-memory store that counts every write call, to prove re-import makes none.
+actor RecordingStore: OPMLLibraryStore {
+  private let inner: InMemoryOPMLLibraryStore
+  private(set) var writeCalls = 0
+
+  init(snapshot: OPMLLibrarySnapshot = OPMLLibrarySnapshot()) {
+    inner = InMemoryOPMLLibraryStore(snapshot: snapshot)
+  }
+
+  func librarySnapshot() async throws -> OPMLLibrarySnapshot {
+    await inner.librarySnapshot()
+  }
+
+  func insertFeedIfAbsent(_ feed: OPMLFeed) async throws -> OPMLInsertResult {
+    writeCalls += 1
+    return await inner.insertFeedIfAbsent(feed)
+  }
+
+  func ensureFolder(named name: String) async throws -> Bool {
+    writeCalls += 1
+    return await inner.ensureFolder(named: name)
+  }
+
+  func linkFeed(normalizedURL: String, toFolderNamed name: String) async throws -> Bool {
+    writeCalls += 1
+    return await inner.linkFeed(normalizedURL: normalizedURL, toFolderNamed: name)
   }
 }
 

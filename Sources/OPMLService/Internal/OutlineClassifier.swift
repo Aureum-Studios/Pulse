@@ -10,7 +10,7 @@ enum OutlineClassifier {
     case feedMissingURL
     /// A non-subscription outline such as `type="link"` / `type="include"` with a `url`.
     case notAFeed
-    /// A folder; a `nil` name is transparent (children go to the parent folder).
+    /// A folder; a `nil` name is transparent (children keep the enclosing folders).
     case folder(name: String?)
     /// Nothing to import (nameless, URL-less, childless).
     case ignored

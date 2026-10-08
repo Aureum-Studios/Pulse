@@ -16,7 +16,7 @@ struct OPMLExportTests {
         )),
         .init(
           feed: OPMLFeed(normalizedURL: "https://www.swift.org/atom.xml", title: "Swift.org"),
-          folders: [["Tech", "Swift"]]
+          folders: ["Tech", "Swift"]
         ),
         .init(
           feed: OPMLFeed(
@@ -24,19 +24,19 @@ struct OPMLExportTests {
             title: "Tom & Jerry's <Blog> \"quoted\"",
             siteURL: "https://example.com"
           ),
-          folders: [["Tech"], ["Fun & Games"]]
+          folders: ["Tech", "Fun & Games"]
         ),
         .init(
           feed: OPMLFeed(normalizedURL: "https://sixcolors.com/feed", title: "Six Colors", customTitle: "6C"),
-          folders: [["Tech"]]
+          folders: ["Tech"]
         ),
       ],
-      folders: [["Tech"], ["Tech", "Swift"], ["Fun & Games"], ["Empty"]]
+      folders: ["Tech", "Swift", "Fun & Games", "Empty"]
     )
   }
 
   @Test
-  func exportsOPML20WithFoldersCustomTitlesAndEscaping() async throws {
+  func exportsFlatOPML20WithFoldersCustomTitlesAndEscaping() async throws {
     let store = InMemoryOPMLLibraryStore(snapshot: richLibrary)
     let service = OPMLService(store: store)
 
@@ -52,11 +52,12 @@ struct OPMLExportTests {
       </head>
       <body>
         <outline text="Tech" title="Tech">
-          <outline text="Swift" title="Swift">
-            <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
-          </outline>
+          <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
           <outline type="rss" text="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" title="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" xmlUrl="https://example.com/feed?a=1&amp;b=2" htmlUrl="https://example.com"/>
           <outline type="rss" text="6C" title="Six Colors" xmlUrl="https://sixcolors.com/feed"/>
+        </outline>
+        <outline text="Swift" title="Swift">
+          <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
         </outline>
         <outline text="Fun &amp; Games" title="Fun &amp; Games">
           <outline type="rss" text="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" title="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" xmlUrl="https://example.com/feed?a=1&amp;b=2" htmlUrl="https://example.com"/>
@@ -86,11 +87,50 @@ struct OPMLExportTests {
     let summary = try await OPMLService(store: destination).importOPML(exported)
 
     #expect(summary.added == 4)
-    #expect(summary.skipped == 1)  // the feed filed in two folders
+    #expect(summary.skipped == 2)  // two feeds are each repeated in a second folder
     #expect(summary.failed == 0)
     let original = LibraryView(await source.librarySnapshot())
     let roundTripped = LibraryView(await destination.librarySnapshot())
     #expect(roundTripped == original, "\n\(roundTripped)\n---\n\(original)")
+  }
+
+  @Test
+  func nestedImportExportsFlatAndRoundTrips() async throws {
+    let nested = opml("""
+      <outline text="Tech">
+        <outline text="Verge" xmlUrl="https://www.theverge.com/rss/index.xml"/>
+        <outline text="Swift">
+          <outline text="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
+        </outline>
+      </outline>
+      <outline text="Empty"/>
+    """)
+    let first = InMemoryOPMLLibraryStore()
+    _ = try await OPMLService(store: first).importOPML(nested)
+
+    let xml = try await OPMLService(store: first).exportOPMLString(now: fixedNow)
+    let body = xml.components(separatedBy: "<body>\n")[1].components(separatedBy: "  </body>")[0]
+    #expect(body == """
+        <outline text="Tech" title="Tech">
+          <outline type="rss" text="Verge" title="Verge" xmlUrl="https://www.theverge.com/rss/index.xml"/>
+          <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
+        </outline>
+        <outline text="Swift" title="Swift">
+          <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
+        </outline>
+        <outline text="Empty" title="Empty"/>
+
+    """)
+
+    let second = RecordingStore()
+    _ = try await OPMLService(store: second).importOPML(Data(xml.utf8))
+    #expect(LibraryView(try await second.librarySnapshot()) == LibraryView(await first.librarySnapshot()))
+
+    // Our flat export re-imported into the library it came from: zero writes.
+    let writes = await second.writeCalls
+    _ = try await OPMLService(store: second).importOPML(Data(xml.utf8))
+    _ = try await OPMLService(store: second).importOPML(nested)
+    #expect(await second.writeCalls == writes)
   }
 
   @Test

@@ -24,12 +24,12 @@ struct OPMLImportTests {
     #expect(summary.added == 4)
     #expect(summary.skipped == 0)
     #expect(summary.failed == 0)
-    #expect(summary.foldersCreated == 3)
-    #expect(summary.membershipsCreated == 3)
+    #expect(summary.foldersCreated == 3)  // Tech, Swift, Empty Folder
+    #expect(summary.membershipsCreated == 5)  // Verge→Tech; Swift.org and Sundell → Tech + Swift
     #expect(summary.recoveredFromMalformedXML == false)
 
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["Tech"], ["Tech", "Swift"], ["Empty Folder"]])
+    #expect(snapshot.folders == ["Tech", "Swift", "Empty Folder"])
 
     let fireball = try #require(snapshot.entry("https://daringfireball.net/feeds/main"))
     #expect(fireball.folders.isEmpty)
@@ -37,9 +37,9 @@ struct OPMLImportTests {
     #expect(fireball.feed.customTitle == nil)
     #expect(fireball.feed.siteURL == "https://daringfireball.net/")
 
-    #expect(snapshot.entry("https://www.theverge.com/rss/index.xml")?.folders == [["Tech"]])
-    #expect(snapshot.entry("https://www.swift.org/atom.xml")?.folders == [["Tech", "Swift"]])
-    #expect(snapshot.entry("https://www.swiftbysundell.com/rss")?.folders == [["Tech", "Swift"]])
+    #expect(snapshot.entry("https://www.theverge.com/rss/index.xml")?.folders == ["Tech"])
+    #expect(snapshot.entry("https://www.swift.org/atom.xml")?.folders == ["Tech", "Swift"])
+    #expect(snapshot.entry("https://www.swiftbysundell.com/rss")?.folders == ["Tech", "Swift"])
     #expect(snapshot.entry("https://www.swift.org/atom.xml")?.feed.title == "Swift.org")
   }
 
@@ -84,7 +84,7 @@ struct OPMLImportTests {
     #expect(summary.added == 2)
     let snapshot = await store.librarySnapshot()
     #expect(snapshot.entry("http://feeds.bbci.co.uk/news/rss.xml")?.feed.title == "BBC")
-    #expect(snapshot.entry("http://feeds.bbci.co.uk/news/rss.xml")?.folders == [["News"]])
+    #expect(snapshot.entry("http://feeds.bbci.co.uk/news/rss.xml")?.folders == ["News"])
     #expect(snapshot.entry("https://www.nasa.gov/rss/dyn/breaking_news.rss")?.folders == [])
   }
 
@@ -111,7 +111,7 @@ struct OPMLImportTests {
     let snapshot = await store.librarySnapshot()
     #expect(snapshot.feeds.count == 1)
     let feed = try #require(snapshot.entry("https://sixcolors.com/feed"))
-    #expect(Set(feed.folders) == [["Apple"], ["Mac"]])
+    #expect(Set(feed.folders) == ["Apple", "Mac"])
     #expect(feed.feed.title == "6to5")  // first occurrence wins
   }
 
@@ -121,10 +121,10 @@ struct OPMLImportTests {
       feeds: [
         .init(
           feed: OPMLFeed(normalizedURL: "https://www.theverge.com/rss/index.xml", title: "The Verge", customTitle: "Verge"),
-          folders: [["tech"]]
+          folders: ["tech"]
         ),
       ],
-      folders: [["tech"]]
+      folders: ["tech"]
     ))
     let (service, _) = makeService(store)
 
@@ -145,12 +145,12 @@ struct OPMLImportTests {
     #expect(summary.membershipsCreated == 2)  // Ars→tech, Verge→Mobile
 
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["tech"], ["Mobile"]])
+    #expect(snapshot.folders == ["tech", "Mobile"])
     let verge = try #require(snapshot.entry("https://www.theverge.com/rss/index.xml"))
     #expect(verge.feed.customTitle == "Verge")
     #expect(verge.feed.title == "The Verge")
-    #expect(verge.folders == [["tech"], ["Mobile"]])
-    #expect(snapshot.entry("https://feeds.arstechnica.com/arstechnica/index")?.folders == [["tech"]])
+    #expect(verge.folders == ["tech", "Mobile"])
+    #expect(snapshot.entry("https://feeds.arstechnica.com/arstechnica/index")?.folders == ["tech"])
   }
 
   @Test
@@ -193,24 +193,26 @@ struct OPMLImportTests {
 
   @Test
   func folderStoreErrorsBecomeTypedWarnings() async throws {
-    let store = FailingStore(failingFolders: [["Broken"]], failingLinks: ["https://example.com/unlinked.xml"])
+    let store = FailingStore(failingFolders: ["Broken"], failingLinks: ["https://example.com/unlinked.xml"])
     let service = OPMLService(store: store)
 
     let summary = try await service.importOPML(opml("""
       <outline text="Broken">
         <outline text="In broken" xmlUrl="https://example.com/in-broken.xml"/>
       </outline>
+      <outline text="broken">
+        <outline text="In broken again" xmlUrl="https://example.com/in-broken-2.xml"/>
+      </outline>
       <outline text="Fine">
         <outline text="Unlinked" xmlUrl="https://example.com/unlinked.xml"/>
       </outline>
     """))
 
-    #expect(summary.added == 2)
+    #expect(summary.added == 3)
     #expect(summary.failed == 0)
-    #expect(summary.warnings == [
-      .folderNotCreated(folder: ["Broken"], error: boom(.ensureFolder)),
-      .folderNotCreated(folder: ["Broken"], error: boom(.ensureFolder)),
-      .folderLinkFailed(normalizedURL: "https://example.com/unlinked.xml", folder: ["Fine"], error: boom(.linkFeed)),
+    #expect(summary.warnings == [  // the failed folder is reported (and attempted) once
+      .folderNotCreated(name: "Broken", error: boom(.ensureFolder)),
+      .folderLinkFailed(normalizedURL: "https://example.com/unlinked.xml", folder: "Fine", error: boom(.linkFeed)),
     ])
     let snapshot = try await store.librarySnapshot()
     #expect(snapshot.entry("https://example.com/in-broken.xml")?.folders == [])
@@ -235,13 +237,57 @@ struct OPMLImportTests {
     #expect(summary.failed == 4)
     #expect(summary.failures.map(\.reason) == Array(repeating: .missingURL, count: 4))
     #expect(summary.failures.map(\.name) == ["No URL", "Site only", "Untyped site only", "Empty xmlUrl"])
-    #expect(summary.failures.allSatisfy { $0.folder == ["News"] && $0.rawURL == nil })
+    #expect(summary.failures.allSatisfy { $0.folders == ["News"] && $0.rawURL == nil })
     #expect(summary.foldersCreated == 1)
-    #expect(await store.librarySnapshot().folders == [["News"]])
+    #expect(await store.librarySnapshot().folders == ["News"])
   }
 
   @Test
-  func folderNestingDeeperThanCapIsFlattenedWithWarning() async throws {
+  func everyAncestorBecomesAFlatFolderWithCaseInsensitiveNames() async throws {
+    let (service, store) = makeService()
+
+    let summary = try await service.importOPML(opml("""
+      <outline text="Tech">
+        <outline text="Swift">
+          <outline text="tech">
+            <outline text="Deep" xmlUrl="https://example.com/deep.xml"/>
+          </outline>
+        </outline>
+        <outline text=" SWIFT ">
+          <outline text="Other" xmlUrl="https://example.com/other.xml"/>
+        </outline>
+      </outline>
+      <outline text="swift">
+        <outline text="Deep again" xmlUrl="https://example.com/deep.xml"/>
+      </outline>
+    """))
+
+    #expect(summary.added == 2)
+    #expect(summary.skipped == 1)
+    #expect(summary.foldersCreated == 2)  // "Tech" and "Swift"; "tech"/" SWIFT "/"swift" reuse them
+    #expect(summary.membershipsCreated == 4)  // Deep→Tech,Swift; Other→Tech,Swift
+    let snapshot = await store.librarySnapshot()
+    #expect(snapshot.folders == ["Tech", "Swift"])
+    #expect(snapshot.entry("https://example.com/deep.xml")?.folders == ["Tech", "Swift"])
+    #expect(snapshot.entry("https://example.com/other.xml")?.folders == ["Tech", "Swift"])
+  }
+
+  @Test
+  func reimportOfNestedFileMakesZeroWrites() async throws {
+    let store = RecordingStore()
+    let service = OPMLService(store: store)
+    _ = try await service.importOPML(library)
+    let writesAfterFirst = await store.writeCalls
+    #expect(writesAfterFirst == 4 + 3 + 5)  // feeds + folders + memberships
+
+    let second = try await service.importOPML(library)
+
+    #expect(second.added == 0)
+    #expect(await store.writeCalls == writesAfterFirst)
+  }
+
+  @Test
+  func feedsGetAtMostMaxFolderDepthAncestorFolders() async throws {
     let depth = OPMLService.maxFolderDepth + 6
     let body = (0..<depth).map { "<outline text=\"L\($0)\">" }.joined()
       + #"<outline text="Deep" xmlUrl="https://example.com/deep.xml"/>"#
@@ -250,11 +296,15 @@ struct OPMLImportTests {
 
     let summary = try await service.importOPML(opml(body))
 
-    let kept = OPMLFolderPath((0..<OPMLService.maxFolderDepth).map { "L\($0)" })
+    let kept = (0..<OPMLService.maxFolderDepth).map { "L\($0)" }
+    let skipped = (OPMLService.maxFolderDepth..<depth).map { "L\($0)" }
     #expect(summary.recoveredFromMalformedXML == false)
     #expect(summary.added == 1)
     #expect(summary.foldersCreated == OPMLService.maxFolderDepth)
-    #expect(summary.warnings == [.folderNestingTooDeep(folder: kept, maxDepth: OPMLService.maxFolderDepth)])
-    #expect(await store.librarySnapshot().entry("https://example.com/deep.xml")?.folders == [kept])
+    #expect(summary.membershipsCreated == OPMLService.maxFolderDepth)
+    #expect(summary.warnings == skipped.map { .folderNestingTooDeep(skippedFolder: $0, maxDepth: OPMLService.maxFolderDepth) })
+    let snapshot = await store.librarySnapshot()
+    #expect(snapshot.folders == kept)
+    #expect(snapshot.entry("https://example.com/deep.xml")?.folders == kept)
   }
 }

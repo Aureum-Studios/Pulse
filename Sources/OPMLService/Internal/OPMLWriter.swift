@@ -2,43 +2,34 @@ import Foundation
 
 /// Renders a library snapshot as an OPML 2.0 document.
 enum OPMLWriter {
-  private final class FolderNode {
-    let name: String
-    var subfolders: [FolderNode] = []
-    var feeds: [OPMLFeed] = []
-
-    init(name: String) {
-      self.name = name
-    }
-
-    func child(named name: String) -> FolderNode {
-      if let existing = subfolders.first(where: { $0.name == name }) {
-        return existing
-      }
-      let node = FolderNode(name: name)
-      subfolders.append(node)
-      return node
-    }
-  }
-
+  /// Flat output: one top-level outline per folder (store order) holding its feeds (store order),
+  /// then unfiled feeds. A feed in several folders is repeated in each.
   static func render(_ snapshot: OPMLLibrarySnapshot, title: String, dateCreated: Date) -> String {
-    let root = FolderNode(name: "")
-    func node(for path: OPMLFolderPath) -> FolderNode {
-      path.components.reduce(root) { $0.child(named: $1) }
+    var folderOrder: [String] = []
+    var feedsByFolderKey: [String: [OPMLFeed]] = [:]
+    func register(_ name: String) -> String {
+      let key = OPMLFolderName.key(name)
+      if feedsByFolderKey[key] == nil {
+        feedsByFolderKey[key] = []
+        folderOrder.append(name)
+      }
+      return key
     }
 
-    for path in snapshot.folders where !path.isRoot {
-      _ = node(for: path)
+    for name in snapshot.folders {
+      _ = register(name)
     }
     var unfiled: [OPMLFeed] = []
     for entry in snapshot.feeds {
-      let folders = entry.folders.filter { !$0.isRoot }
-      if folders.isEmpty {
-        unfiled.append(entry.feed)
+      var seen = Set<String>()
+      for name in entry.folders {
+        let key = register(name)
+        if seen.insert(key).inserted {
+          feedsByFolderKey[key, default: []].append(entry.feed)
+        }
       }
-      var seen = Set<OPMLFolderPath>()
-      for path in folders where seen.insert(path).inserted {
-        node(for: path).feeds.append(entry.feed)
+      if seen.isEmpty {
+        unfiled.append(entry.feed)
       }
     }
 
@@ -52,8 +43,18 @@ enum OPMLWriter {
       "  </head>",
       "  <body>",
     ]
-    for folder in root.subfolders {
-      appendFolder(folder, depth: 2, to: &lines)
+    for name in folderOrder {
+      let feeds = feedsByFolderKey[OPMLFolderName.key(name)] ?? []
+      let escaped = escape(name)
+      if feeds.isEmpty {
+        lines.append(#"    <outline text="\#(escaped)" title="\#(escaped)"/>"#)
+        continue
+      }
+      lines.append(#"    <outline text="\#(escaped)" title="\#(escaped)">"#)
+      for feed in feeds {
+        lines.append(feedLine(feed, depth: 3))
+      }
+      lines.append("    </outline>")
     }
     for feed in unfiled {
       lines.append(feedLine(feed, depth: 2))
@@ -61,23 +62,6 @@ enum OPMLWriter {
     lines.append("  </body>")
     lines.append("</opml>")
     return lines.joined(separator: "\n") + "\n"
-  }
-
-  private static func appendFolder(_ folder: FolderNode, depth: Int, to lines: inout [String]) {
-    let indent = String(repeating: "  ", count: depth)
-    let name = escape(folder.name)
-    if folder.subfolders.isEmpty, folder.feeds.isEmpty {
-      lines.append(#"\#(indent)<outline text="\#(name)" title="\#(name)"/>"#)
-      return
-    }
-    lines.append(#"\#(indent)<outline text="\#(name)" title="\#(name)">"#)
-    for subfolder in folder.subfolders {
-      appendFolder(subfolder, depth: depth + 1, to: &lines)
-    }
-    for feed in folder.feeds {
-      lines.append(feedLine(feed, depth: depth + 1))
-    }
-    lines.append("\(indent)</outline>")
   }
 
   /// `text` = what the user sees (custom title wins); `title` = the feed's own title, per the

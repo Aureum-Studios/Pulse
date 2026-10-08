@@ -117,8 +117,8 @@ struct OPMLMalformedInputTests {
     #expect(summary.recoveredFromMalformedXML)
     #expect(summary.added == 2)
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["Folder"]])
-    #expect(snapshot.feeds.allSatisfy { $0.folders == [["Folder"]] })
+    #expect(snapshot.folders == ["Folder"])
+    #expect(snapshot.feeds.allSatisfy { $0.folders == ["Folder"] })
   }
 
   @Test
@@ -139,8 +139,8 @@ struct OPMLMalformedInputTests {
     #expect(summary.added == 2)
     #expect(summary.recoveredFromMalformedXML)
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["News"]])
-    #expect(snapshot.entry("https://example.com/b.xml")?.folders == [["News"]])
+    #expect(snapshot.folders == ["News"])
+    #expect(snapshot.entry("https://example.com/b.xml")?.folders == ["News"])
   }
 
   @Test
@@ -241,9 +241,9 @@ struct OPMLMalformedInputTests {
     #expect(first.failed == 2)  // "not a url at all", empty xmlUrl
     #expect(first.foldersCreated == 2)
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["Tech & Science"], ["News"]])
-    #expect(Set(snapshot.entry("https://feeds.arstechnica.com/arstechnica/index")?.folders ?? []) == [["Tech & Science"], ["News"]])
-    #expect(snapshot.entry("http://feeds.bbci.co.uk/news/rss.xml")?.folders == [["News"]])
+    #expect(snapshot.folders == ["Tech & Science", "News"])
+    #expect(Set(snapshot.entry("https://feeds.arstechnica.com/arstechnica/index")?.folders ?? []) == ["Tech & Science", "News"])
+    #expect(snapshot.entry("http://feeds.bbci.co.uk/news/rss.xml")?.folders == ["News"])
 
     let second = try await service.importOPML(data)
     #expect(second.added == 0)
@@ -304,9 +304,9 @@ struct OPMLFatalErrorTests {
     #expect(summary.addedFeeds == ["https://example.com/before.xml", "https://example.com/a.xml"])
     #expect(summary.skipped == 0)
     #expect(summary.failed == 0)
-    #expect(snapshot.folders == [["News"]])
+    #expect(snapshot.folders == ["News"])
     #expect(snapshot.entry("https://example.com/before.xml")?.folders == [])
-    #expect(snapshot.entry("https://example.com/a.xml")?.folders == [["News"]])
+    #expect(snapshot.entry("https://example.com/a.xml")?.folders == ["News"])
   }
 
   @Test
@@ -373,7 +373,7 @@ struct OPMLDoctypeTests {
     #expect(summary.failed == 0)
     #expect(summary.recoveredFromMalformedXML == false)
     let snapshot = await store.librarySnapshot()
-    #expect(snapshot.folders == [["Folder"]])
+    #expect(snapshot.folders == ["Folder"])
     #expect(snapshot.feeds.map(\.feed.normalizedURL) == ["https://x.example.com/feed"])
     #expect(!snapshot.feeds.contains { $0.feed.normalizedURL.contains("injected") })
     #expect(snapshot.feeds.first?.feed.title == "X &xxe; Y")  // undeclared entity kept literal

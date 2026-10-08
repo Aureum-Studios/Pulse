@@ -2,8 +2,21 @@ import Foundation
 
 /// Imports OPML into, and exports OPML from, an ``OPMLLibraryStore`` (SyncStore in the app).
 ///
-/// Import is idempotent: feeds are keyed by normalized URL and never overwritten, folders are
-/// matched case-insensitively against existing ones, and memberships are only added.
+/// **Folders are flat** (SyncStore's `Folder` is a named tag, many-to-many with feeds). Nested
+/// outlines map by the *every-ancestor* rule: a feed under `Tech › Swift` is added to both a
+/// `Tech` and a `Swift` folder. Folder names match case- and whitespace-insensitively (the first
+/// spelling seen, or the library's existing spelling, wins), so an ancestor and a descendant with
+/// the same name are one folder. A named outline with no URL and no children is an empty folder.
+/// A feed gets at most ``maxFolderDepth`` ancestor folders; deeper folder outlines are skipped
+/// with a warning.
+///
+/// Export writes a flat OPML 2.0 file: one top-level folder outline per folder (in store order)
+/// containing its feeds, so a feed in several folders is repeated in each, followed by unfiled
+/// feeds. Re-importing that file yields an equivalent flat library.
+///
+/// Import is idempotent: feeds are keyed by normalized URL and never overwritten, memberships are
+/// only added, and the store is only written for things the snapshot shows are missing, so
+/// re-importing a file after it has been imported makes no writes at all.
 ///
 /// Import is **not atomic**: each outline is written through the store as it is visited, so a
 /// store error or cancellation part-way leaves the earlier entries in place. Because import is
@@ -16,7 +29,7 @@ public struct OPMLService: Sendable {
   public static let fileExtension = "opml"
   public static let mimeType = "text/x-opml"
   public static let defaultExportTitle = "Pulse Subscriptions"
-  /// Folder nesting deeper than this is flattened into the deepest kept level (with a warning).
+  /// Maximum number of ancestor folders a single feed is added to (see the every-ancestor rule).
   public static let maxFolderDepth = 64
 
   private let store: any OPMLLibraryStore
@@ -49,7 +62,7 @@ public struct OPMLService: Sendable {
     let snapshot = try await store.librarySnapshot()
     var importer = Importer(store: store, snapshot: snapshot, baseURL: baseURL)
     importer.summary.recoveredFromMalformedXML = document.recoveredFromMalformedXML
-    await importer.walk(document.outlines, folderNames: [])
+    await importer.walk(document.outlines, ancestors: [])
     return importer.summary
   }
 
@@ -93,66 +106,82 @@ private struct Importer {
 
   private var existingFeeds: Set<String>
   private var seenInFile: Set<String> = []
-  /// Case/whitespace-insensitive folder key → the path as stored.
-  private var folders: [[String]: OPMLFolderPath] = [:]
-  private var reportedDepthCaps: Set<OPMLFolderPath> = []
+  /// ``OPMLFolderName/key(_:)`` → the folder name as stored.
+  private var foldersByKey: [String: String] = [:]
+  /// Folders whose creation failed this import (not retried).
+  private var failedFolderKeys: Set<String> = []
+  /// Known feed↔folder links as `normalizedURL` + folder key, so existing links aren't rewritten.
+  private var memberships: Set<Membership> = []
+  private var reportedSkippedFolders: Set<String> = []
+
+  private struct Membership: Hashable {
+    let normalizedURL: String
+    let folderKey: String
+  }
 
   init(store: any OPMLLibraryStore, snapshot: OPMLLibrarySnapshot, baseURL: URL?) {
     self.store = store
     self.baseURL = baseURL
     self.existingFeeds = Set(snapshot.feeds.map(\.feed.normalizedURL))
-    let knownPaths = snapshot.folders + snapshot.feeds.flatMap(\.folders)
-    for path in knownPaths {
-      for prefix in path.prefixes where folders[Self.key(prefix.components)] == nil {
-        folders[Self.key(prefix.components)] = prefix
+    for name in snapshot.folders + snapshot.feeds.flatMap(\.folders) {
+      let key = OPMLFolderName.key(name)
+      if foldersByKey[key] == nil {
+        foldersByKey[key] = name
+      }
+    }
+    for entry in snapshot.feeds {
+      for name in entry.folders {
+        memberships.insert(Membership(normalizedURL: entry.feed.normalizedURL, folderKey: OPMLFolderName.key(name)))
       }
     }
   }
 
-  private static func key(_ components: [String]) -> [String] {
-    components.map { $0.collapsingWhitespace.lowercased() }
-  }
-
-  mutating func walk(_ outlines: [OPMLOutline], folderNames: [String]) async {
+  /// - Parameter ancestors: Stored names of the folders enclosing these outlines (distinct by key).
+  mutating func walk(_ outlines: [OPMLOutline], ancestors: [String]) async {
     for outline in outlines {
       switch OutlineClassifier.classify(outline) {
       case .feed(let rawURL):
-        await importFeed(outline, rawURL: rawURL, folderNames: folderNames)
+        await importFeed(outline, rawURL: rawURL, ancestors: ancestors)
         // Children of a feed outline (unclosed tags, odd exporters) stay at the same level.
-        await walk(outline.children, folderNames: folderNames)
+        await walk(outline.children, ancestors: ancestors)
       case .feedMissingURL:
         summary.failures.append(
-          .init(rawURL: nil, name: OutlineClassifier.name(of: outline), folder: OPMLFolderPath(folderNames), reason: .missingURL)
+          .init(rawURL: nil, name: OutlineClassifier.name(of: outline), folders: ancestors, reason: .missingURL)
         )
       case .notAFeed:
         summary.skippedEntries.append(.init(normalizedURL: nil, name: OutlineClassifier.name(of: outline), reason: .notAFeed))
-        await walk(outline.children, folderNames: folderNames)
+        await walk(outline.children, ancestors: ancestors)
       case .folder(let name?):
-        guard folderNames.count < OPMLService.maxFolderDepth else {
-          let kept = OPMLFolderPath(folderNames)
-          if reportedDepthCaps.insert(kept).inserted {
-            summary.warnings.append(.folderNestingTooDeep(folder: kept, maxDepth: OPMLService.maxFolderDepth))
-          }
-          await walk(outline.children, folderNames: folderNames)
-          continue
-        }
-        let names = folderNames + [name]
-        _ = await resolveFolder(names)
-        await walk(outline.children, folderNames: names)
+        await walk(outline.children, ancestors: await enterFolder(named: name, ancestors: ancestors))
       case .folder(nil):
-        await walk(outline.children, folderNames: folderNames)
+        await walk(outline.children, ancestors: ancestors)
       case .ignored:
         break
       }
     }
   }
 
-  private mutating func importFeed(_ outline: OPMLOutline, rawURL: String, folderNames: [String]) async {
+  /// Applies the every-ancestor rule: returns the ancestor list for this folder's children.
+  private mutating func enterFolder(named name: String, ancestors: [String]) async -> [String] {
+    let key = OPMLFolderName.key(name)
+    if ancestors.contains(where: { OPMLFolderName.key($0) == key }) {
+      return ancestors  // Tech › Tech is one folder.
+    }
+    guard ancestors.count < OPMLService.maxFolderDepth else {
+      if reportedSkippedFolders.insert(key).inserted {
+        summary.warnings.append(.folderNestingTooDeep(skippedFolder: name, maxDepth: OPMLService.maxFolderDepth))
+      }
+      return ancestors
+    }
+    guard let stored = await resolveFolder(named: name) else { return ancestors }
+    return ancestors + [stored]
+  }
+
+  private mutating func importFeed(_ outline: OPMLOutline, rawURL: String, ancestors: [String]) async {
     let text = OutlineClassifier.cleanName(outline.text)
     let titleAttribute = OutlineClassifier.cleanName(outline.title)
     // `title=""` written explicitly (Pulse does this for a renamed feed with no feed title).
     let titleExplicitlyEmpty = outline.title != nil && titleAttribute == nil
-    let folderPath = OPMLFolderPath(folderNames)
 
     let siteBase = outline.htmlURL.flatMap { raw -> URL? in
       guard case .success(let url) = OPMLFeedURL.resolve(raw, base: nil) else { return nil }
@@ -163,7 +192,7 @@ private struct Importer {
     case .success(let url):
       resolved = url
     case .failure(let reason):
-      summary.failures.append(.init(rawURL: rawURL, name: text ?? titleAttribute, folder: folderPath, reason: reason))
+      summary.failures.append(.init(rawURL: rawURL, name: text ?? titleAttribute, folders: ancestors, reason: reason))
       return
     }
     let normalized = FeedURLIdentity.normalize(resolved)
@@ -213,7 +242,7 @@ private struct Importer {
           .init(
             rawURL: rawURL,
             name: text ?? titleAttribute,
-            folder: folderPath,
+            folders: ancestors,
             reason: .store(OPMLStoreError(operation: .insertFeed, underlying: error))
           )
         )
@@ -221,42 +250,42 @@ private struct Importer {
       }
     }
 
-    guard !folderNames.isEmpty, let path = await resolveFolder(folderNames) else { return }
+    for folder in ancestors {
+      await link(normalized, to: folder)
+    }
+  }
+
+  private mutating func link(_ normalizedURL: String, to folder: String) async {
+    let membership = Membership(normalizedURL: normalizedURL, folderKey: OPMLFolderName.key(folder))
+    guard !memberships.contains(membership) else { return }
     do {
-      if try await store.linkFeed(normalizedURL: normalized, toFolder: path) {
+      if try await store.linkFeed(normalizedURL: normalizedURL, toFolderNamed: folder) {
         summary.membershipsCreated += 1
       }
+      memberships.insert(membership)
     } catch {
       summary.warnings.append(
-        .folderLinkFailed(normalizedURL: normalized, folder: path, error: OPMLStoreError(operation: .linkFeed, underlying: error))
+        .folderLinkFailed(normalizedURL: normalizedURL, folder: folder, error: OPMLStoreError(operation: .linkFeed, underlying: error))
       )
     }
   }
 
-  /// Maps file folder names onto existing folders (case-insensitive), creating missing levels
-  /// parent-first. Returns the stored path, or `nil` if the store failed.
-  private mutating func resolveFolder(_ names: [String]) async -> OPMLFolderPath? {
-    var current = OPMLFolderPath.root
-    for name in names {
-      let candidate = current.appending(name)
-      let key = Self.key(candidate.components)
-      if let existing = folders[key] {
-        current = existing
-        continue
+  /// Finds the library folder matching `name` (case/whitespace-insensitive) or creates it.
+  /// Returns the stored name, or `nil` if creation failed (reported once).
+  private mutating func resolveFolder(named name: String) async -> String? {
+    let key = OPMLFolderName.key(name)
+    if let existing = foldersByKey[key] { return existing }
+    guard !failedFolderKeys.contains(key) else { return nil }
+    do {
+      if try await store.ensureFolder(named: name) {
+        summary.foldersCreated += 1
       }
-      do {
-        if try await store.ensureFolder(candidate) {
-          summary.foldersCreated += 1
-        }
-      } catch {
-        summary.warnings.append(
-          .folderNotCreated(folder: candidate, error: OPMLStoreError(operation: .ensureFolder, underlying: error))
-        )
-        return nil
-      }
-      folders[key] = candidate
-      current = candidate
+    } catch {
+      failedFolderKeys.insert(key)
+      summary.warnings.append(.folderNotCreated(name: name, error: OPMLStoreError(operation: .ensureFolder, underlying: error)))
+      return nil
     }
-    return current
+    foldersByKey[key] = name
+    return name
   }
 }

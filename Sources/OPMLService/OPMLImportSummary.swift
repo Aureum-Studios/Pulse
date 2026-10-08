@@ -57,12 +57,13 @@ public struct OPMLImportSummary: Equatable, Sendable {
   /// Non-fatal problems: the feed entry itself was counted (added/skipped), but something around
   /// it didn't apply.
   public enum Warning: Equatable, Sendable {
-    /// Creating `folder` failed; feeds under it were left unfiled.
-    case folderNotCreated(folder: OPMLFolderPath, error: OPMLStoreError)
-    /// Adding feed `normalizedURL` to `folder` failed.
-    case folderLinkFailed(normalizedURL: String, folder: OPMLFolderPath, error: OPMLStoreError)
-    /// Folders nested deeper than `maxDepth` were flattened into `folder` (the deepest kept level).
-    case folderNestingTooDeep(folder: OPMLFolderPath, maxDepth: Int)
+    /// Creating folder `name` failed; feeds under it weren't added to it (reported once).
+    case folderNotCreated(name: String, error: OPMLStoreError)
+    /// Adding feed `normalizedURL` to folder `folder` failed.
+    case folderLinkFailed(normalizedURL: String, folder: String, error: OPMLStoreError)
+    /// A feed already had `maxDepth` ancestor folders, so the deeper outline `skippedFolder` was
+    /// neither created nor linked (feeds below it still get the outer folders). Reported once per name.
+    case folderNestingTooDeep(skippedFolder: String, maxDepth: Int)
   }
 
   public struct Skipped: Equatable, Sendable {
@@ -75,7 +76,8 @@ public struct OPMLImportSummary: Equatable, Sendable {
     /// The URL attribute as found in the file (before cleanup); `nil` if there was none.
     public var rawURL: String?
     public var name: String?
-    public var folder: OPMLFolderPath
+    /// Folders the entry would have been added to (its ancestor folder outlines).
+    public var folders: [String]
     public var reason: FailureReason
   }
 
@@ -83,9 +85,10 @@ public struct OPMLImportSummary: Equatable, Sendable {
   public var addedFeeds: [String] = []
   public var skippedEntries: [Skipped] = []
   public var failures: [Failure] = []
-  /// Folders that didn't exist before the import.
+  /// Flat folders that didn't exist before the import (each distinct name counts once).
   public var foldersCreated: Int = 0
-  /// Feed↔folder links that didn't exist before (includes links for already-subscribed feeds).
+  /// Feed↔folder links that didn't exist before. A feed under `Tech › Swift` gets two; links for
+  /// already-subscribed feeds count too.
   public var membershipsCreated: Int = 0
   public var warnings: [Warning] = []
   /// The file had a fatal XML error; only entries before the error were imported.
