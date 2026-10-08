@@ -1,0 +1,145 @@
+import Foundation
+import Testing
+@testable import OPMLService
+
+struct OPMLExportTests {
+  private let fixedNow = Date(timeIntervalSince1970: 1_791_475_200)  // Thu, 08 Oct 2026 16:00:00 GMT
+
+  private var richLibrary: OPMLLibrarySnapshot {
+    OPMLLibrarySnapshot(
+      feeds: [
+        .init(feed: OPMLFeed(
+          normalizedURL: "https://daringfireball.net/feeds/main",
+          title: "Daring Fireball",
+          customTitle: "DF",
+          siteURL: "https://daringfireball.net/"
+        )),
+        .init(
+          feed: OPMLFeed(normalizedURL: "https://www.swift.org/atom.xml", title: "Swift.org"),
+          folders: [["Tech", "Swift"]]
+        ),
+        .init(
+          feed: OPMLFeed(
+            normalizedURL: "https://example.com/feed?a=1&b=2",
+            title: "Tom & Jerry's <Blog> \"quoted\"",
+            siteURL: "https://example.com"
+          ),
+          folders: [["Tech"], ["Fun & Games"]]
+        ),
+        .init(
+          feed: OPMLFeed(normalizedURL: "https://sixcolors.com/feed", title: "Six Colors", customTitle: "6C"),
+          folders: [["Tech"]]
+        ),
+      ],
+      folders: [["Tech"], ["Tech", "Swift"], ["Fun & Games"], ["Empty"]]
+    )
+  }
+
+  @Test
+  func exportsOPML20WithFoldersCustomTitlesAndEscaping() async throws {
+    let store = InMemoryOPMLLibraryStore(snapshot: richLibrary)
+    let service = OPMLService(store: store)
+
+    let xml = try await service.exportOPMLString(now: fixedNow)
+
+    let expected = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <opml version="2.0">
+      <head>
+        <title>Pulse Subscriptions</title>
+        <dateCreated>Thu, 08 Oct 2026 16:00:00 GMT</dateCreated>
+        <docs>http://opml.org/spec2.opml</docs>
+      </head>
+      <body>
+        <outline text="Tech" title="Tech">
+          <outline text="Swift" title="Swift">
+            <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
+          </outline>
+          <outline type="rss" text="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" title="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" xmlUrl="https://example.com/feed?a=1&amp;b=2" htmlUrl="https://example.com"/>
+          <outline type="rss" text="6C" title="Six Colors" xmlUrl="https://sixcolors.com/feed"/>
+        </outline>
+        <outline text="Fun &amp; Games" title="Fun &amp; Games">
+          <outline type="rss" text="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" title="Tom &amp; Jerry's &lt;Blog&gt; &quot;quoted&quot;" xmlUrl="https://example.com/feed?a=1&amp;b=2" htmlUrl="https://example.com"/>
+        </outline>
+        <outline text="Empty" title="Empty"/>
+        <outline type="rss" text="DF" title="Daring Fireball" xmlUrl="https://daringfireball.net/feeds/main" htmlUrl="https://daringfireball.net/"/>
+      </body>
+    </opml>
+
+    """
+    #expect(xml == expected)
+
+    let data = try await service.exportOPML(now: fixedNow)
+    #expect(data == Data(expected.utf8))
+    let parsed = try OPMLDocument.parse(data)
+    #expect(parsed.version == "2.0")
+    #expect(parsed.title == "Pulse Subscriptions")
+    #expect(parsed.recoveredFromMalformedXML == false)
+  }
+
+  @Test
+  func exportThenImportRoundTripsToAnEquivalentLibrary() async throws {
+    let source = InMemoryOPMLLibraryStore(snapshot: richLibrary)
+    let exported = try await OPMLService(store: source).exportOPML(now: fixedNow)
+
+    let destination = InMemoryOPMLLibraryStore()
+    let summary = try await OPMLService(store: destination).importOPML(exported)
+
+    #expect(summary.added == 4)
+    #expect(summary.skipped == 1)  // the feed filed in two folders
+    #expect(summary.failed == 0)
+    let original = LibraryView(await source.librarySnapshot())
+    let roundTripped = LibraryView(await destination.librarySnapshot())
+    #expect(roundTripped == original, "\n\(roundTripped)\n---\n\(original)")
+  }
+
+  @Test
+  func importThenExportThenImportIsStable() async throws {
+    let messy = opml("""
+      <outline text="news">
+        <outline text="BBC" xmlurl=" feed://feeds.bbci.co.uk/news/rss.xml "/>
+        <outline text="Local" title="City Herald" xmlUrl="https://Herald.example.com:443/rss/" htmlUrl="/"/>
+      </outline>
+      <outline text="Caf&eacute;" xmlUrl="https://example.com/cafe.xml"/>
+      <outline text="Folder only"/>
+    """)
+    let first = InMemoryOPMLLibraryStore()
+    _ = try await OPMLService(store: first).importOPML(messy)
+    let exported = try await OPMLService(store: first).exportOPML(now: fixedNow)
+
+    let second = InMemoryOPMLLibraryStore()
+    let summary = try await OPMLService(store: second).importOPML(exported)
+    #expect(summary.added == 3)
+    #expect(summary.failed == 0)
+    #expect(LibraryView(await second.librarySnapshot()) == LibraryView(await first.librarySnapshot()))
+
+    let herald = try #require(await second.librarySnapshot().entry("https://herald.example.com/rss"))
+    #expect(herald.feed.title == "City Herald")
+    #expect(herald.feed.customTitle == "Local")
+    #expect(herald.feed.siteURL == "https://herald.example.com/")
+
+    // Re-importing our own export into the library it came from changes nothing.
+    let before = await first.librarySnapshot()
+    let again = try await OPMLService(store: first).importOPML(exported)
+    #expect(again.added == 0)
+    #expect(again.failed == 0)
+    #expect(await first.librarySnapshot() == before)
+  }
+
+  @Test
+  func emptyLibraryExportsValidEmptyBody() async throws {
+    let xml = try await OPMLService(store: InMemoryOPMLLibraryStore()).exportOPMLString(title: "Mine", now: fixedNow)
+    #expect(xml.contains("<title>Mine</title>"))
+    #expect(xml.contains("  <body>\n  </body>"))
+    let parsed = try OPMLDocument.parse(Data(xml.utf8))
+    #expect(parsed.outlines.isEmpty)
+  }
+
+  @Test
+  func suggestedFilenameAndMetadata() {
+    let name = OPMLService.suggestedExportFilename(now: fixedNow, timeZone: TimeZone(identifier: "America/New_York")!)
+    #expect(name == "Pulse Subscriptions 2026-10-08.opml")
+    #expect(OPMLService.fileExtension == "opml")
+    #expect(OPMLService.mimeType == "text/x-opml")
+  }
+}
