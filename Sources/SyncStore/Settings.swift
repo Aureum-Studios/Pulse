@@ -11,6 +11,8 @@ public final class Settings {
   public var textSize: Double
   public var showUnreadBadge: Bool
   public var todaySectioningRaw: String
+  /// Global mark-all-read watermark across every feed. See ``ReadState``.
+  public var globalMarkAllReadBefore: Date?
 
   public var todaySectioningMode: TodaySectioningMode {
     get { TodaySectioningMode(rawValue: todaySectioningRaw) ?? .time }
@@ -22,13 +24,15 @@ public final class Settings {
     refreshIntervalSeconds: Int = Settings.defaultRefreshIntervalSeconds,
     textSize: Double = Settings.defaultTextSize,
     showUnreadBadge: Bool = Settings.defaultShowUnreadBadge,
-    todaySectioningMode: TodaySectioningMode = Settings.defaultTodaySectioningMode
+    todaySectioningMode: TodaySectioningMode = Settings.defaultTodaySectioningMode,
+    globalMarkAllReadBefore: Date? = nil
   ) {
     self.id = id
     self.refreshIntervalSeconds = refreshIntervalSeconds
     self.textSize = textSize
     self.showUnreadBadge = showUnreadBadge
     self.todaySectioningRaw = todaySectioningMode.rawValue
+    self.globalMarkAllReadBefore = globalMarkAllReadBefore
   }
 
   public static let singletonID = "default"

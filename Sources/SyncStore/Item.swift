@@ -23,6 +23,12 @@ public final class Item {
 
   public var feed: Feed?
 
+  /// Feed-provided updated date (alias of the persisted ``updatedAt``).
+  public var updated: Date? {
+    get { updatedAt }
+    set { updatedAt = newValue }
+  }
+
   /// Unknown raw values (e.g. legacy `"legacy"`) read as `.full`.
   public var retentionStatus: ContentRetentionStatus {
     get { ContentRetentionStatus(rawValue: retentionRaw) ?? .full }

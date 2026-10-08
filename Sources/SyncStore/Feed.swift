@@ -14,6 +14,9 @@ public final class Feed {
   public var lastModified: String?
   public var lastSuccessfulFetch: Date?
   public var healthRaw: String
+  /// Per-feed mark-all-read watermark: items dated at or before this are read
+  /// unless an explicit later `ItemState` says otherwise. See ``ReadState``.
+  public var markAllReadBefore: Date?
 
   @Relationship(inverse: \Folder.feeds)
   public var folders: [Folder]
@@ -41,7 +44,8 @@ public final class Feed {
     etag: String? = nil,
     lastModified: String? = nil,
     lastSuccessfulFetch: Date? = nil,
-    health: FeedHealthState = .healthy
+    health: FeedHealthState = .healthy,
+    markAllReadBefore: Date? = nil
   ) {
     self.normalizedURL = normalizedURL
     self.title = title
@@ -53,6 +57,7 @@ public final class Feed {
     self.lastModified = lastModified
     self.lastSuccessfulFetch = lastSuccessfulFetch
     self.healthRaw = health.rawValue
+    self.markAllReadBefore = markAllReadBefore
     self.folders = []
     self.items = []
   }
