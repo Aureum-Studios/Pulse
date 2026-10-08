@@ -8,6 +8,8 @@ public enum SyncStoreSchema {
     Item.self,
     ItemState.self,
     Settings.self,
+    SyncShadow.self,
+    SyncCursor.self,
   ]
 
   public static func schema() -> Schema {

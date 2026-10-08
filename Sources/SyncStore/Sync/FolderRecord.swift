@@ -1,0 +1,89 @@
+import Foundation
+
+/// A folder/tag, keyed by `Folder.id`.
+///
+/// `isDeleted == true` is the **folder-delete tombstone**. Folder ids are never reused, so a
+/// deletion is final: no later edit (rename, re-sort, membership) from a stale device revives it.
+/// Deleting a folder never unsubscribes its feeds; only the memberships go away with it.
+public struct FolderRecord: Codable, Sendable, Equatable {
+  public let folderID: String
+  public private(set) var isDeleted: LWWRegister<Bool>
+  public private(set) var name: LWWRegister<String>
+  public private(set) var sortOrder: LWWRegister<Int>
+
+  public struct Values: Equatable, Sendable {
+    public var name: String
+    public var sortOrder: Int
+
+    public init(name: String, sortOrder: Int) {
+      self.name = name
+      self.sortOrder = sortOrder
+    }
+  }
+
+  public static func baseline(folderID: String) -> FolderRecord {
+    FolderRecord(
+      folderID: folderID,
+      isDeleted: .baseline(false),
+      name: .baseline(""),
+      sortOrder: .baseline(0)
+    )
+  }
+
+  public var values: Values { Values(name: name.value, sortOrder: sortOrder.value) }
+
+  func merged(with other: FolderRecord) -> FolderRecord {
+    var result = self
+    result.isDeleted = isDeleted.merged(with: other.isDeleted)
+    result.name = name.merged(with: other.name)
+    result.sortOrder = sortOrder.merged(with: other.sortOrder)
+    return result
+  }
+
+  func writing(_ local: Values, using stamper: SyncStamper) -> FolderRecord {
+    var result = self
+    result.name = name.writing(local.name, using: stamper)
+    result.sortOrder = sortOrder.writing(local.sortOrder, using: stamper)
+    return result
+  }
+
+  func writingDeleted(using stamper: SyncStamper) -> FolderRecord {
+    var result = self
+    result.isDeleted = isDeleted.writing(true, using: stamper)
+    return result
+  }
+}
+
+/// One feed-in-folder edge of the Folder ↔ Feed many-to-many relationship.
+///
+/// Memberships are their own records so that moving a feed between folders on one device and
+/// renaming it on another are independent fields that both survive. `isMember == false` is the
+/// removal tombstone. A membership only shows up locally while both its folder and its feed exist.
+public struct MembershipRecord: Codable, Sendable, Equatable {
+  public let folderID: String
+  public let feedURL: String
+  public private(set) var isMember: LWWRegister<Bool>
+
+  /// Unambiguous composite id (length-prefixed, so no separator can collide with URL contents).
+  public var id: String { Self.id(folderID: folderID, feedURL: feedURL) }
+
+  public static func id(folderID: String, feedURL: String) -> String {
+    "\(folderID.count):\(folderID)|\(feedURL)"
+  }
+
+  public static func baseline(folderID: String, feedURL: String) -> MembershipRecord {
+    MembershipRecord(folderID: folderID, feedURL: feedURL, isMember: .baseline(false))
+  }
+
+  func merged(with other: MembershipRecord) -> MembershipRecord {
+    var result = self
+    result.isMember = isMember.merged(with: other.isMember)
+    return result
+  }
+
+  func writingMember(_ member: Bool, using stamper: SyncStamper) -> MembershipRecord {
+    var result = self
+    result.isMember = isMember.writing(member, using: stamper)
+    return result
+  }
+}

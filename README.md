@@ -22,3 +22,12 @@ swift test
 ```
 
 (Command Line Tools alone may lack the Swift `Testing` module.)
+
+## Sync (SyncStore)
+
+Local-first: SwiftData is the source of truth on each device. `SyncEngine` syncs the library through a `SyncTransport`; in production that's `CloudKitSyncTransport` (the user's CloudKit **private** database, Apple ID only, no backend).
+
+- **Syncs:** feed subscription data (not ETag/Last-Modified, fetch time or health), folders and feed↔folder memberships, `ItemState` for items with non-default state (starred/saved items carry title/link/feed/dates/short summary so other devices can list and re-fetch them), and `Settings`. Item content never syncs.
+- **Conflicts:** last-writer-wins per field (`SyncStamp`: time, then device id as a deterministic tie-break). A local edit always supersedes the value it replaced, even with a lagging clock. Feeds are keyed by normalized URL, so the same feed added on two devices becomes one.
+- **Deletes:** unsubscribe and folder delete are tombstone fields; older or stale edits can't resurrect them. Deleting a folder never unsubscribes its feeds.
+- **Tests:** `Tests/SyncStoreTests/SyncEngineTests.swift` simulates several devices over `FakeSyncTransport`.
