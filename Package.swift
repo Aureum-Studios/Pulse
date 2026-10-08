@@ -16,6 +16,10 @@ let package = Package(
             name: "SyncStore",
             targets: ["SyncStore"]
         ),
+        .library(
+            name: "OPMLService",
+            targets: ["OPMLService"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -33,6 +37,11 @@ let package = Package(
             dependencies: [],
             path: "Sources/SyncStore"
         ),
+        .target(
+            name: "OPMLService",
+            dependencies: [],
+            path: "Sources/OPMLService"
+        ),
         .testTarget(
             name: "FeedFetchingTests",
             dependencies: ["FeedFetching"],
@@ -43,6 +52,11 @@ let package = Package(
             name: "SyncStoreTests",
             dependencies: ["SyncStore"],
             path: "Tests/SyncStoreTests"
+        ),
+        .testTarget(
+            name: "OPMLServiceTests",
+            dependencies: ["OPMLService"],
+            path: "Tests/OPMLServiceTests"
         ),
     ]
 )
