@@ -20,6 +20,10 @@ let package = Package(
             name: "OPMLService",
             targets: ["OPMLService"]
         ),
+        .library(
+            name: "SyncAvailability",
+            targets: ["SyncAvailability"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -47,6 +51,13 @@ let package = Package(
             dependencies: [],
             path: "Sources/OPMLService"
         ),
+        // Pure-Swift offline / iCloud-availability layer (AUR-26). No SwiftData/CloudKit
+        // imports outside `#if canImport`, so it builds and tests on Linux too.
+        .target(
+            name: "SyncAvailability",
+            dependencies: [],
+            path: "Sources/SyncAvailability"
+        ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
         .target(
@@ -69,6 +80,11 @@ let package = Package(
             name: "OPMLServiceTests",
             dependencies: ["OPMLService"],
             path: "Tests/OPMLServiceTests"
+        ),
+        .testTarget(
+            name: "SyncAvailabilityTests",
+            dependencies: ["SyncAvailability"],
+            path: "Tests/SyncAvailabilityTests"
         ),
         // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
