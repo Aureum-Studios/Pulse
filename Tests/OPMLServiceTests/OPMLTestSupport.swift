@@ -57,17 +57,21 @@ func makeService(_ store: InMemoryOPMLLibraryStore = InMemoryOPMLLibraryStore())
   (OPMLService(store: store), store)
 }
 
-/// Store whose writes can be made to fail, to check failure accounting.
-actor FailingInsertStore: OPMLLibraryStore {
+/// Store whose writes can be made to fail, to check failure/warning accounting.
+actor FailingStore: OPMLLibraryStore {
   struct Boom: Error, CustomStringConvertible {
     var description: String { "boom" }
   }
 
   private let inner = InMemoryOPMLLibraryStore()
-  private let failingURLs: Set<String>
+  private let failingInserts: Set<String>
+  private let failingFolders: Set<OPMLFolderPath>
+  private let failingLinks: Set<String>
 
-  init(failingURLs: Set<String>) {
-    self.failingURLs = failingURLs
+  init(failingInserts: Set<String> = [], failingFolders: Set<OPMLFolderPath> = [], failingLinks: Set<String> = []) {
+    self.failingInserts = failingInserts
+    self.failingFolders = failingFolders
+    self.failingLinks = failingLinks
   }
 
   func librarySnapshot() async throws -> OPMLLibrarySnapshot {
@@ -75,15 +79,27 @@ actor FailingInsertStore: OPMLLibraryStore {
   }
 
   func insertFeedIfAbsent(_ feed: OPMLFeed) async throws -> OPMLInsertResult {
-    if failingURLs.contains(feed.normalizedURL) { throw Boom() }
+    if failingInserts.contains(feed.normalizedURL) { throw Boom() }
     return await inner.insertFeedIfAbsent(feed)
   }
 
   func ensureFolder(_ path: OPMLFolderPath) async throws -> Bool {
-    await inner.ensureFolder(path)
+    if failingFolders.contains(path) { throw Boom() }
+    return await inner.ensureFolder(path)
   }
 
   func linkFeed(normalizedURL: String, toFolder path: OPMLFolderPath) async throws -> Bool {
-    await inner.linkFeed(normalizedURL: normalizedURL, toFolder: path)
+    if failingLinks.contains(normalizedURL) { throw Boom() }
+    return await inner.linkFeed(normalizedURL: normalizedURL, toFolder: path)
   }
+}
+
+let boomError = OPMLStoreError(
+  operation: .insertFeed,
+  underlyingType: String(reflecting: FailingStore.Boom.self),
+  underlyingDescription: "boom"
+)
+
+func boom(_ operation: OPMLStoreError.Operation) -> OPMLStoreError {
+  OPMLStoreError(operation: operation, underlyingType: boomError.underlyingType, underlyingDescription: "boom")
 }

@@ -1,17 +1,17 @@
 import Foundation
 
 /// Parsed (but not yet interpreted) OPML outline tree.
-public struct OPMLDocument: Equatable, Sendable {
+struct OPMLDocument: Equatable, Sendable {
   /// `<opml version>` if present.
-  public var version: String?
+  var version: String?
   /// `<head><title>` if present.
-  public var title: String?
+  var title: String?
   /// Top-level outlines (normally the children of `<body>`).
-  public var outlines: [OPMLOutline]
-  /// `true` when the XML was broken and the tree was recovered up to the error.
-  public var recoveredFromMalformedXML: Bool
+  var outlines: [OPMLOutline]
+  /// `true` when a fatal XML error stopped parsing; the tree holds what came before it.
+  var recoveredFromMalformedXML: Bool
 
-  public init(
+  init(
     version: String? = nil,
     title: String? = nil,
     outlines: [OPMLOutline] = [],
@@ -24,20 +24,21 @@ public struct OPMLDocument: Equatable, Sendable {
   }
 
   /// Parses OPML 1.0/2.0 bytes, tolerating BOMs, leading junk, HTML entities, bare ampersands,
-  /// undeclared encodings, attribute-name casing, and truncated/unclosed markup.
+  /// undeclared encodings, and attribute-name casing. Stops at the first fatal XML error on every
+  /// platform and keeps only the outlines completed (or still open) before it.
   /// - Throws: ``OPMLError`` when nothing OPML-like can be recovered.
-  public static func parse(_ data: Data) throws -> OPMLDocument {
+  static func parse(_ data: Data) throws -> OPMLDocument {
     try OPMLXMLReader.read(data)
   }
 }
 
 /// One `<outline>` element. Attribute names are lowercased (`xmlUrl` → `xmlurl`);
 /// values are entity-decoded as delivered by the XML parser.
-public struct OPMLOutline: Equatable, Sendable {
-  public var attributes: [String: String]
-  public var children: [OPMLOutline]
+struct OPMLOutline: Equatable, Sendable {
+  var attributes: [String: String]
+  var children: [OPMLOutline]
 
-  public init(attributes: [String: String] = [:], children: [OPMLOutline] = []) {
+  init(attributes: [String: String] = [:], children: [OPMLOutline] = []) {
     self.attributes = Dictionary(
       attributes.map { ($0.key.lowercased(), $0.value) },
       uniquingKeysWith: { first, _ in first }
@@ -45,14 +46,14 @@ public struct OPMLOutline: Equatable, Sendable {
     self.children = children
   }
 
-  public subscript(attribute name: String) -> String? {
+  subscript(attribute name: String) -> String? {
     attributes[name.lowercased()]
   }
 
-  public var text: String? { self[attribute: "text"] }
-  public var title: String? { self[attribute: "title"] }
-  public var type: String? { self[attribute: "type"] }
-  public var xmlURL: String? { self[attribute: "xmlUrl"] }
-  public var htmlURL: String? { self[attribute: "htmlUrl"] }
-  public var url: String? { self[attribute: "url"] }
+  var text: String? { self[attribute: "text"] }
+  var title: String? { self[attribute: "title"] }
+  var type: String? { self[attribute: "type"] }
+  var xmlURL: String? { self[attribute: "xmlUrl"] }
+  var htmlURL: String? { self[attribute: "htmlUrl"] }
+  var url: String? { self[attribute: "url"] }
 }

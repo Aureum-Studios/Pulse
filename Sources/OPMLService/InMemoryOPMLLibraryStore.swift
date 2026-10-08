@@ -61,11 +61,4 @@ public actor InMemoryOPMLLibraryStore: OPMLLibraryStore {
     memberships[normalizedURL, default: []].append(path)
     return true
   }
-
-  // MARK: - Test conveniences (not part of the seam)
-
-  /// Simulates a local rename in the app.
-  public func setCustomTitle(_ title: String?, forFeed normalizedURL: String) {
-    feedsByURL[normalizedURL]?.customTitle = title
-  }
 }

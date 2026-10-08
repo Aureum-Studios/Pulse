@@ -176,7 +176,7 @@ struct OPMLImportTests {
 
   @Test
   func storeInsertErrorsCountAsFailedAndImportContinues() async throws {
-    let store = FailingInsertStore(failingURLs: ["https://example.com/bad.xml"])
+    let store = FailingStore(failingInserts: ["https://example.com/bad.xml"])
     let service = OPMLService(store: store)
 
     let summary = try await service.importOPML(opml("""
@@ -186,7 +186,75 @@ struct OPMLImportTests {
 
     #expect(summary.added == 1)
     #expect(summary.failed == 1)
-    #expect(summary.failures.first?.reason == .storeError("boom"))
+    #expect(summary.failures.first?.reason == .store(boom(.insertFeed)))
+    #expect(boomError.underlyingType.hasSuffix("FailingStore.Boom"))
     #expect(summary.failures.first?.name == "Bad")
+  }
+
+  @Test
+  func folderStoreErrorsBecomeTypedWarnings() async throws {
+    let store = FailingStore(failingFolders: [["Broken"]], failingLinks: ["https://example.com/unlinked.xml"])
+    let service = OPMLService(store: store)
+
+    let summary = try await service.importOPML(opml("""
+      <outline text="Broken">
+        <outline text="In broken" xmlUrl="https://example.com/in-broken.xml"/>
+      </outline>
+      <outline text="Fine">
+        <outline text="Unlinked" xmlUrl="https://example.com/unlinked.xml"/>
+      </outline>
+    """))
+
+    #expect(summary.added == 2)
+    #expect(summary.failed == 0)
+    #expect(summary.warnings == [
+      .folderNotCreated(folder: ["Broken"], error: boom(.ensureFolder)),
+      .folderNotCreated(folder: ["Broken"], error: boom(.ensureFolder)),
+      .folderLinkFailed(normalizedURL: "https://example.com/unlinked.xml", folder: ["Fine"], error: boom(.linkFeed)),
+    ])
+    let snapshot = try await store.librarySnapshot()
+    #expect(snapshot.entry("https://example.com/in-broken.xml")?.folders == [])
+    #expect(snapshot.entry("https://example.com/unlinked.xml")?.folders == [])
+  }
+
+  @Test
+  func typedFeedOutlineWithoutURLIsAMissingURLFailureNotAFolder() async throws {
+    let (service, store) = makeService()
+
+    let summary = try await service.importOPML(opml("""
+      <outline text="News">
+        <outline type="rss" text="No URL"/>
+        <outline type="Atom" text="Site only" htmlUrl="https://site.example.com/"/>
+        <outline text="Untyped site only" htmlUrl="https://other.example.com/"/>
+        <outline text="Empty xmlUrl" xmlUrl=""/>
+        <outline text="Real" xmlUrl="https://example.com/real.xml"/>
+      </outline>
+    """))
+
+    #expect(summary.added == 1)
+    #expect(summary.failed == 4)
+    #expect(summary.failures.map(\.reason) == Array(repeating: .missingURL, count: 4))
+    #expect(summary.failures.map(\.name) == ["No URL", "Site only", "Untyped site only", "Empty xmlUrl"])
+    #expect(summary.failures.allSatisfy { $0.folder == ["News"] && $0.rawURL == nil })
+    #expect(summary.foldersCreated == 1)
+    #expect(await store.librarySnapshot().folders == [["News"]])
+  }
+
+  @Test
+  func folderNestingDeeperThanCapIsFlattenedWithWarning() async throws {
+    let depth = OPMLService.maxFolderDepth + 6
+    let body = (0..<depth).map { "<outline text=\"L\($0)\">" }.joined()
+      + #"<outline text="Deep" xmlUrl="https://example.com/deep.xml"/>"#
+      + String(repeating: "</outline>", count: depth)
+    let (service, store) = makeService()
+
+    let summary = try await service.importOPML(opml(body))
+
+    let kept = OPMLFolderPath((0..<OPMLService.maxFolderDepth).map { "L\($0)" })
+    #expect(summary.recoveredFromMalformedXML == false)
+    #expect(summary.added == 1)
+    #expect(summary.foldersCreated == OPMLService.maxFolderDepth)
+    #expect(summary.warnings == [.folderNestingTooDeep(folder: kept, maxDepth: OPMLService.maxFolderDepth)])
+    #expect(await store.librarySnapshot().entry("https://example.com/deep.xml")?.folders == [kept])
   }
 }

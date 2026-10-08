@@ -10,10 +10,6 @@ enum OPMLInputSanitizer {
     return Data(repaired.utf8)
   }
 
-  static func hasClosingRoot(_ xml: Data) -> Bool {
-    String(decoding: xml.suffix(64), as: UTF8.self).range(of: "</opml>", options: .caseInsensitive) != nil
-  }
-
   // MARK: - Decoding
 
   static func decodeText(_ data: Data) -> String? {
@@ -70,8 +66,8 @@ enum OPMLInputSanitizer {
     if body.hasPrefix("<?xml"), let end = body.range(of: "?>") {
       body = body[end.upperBound...]
     }
-    // A DOCTYPE could reference external/HTML DTDs; OPML doesn't need one.
-    body = Substring(removingDoctype(String(body)))
+    // OPML never needs a DTD, and one can inject attribute defaults (ATTLIST) or entities.
+    body = Substring(removingDoctypes(String(body)))
     // Junk after the root element.
     if let close = body.range(of: "</opml>", options: [.caseInsensitive, .backwards]) {
       body = body[..<close.upperBound]
@@ -80,21 +76,81 @@ enum OPMLInputSanitizer {
     return repairEntitiesAndCharacters(String(body))
   }
 
-  private static func removingDoctype(_ text: String) -> String {
-    guard let start = text.range(of: "<!DOCTYPE", options: .caseInsensitive) else { return text }
+  /// Removes every `<!DOCTYPE …>` declaration, including internal subsets. Scanning is aware of
+  /// quoted literals and comments, so `<!ENTITY q "]>">` doesn't end the declaration early.
+  /// An unterminated declaration swallows the rest of the input.
+  static func removingDoctypes(_ text: String) -> String {
+    let scalars = Array(text.unicodeScalars)
+    let keyword = Array("<!DOCTYPE".unicodeScalars)
+    var output = String.UnicodeScalarView()
+    output.reserveCapacity(scalars.count)
+    var index = 0
+    while index < scalars.count {
+      guard matches(keyword, in: scalars, at: index, caseInsensitive: true) else {
+        output.append(scalars[index])
+        index += 1
+        continue
+      }
+      index = endOfDeclaration(in: scalars, from: index + keyword.count)
+    }
+    return String(output)
+  }
+
+  /// Index just past the `>` that closes a markup declaration starting before `start`.
+  private static func endOfDeclaration(in scalars: [Unicode.Scalar], from start: Int) -> Int {
+    let commentOpen = Array("<!--".unicodeScalars)
+    let commentClose = Array("-->".unicodeScalars)
+    var quote: Unicode.Scalar?
     var depth = 0
-    var index = start.upperBound
-    while index < text.endIndex {
-      switch text[index] {
+    var index = start
+    while index < scalars.count {
+      let scalar = scalars[index]
+      if let open = quote {
+        if scalar == open { quote = nil }
+        index += 1
+        continue
+      }
+      if matches(commentOpen, in: scalars, at: index, caseInsensitive: false) {
+        index += commentOpen.count
+        while index < scalars.count, !matches(commentClose, in: scalars, at: index, caseInsensitive: false) {
+          index += 1
+        }
+        index += commentClose.count
+        continue
+      }
+      switch scalar {
+      case "\"", "'": quote = scalar
       case "[": depth += 1
-      case "]": depth -= 1
-      case ">" where depth <= 0:
-        return String(text[..<start.lowerBound]) + String(text[text.index(after: index)...])
+      case "]": depth = max(0, depth - 1)
+      case ">" where depth == 0: return index + 1
       default: break
       }
-      index = text.index(after: index)
+      index += 1
     }
-    return String(text[..<start.lowerBound])
+    return scalars.count
+  }
+
+  private static func matches(
+    _ pattern: [Unicode.Scalar],
+    in scalars: [Unicode.Scalar],
+    at index: Int,
+    caseInsensitive: Bool
+  ) -> Bool {
+    guard index + pattern.count <= scalars.count, scalars[index] == pattern[0] else { return false }
+    for offset in 1..<pattern.count {
+      var lhs = scalars[index + offset].value
+      var rhs = pattern[offset].value
+      if caseInsensitive {
+        lhs = asciiUppercased(lhs)
+        rhs = asciiUppercased(rhs)
+      }
+      if lhs != rhs { return false }
+    }
+    return true
+  }
+
+  private static func asciiUppercased(_ value: UInt32) -> UInt32 {
+    (0x61...0x7A).contains(value) ? value - 0x20 : value
   }
 
   /// - HTML named entities → numeric references (XML only knows five names).

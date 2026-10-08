@@ -36,14 +36,11 @@ final class OPMLXMLReader: NSObject, XMLParserDelegate {
     parser.shouldProcessNamespaces = false
     parser.shouldResolveExternalEntities = false
     parser.delegate = reader
-    // Darwin aborts on the first fatal error and returns false; swift-corelibs (libxml2 in
-    // recovery mode) keeps going and returns true, so also watch the error callback.
-    let malformed = !parser.parse() || parser.parserError != nil || reader.sawParseError
-    if malformed, !OPMLInputSanitizer.hasClosingRoot(xml) {
-      // Truncated file: a childless outline still open at EOF is the one that got cut off
-      // (Linux recovery reports it with half an attribute; Darwin never reports it). Drop it.
-      reader.dropTruncatedTrailingOutline()
-    }
+    // Stop at the first fatal error everywhere. Darwin's XMLParser does this itself;
+    // swift-corelibs (libxml2 in recovery mode) would keep going and synthesize elements, so the
+    // reader aborts on the first error and ignores any callback delivered after it.
+    let completed = parser.parse()
+    let malformed = !completed || reader.sawParseError
     reader.closeOpenOutlines()
 
     guard reader.sawOPMLElement || !reader.roots.isEmpty else {
@@ -57,12 +54,6 @@ final class OPMLXMLReader: NSObject, XMLParserDelegate {
       outlines: reader.roots,
       recoveredFromMalformedXML: malformed
     )
-  }
-
-  private func dropTruncatedTrailingOutline() {
-    if let last = stack.last, last.children.isEmpty {
-      stack.removeLast()
-    }
   }
 
   private func closeOpenOutlines() {
@@ -98,6 +89,7 @@ final class OPMLXMLReader: NSObject, XMLParserDelegate {
     qualifiedName qName: String?,
     attributes attributeDict: [String: String] = [:]
   ) {
+    guard !sawParseError else { return }
     switch Self.localName(elementName) {
     case "outline":
       stack.append(Node(attributes: attributeDict))
@@ -119,6 +111,7 @@ final class OPMLXMLReader: NSObject, XMLParserDelegate {
     namespaceURI: String?,
     qualifiedName qName: String?
   ) {
+    guard !sawParseError else { return }
     switch Self.localName(elementName) {
     case "outline":
       popOutline()
@@ -133,21 +126,19 @@ final class OPMLXMLReader: NSObject, XMLParserDelegate {
   }
 
   func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+    guard !sawParseError else { return }
     sawParseError = true
-  }
-
-  func parser(_ parser: XMLParser, validationErrorOccurred validationError: Error) {
-    sawParseError = true
+    parser.abortParsing()
   }
 
   func parser(_ parser: XMLParser, foundCharacters string: String) {
-    if inHeadTitle {
+    if inHeadTitle, !sawParseError {
       headTitle += string
     }
   }
 
   func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
-    if inHeadTitle {
+    if inHeadTitle, !sawParseError {
       headTitle += String(decoding: CDATABlock, as: UTF8.self)
     }
   }

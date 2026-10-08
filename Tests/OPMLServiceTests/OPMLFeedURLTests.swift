@@ -2,9 +2,10 @@ import Foundation
 import Testing
 @testable import OPMLService
 
-/// `FeedURLIdentity` duplicates FeedFetching's `FeedURLNormalizer` (FeedFetching doesn't build on
-/// Linux and pulls in FeedKit). These cases mirror FeedFetching's normalizer tests; if one side
-/// changes, update both.
+/// `FeedURLIdentity` is a copy of FeedFetching's `FeedURLNormalizer` (FeedFetching pulls in FeedKit
+/// and doesn't build on Linux). These cases pin the expected rules here so this suite stays
+/// FeedFetching-free and runs on Linux; the executable drift guard that compares the two
+/// implementations over a shared corpus is `OPMLServiceParityTests` (macOS only).
 struct OPMLFeedURLTests {
   @Test(arguments: [
     ("https://Example.COM:443/feeds/news/#section", "https://example.com/feeds/news"),

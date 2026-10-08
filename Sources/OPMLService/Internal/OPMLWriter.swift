@@ -81,13 +81,15 @@ enum OPMLWriter {
   }
 
   /// `text` = what the user sees (custom title wins); `title` = the feed's own title, per the
-  /// OPML 2.0 spec. Import reads a differing `text` back as the custom title.
+  /// OPML 2.0 spec. Import reads a differing `text` back as the custom title. A renamed feed with
+  /// no feed title gets `title=""`, which import reads as "text is a custom title".
   private static func feedLine(_ feed: OPMLFeed, depth: Int) -> String {
     let indent = String(repeating: "  ", count: depth)
+    let titleAttribute = feed.title ?? (feed.customTitle != nil ? "" : feed.displayName)
     var attributes = [
       ("type", "rss"),
       ("text", feed.displayName),
-      ("title", feed.title ?? feed.displayName),
+      ("title", titleAttribute),
       ("xmlUrl", feed.normalizedURL),
     ]
     if let siteURL = feed.siteURL, !siteURL.isEmpty {

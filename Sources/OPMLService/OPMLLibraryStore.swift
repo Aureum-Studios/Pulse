@@ -101,9 +101,10 @@ public enum OPMLInsertResult: Equatable, Sendable {
 
 /// The narrow persistence seam OPMLService imports into and exports from.
 ///
-/// Foundation-only so it builds everywhere (including Linux CI). SyncStore conforms via an adapter
-/// over its SwiftData models; tests use ``InMemoryOPMLLibraryStore``. Requirements are `async`
-/// so a `@MainActor` (ModelContext-backed) adapter can satisfy them.
+/// Foundation-only so it builds everywhere (including Linux CI). **No SyncStore conformer exists
+/// yet**: the SwiftData-backed adapter (and how nested OPML folders map onto SyncStore's flat
+/// folders) is pending follow-up work. Tests use ``InMemoryOPMLLibraryStore``. Requirements are
+/// `async` so a future `@MainActor` (ModelContext-backed) adapter can satisfy them.
 ///
 /// Implementations don't need to normalize or dedupe folder names: OPMLService resolves paths
 /// against ``librarySnapshot()`` first and always ensures parents before children.

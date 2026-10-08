@@ -277,3 +277,128 @@ struct OPMLMalformedInputTests {
     #expect(await store.librarySnapshot() == OPMLLibrarySnapshot())
   }
 }
+
+/// Fatal XML errors mid-file, with valid content after them. Parsing stops at the first error on
+/// every platform, so only entries before it import and nothing after it gets misfiled.
+struct OPMLFatalErrorTests {
+  private func importing(_ brokenLine: String) async throws -> (OPMLImportSummary, OPMLLibrarySnapshot) {
+    let data = opml("""
+      <outline text="Before" xmlUrl="https://example.com/before.xml"/>
+      <outline text="News">
+        <outline text="A" xmlUrl="https://example.com/a.xml"/>
+        \(brokenLine)
+        <outline text="C" xmlUrl="https://example.com/c.xml"/>
+      </outline>
+      <outline text="Tech">
+        <outline text="D" xmlUrl="https://example.com/d.xml"/>
+      </outline>
+      <outline text="After" xmlUrl="https://example.com/after.xml"/>
+    """)
+    let (service, store) = makeService()
+    let summary = try await service.importOPML(data)
+    return (summary, await store.librarySnapshot())
+  }
+
+  private func expectOnlyEntriesBeforeTheError(_ summary: OPMLImportSummary, _ snapshot: OPMLLibrarySnapshot) {
+    #expect(summary.recoveredFromMalformedXML)
+    #expect(summary.addedFeeds == ["https://example.com/before.xml", "https://example.com/a.xml"])
+    #expect(summary.skipped == 0)
+    #expect(summary.failed == 0)
+    #expect(snapshot.folders == [["News"]])
+    #expect(snapshot.entry("https://example.com/before.xml")?.folders == [])
+    #expect(snapshot.entry("https://example.com/a.xml")?.folders == [["News"]])
+  }
+
+  @Test
+  func unquotedAttribute() async throws {
+    let (summary, snapshot) = try await importing(#"<outline text="Bad" xmlUrl=https://example.com/bad.xml />"#)
+    expectOnlyEntriesBeforeTheError(summary, snapshot)
+  }
+
+  @Test
+  func lessThanInsideAttributeValue() async throws {
+    let (summary, snapshot) = try await importing(#"<outline text="A <b>bold</b> name" xmlUrl="https://example.com/bold.xml"/>"#)
+    expectOnlyEntriesBeforeTheError(summary, snapshot)
+  }
+
+  @Test
+  func strayEndTag() async throws {
+    let (summary, snapshot) = try await importing("</outline></outline>")
+    expectOnlyEntriesBeforeTheError(summary, snapshot)
+  }
+
+  @Test
+  func reimportAfterFatalErrorIsStillIdempotent() async throws {
+    let data = opml("""
+      <outline text="A" xmlUrl="https://example.com/a.xml"/>
+      <outline text="Bad" xmlUrl=unquoted />
+      <outline text="C" xmlUrl="https://example.com/c.xml"/>
+    """)
+    let (service, store) = makeService()
+    _ = try await service.importOPML(data)
+    let before = await store.librarySnapshot()
+
+    let again = try await service.importOPML(data)
+
+    #expect(again.added == 0)
+    #expect(again.skipped == 1)
+    #expect(await store.librarySnapshot() == before)
+  }
+}
+
+/// OPML never needs a DTD; every DOCTYPE is stripped before parsing.
+struct OPMLDoctypeTests {
+  @Test
+  func everyDoctypeIsStrippedSoAttlistDefaultsCannotInjectFeeds() async throws {
+    let xml = """
+    <?xml version="1.0"?>
+    <!DOCTYPE a>
+    <!DOCTYPE opml [
+      <!ATTLIST outline xmlUrl CDATA "https://injected.example.com/feed">
+      <!ENTITY xxe SYSTEM "file:///etc/passwd">
+    ]>
+    <opml version="2.0"><body>
+      <outline text="Folder">
+        <outline text="X &xxe; Y" xmlUrl="https://x.example.com/feed"/>
+      </outline>
+    </body></opml>
+    """
+    #expect(!String(decoding: try #require(OPMLInputSanitizer.sanitizedUTF8(from: Data(xml.utf8))), as: UTF8.self)
+      .localizedCaseInsensitiveContains("doctype"))
+
+    let (service, store) = makeService()
+    let summary = try await service.importOPML(Data(xml.utf8))
+
+    #expect(summary.added == 1)
+    #expect(summary.failed == 0)
+    #expect(summary.recoveredFromMalformedXML == false)
+    let snapshot = await store.librarySnapshot()
+    #expect(snapshot.folders == [["Folder"]])
+    #expect(snapshot.feeds.map(\.feed.normalizedURL) == ["https://x.example.com/feed"])
+    #expect(!snapshot.feeds.contains { $0.feed.normalizedURL.contains("injected") })
+    #expect(snapshot.feeds.first?.feed.title == "X &xxe; Y")  // undeclared entity kept literal
+  }
+
+  @Test
+  func bracketInsideQuotedEntityValueDoesNotEndTheDoctype() async throws {
+    let xml = """
+    <!DOCTYPE opml [ <!ENTITY q "]>"> <!-- a ]> comment --> <!ENTITY r ']>'> ]>
+    <opml version="2.0"><body>
+      <outline text="X" xmlUrl="https://x.example.com/feed"/>
+    </body></opml>
+    """
+    let (service, store) = makeService()
+
+    let summary = try await service.importOPML(Data(xml.utf8))
+
+    #expect(summary.added == 1)
+    #expect(summary.recoveredFromMalformedXML == false)
+    #expect(await store.librarySnapshot().feeds.first?.feed.title == "X")
+  }
+
+  @Test
+  func doctypeStripperHandlesCaseAndExternalIDs() {
+    let input = #"<!doctype opml SYSTEM "http://e.com/x.dtd"><!DocType opml PUBLIC "-//X//EN" "x.dtd" [<!ENTITY a "b">]><opml/>"#
+    #expect(OPMLInputSanitizer.removingDoctypes(input) == "<opml/>")
+  }
+}

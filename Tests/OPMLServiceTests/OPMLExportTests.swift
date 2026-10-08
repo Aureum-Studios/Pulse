@@ -127,6 +127,26 @@ struct OPMLExportTests {
   }
 
   @Test
+  func customTitleSurvivesRoundTripWhenFeedTitleIsNil() async throws {
+    let source = InMemoryOPMLLibraryStore(snapshot: OPMLLibrarySnapshot(feeds: [
+      .init(feed: OPMLFeed(normalizedURL: "https://x.example.com/feed", customTitle: "My Name")),
+      .init(feed: OPMLFeed(normalizedURL: "https://y.example.com/feed")),
+    ]))
+    let xml = try await OPMLService(store: source).exportOPMLString(now: fixedNow)
+    #expect(xml.contains(#"text="My Name" title="" xmlUrl="https://x.example.com/feed""#))
+    #expect(xml.contains(#"text="https://y.example.com/feed" title="https://y.example.com/feed""#))
+
+    let destination = InMemoryOPMLLibraryStore()
+    _ = try await OPMLService(store: destination).importOPML(Data(xml.utf8))
+
+    #expect(LibraryView(await destination.librarySnapshot()) == LibraryView(await source.librarySnapshot()))
+    let renamed = try #require(await destination.librarySnapshot().entry("https://x.example.com/feed")?.feed)
+    #expect(renamed.title == nil)
+    #expect(renamed.customTitle == "My Name")
+    #expect(await destination.librarySnapshot().entry("https://y.example.com/feed")?.feed.title == nil)
+  }
+
+  @Test
   func emptyLibraryExportsValidEmptyBody() async throws {
     let xml = try await OPMLService(store: InMemoryOPMLLibraryStore()).exportOPMLString(title: "Mine", now: fixedNow)
     #expect(xml.contains("<title>Mine</title>"))
