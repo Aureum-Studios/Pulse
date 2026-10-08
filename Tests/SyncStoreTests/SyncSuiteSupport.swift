@@ -12,7 +12,8 @@ import Testing
 // `TestClock` is the injected clock. What this file adds:
 // - `SyncWorld`: a cloud, a clock and several devices, each behind its own `DeviceLink`, so a single
 //   device can go offline or hit transport faults while the others keep syncing.
-// - `DeviceLink`: per-device network + fault injection in front of the shared cloud.
+// - `DeviceLink`: per-device network, fault injection and an in-flight-fetch hook in front of the
+//   shared cloud.
 // - Small device helpers (fetched items, explicit item state, OPML through `SyncStoreOPMLLibrary`).
 //
 // Suite files: MultiDeviceLibrarySyncTests, ItemStateAndWatermarkSyncTests, RetentionSyncTests,
@@ -25,8 +26,12 @@ final class SyncWorld {
   let clock = TestClock()
   private var links: [String: DeviceLink] = [:]
 
-  /// A device whose engine talks to the cloud through its own ``DeviceLink``.
-  func device(_ id: String, skew: TimeInterval = 0) throws -> SimulatedDevice {
+  /// A device whose engine talks to the cloud through its own ``DeviceLink``. Device IDs are unique:
+  /// a second device with the same ID would share LWW tie-breaks and stamps with the first.
+  func device(
+    _ id: String, skew: TimeInterval = 0, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> SimulatedDevice {
+    try #require(links[id] == nil, "device \(id) already exists in this world", sourceLocation: sourceLocation)
     let link = DeviceLink(cloud: cloud)
     links[id] = link
     return try SimulatedDevice(id, cloud: link, clock: clock, skew: skew)
@@ -36,10 +41,9 @@ final class SyncWorld {
     try ids.map { try device($0) }
   }
 
-  /// The link created for device `id`.
-  func link(_ id: String) -> DeviceLink {
-    guard let link = links[id] else { preconditionFailure("no device \(id)") }
-    return link
+  /// The link created for device `id`; records an issue and throws if there is no such device.
+  func link(_ id: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> DeviceLink {
+    try #require(links[id], "no device \(id) in this world", sourceLocation: sourceLocation)
   }
 
   /// Syncs every device in order, `rounds` times (two rounds let every device see every push).
@@ -74,8 +78,9 @@ final class SyncWorld {
   }
 }
 
-/// One device's connection to the shared cloud: its own network switch plus one-shot fault injection.
-/// Everything that gets through is forwarded unchanged to the ``FakeSyncTransport``.
+/// One device's connection to the shared cloud: its own network switch, one-shot fault injection, and
+/// a hook that runs while a fetch is in flight. Everything that gets through is forwarded unchanged to
+/// the ``FakeSyncTransport``.
 actor DeviceLink: SyncTransport {
   enum Failure: Error, Equatable {
     case offline
@@ -88,7 +93,7 @@ actor DeviceLink: SyncTransport {
   private var fetchFailuresToInject = 0
   /// Next push stores only this many records, then throws (CloudKit's non-atomic partial batch).
   private var partialPushLimit: Int?
-  private(set) var successfulPushes = 0
+  private var inFlightFetchHook: (@MainActor @Sendable () throws -> Void)?
 
   init(cloud: FakeSyncTransport) {
     self.cloud = cloud
@@ -107,6 +112,12 @@ actor DeviceLink: SyncTransport {
     partialPushLimit = count
   }
 
+  /// Runs `body` on the MainActor during the next successful fetch: after the cloud has answered and
+  /// before the engine sees the changes. Simulates the user editing while a sync round is in flight.
+  func duringNextFetch(_ body: @escaping @MainActor @Sendable () throws -> Void) {
+    inFlightFetchHook = body
+  }
+
   func push(_ records: [SyncRecord]) async throws {
     guard isOnline else { throw Failure.offline }
     if let limit = partialPushLimit {
@@ -115,7 +126,6 @@ actor DeviceLink: SyncTransport {
       throw Failure.injectedPushFailure
     }
     try await cloud.push(records)
-    successfulPushes += 1
   }
 
   func fetchChanges(since token: SyncChangeToken?) async throws -> SyncChangeSet {
@@ -124,7 +134,12 @@ actor DeviceLink: SyncTransport {
       fetchFailuresToInject -= 1
       throw Failure.injectedFetchFailure
     }
-    return try await cloud.fetchChanges(since: token)
+    let changes = try await cloud.fetchChanges(since: token)
+    if let hook = inFlightFetchHook {
+      inFlightFetchHook = nil
+      try await hook()
+    }
+    return changes
   }
 }
 
@@ -168,8 +183,10 @@ extension SimulatedDevice {
     try UnreadQueries.unreadCount(in: context)
   }
 
-  func unreadCount(feed url: String) throws -> Int {
-    guard let feed = try feed(url) else { return 0 }
+  /// Unread count of the feed at `url`. A missing feed is a failure (recorded at the caller), never
+  /// a vacuous 0.
+  func unreadCount(feed url: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> Int {
+    let feed = try #require(try feed(url), "no feed \(url)", sourceLocation: sourceLocation)
     return try UnreadQueries.unreadCount(in: feed, context: context)
   }
 

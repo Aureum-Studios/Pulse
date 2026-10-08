@@ -8,7 +8,7 @@ import Testing
 /// when sync returns" at the transport level. `SyncAvailabilityEngineTests` (AUR-26) cover the
 /// controller's sign-out / offline / account-switch transitions; these drive the engine through
 /// one device going offline while others keep syncing, transport failures at each step of a round,
-/// a partial push, and an app relaunch with edits still pending.
+/// an edit made while a fetch is in flight, a partial push, and an app relaunch with edits still pending.
 @MainActor
 struct SyncUnavailableNoDataLossTests {
   private let feedURL = "https://example.com/feed.xml"
@@ -28,7 +28,7 @@ struct SyncUnavailableNoDataLossTests {
     try a.editState(itemID).markStarred(at: world.clock.now)
     try a.context.save()
     let before = try world.librarySummary(a)
-    await world.link("A").failNextFetch()
+    try await world.link("A").failNextFetch()
 
     await #expect(throws: DeviceLink.Failure.injectedFetchFailure) { try await a.sync() }
 
@@ -50,7 +50,7 @@ struct SyncUnavailableNoDataLossTests {
     try await b.sync()
 
     try a.subscribe(feedURL, title: "Mine")
-    await world.link("A").failNextPush()
+    try await world.link("A").failNextPush()
     await #expect(throws: DeviceLink.Failure.injectedPushFailure) { try await a.sync() }
 
     #expect(try a.feed(otherFeedURL)?.title == "From B", "the fetched half of the round is kept")
@@ -62,6 +62,50 @@ struct SyncUnavailableNoDataLossTests {
     #expect(retry.fetched == 0, "the change token advanced with the applied fetch")
     #expect(retry.pushed == 1)
     try await b.sync()
+    try world.expectConverged(devices)
+  }
+
+  /// `SyncEngine.sync()` re-captures local changes after the fetch returns. Without that, an edit the
+  /// user makes while the fetch is in flight is unstamped when the (older) remote records are applied,
+  /// so it is overwritten and lost on every device.
+  @Test
+  func editMadeWhileAFetchIsInFlight_isCapturedBeforeRemoteRecordsApply_andWinsEverywhere() async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    let (a, b) = (devices[0], devices[1])
+    try a.subscribe(feedURL, title: "Example")
+    try a.editState(itemID).markStarred(at: world.clock.now)
+    try a.context.save()
+    try await world.syncAll(devices)
+
+    // B's older edits reach the cloud first: a rename, and a read on the starred item.
+    world.clock.advance()
+    try #require(try b.feed(feedURL)).customTitle = "From B"
+    try #require(try b.itemState(itemID)).markRead(at: world.clock.now)
+    try b.context.save()
+    try b.engine.captureLocalChanges()
+    try await b.sync()
+
+    // A's next round fetches B's records; while that fetch is in flight the user renames the feed
+    // and unstars the item on A.
+    let feedOnA = try #require(try a.feed(feedURL))
+    let stateOnA = try #require(try a.itemState(itemID))
+    let clock = world.clock
+    try await world.link("A").duringNextFetch {
+      clock.advance()
+      feedOnA.customTitle = "Typed on A during fetch"
+      stateOnA.markStarred(false, at: clock.now)
+    }
+    try await a.sync()
+    try await world.syncAll(devices)
+
+    for (name, device) in [("A", a), ("B", b)] {
+      #expect(try device.feed(feedURL)?.customTitle == "Typed on A during fetch", "on \(name)")
+      let state = try #require(try device.itemState(itemID))
+      #expect(state.isStarred == false, "A's in-flight unstar survives on \(name)")
+      #expect(state.isRead == true, "B's older read still merges field by field on \(name)")
+    }
+    #expect(try a.pendingChangeCount() == 0)
     try world.expectConverged(devices)
   }
 
@@ -78,7 +122,7 @@ struct SyncUnavailableNoDataLossTests {
     let pending = try a.pendingChangeCount()
     #expect(pending == 8)  // settings + 3 feeds + folder + 3 memberships
 
-    await world.link("A").failNextPush(afterStoring: 3)
+    try await world.link("A").failNextPush(afterStoring: 3)
     await #expect(throws: DeviceLink.Failure.injectedPushFailure) { try await a.sync() }
     #expect(try a.pendingChangeCount() == pending, "nothing is marked pushed until a push succeeds")
 
@@ -103,7 +147,7 @@ struct SyncUnavailableNoDataLossTests {
     try a.context.save()
     try await world.syncAll(devices)
 
-    await world.link("A").setOnline(false)
+    try await world.link("A").setOnline(false)
     // A, offline: renames, files, unsubscribes, subscribes, stars, changes a setting.
     world.clock.advance()
     try #require(try a.feed(feedURL)).customTitle = "Renamed offline"
@@ -130,7 +174,7 @@ struct SyncUnavailableNoDataLossTests {
     try await c.sync()
 
     #expect(try a.pendingChangeCount() > 0)
-    await world.link("A").setOnline(true)
+    try await world.link("A").setOnline(true)
     try await world.syncAll(devices)
 
     let library = try world.expectConverged(devices)
@@ -154,7 +198,7 @@ struct SyncUnavailableNoDataLossTests {
     let world = SyncWorld()
     let devices = try world.devices("A", "B")
     let (a, b) = (devices[0], devices[1])
-    await world.link("A").setOnline(false)
+    try await world.link("A").setOnline(false)
     try a.subscribe(feedURL, title: "Offline subscribe")
     try a.editState(itemID).markSavedForLater(at: world.clock.now)
     try a.context.save()
@@ -165,11 +209,11 @@ struct SyncUnavailableNoDataLossTests {
     // Relaunch: a new context and engine over the same store, still offline.
     let clock = world.clock
     let relaunched = SyncEngine(
-      context: ModelContext(a.container), transport: world.link("A"), deviceID: "A", now: { clock.now })
+      context: ModelContext(a.container), transport: try world.link("A"), deviceID: "A", now: { clock.now })
     #expect(try relaunched.pendingChangeCount() == pending)
     #expect(try relaunched.captureLocalChanges() == 0, "nothing re-stamped on relaunch")
 
-    await world.link("A").setOnline(true)
+    try await world.link("A").setOnline(true)
     let report = try await relaunched.sync()
     #expect(report.pushed == pending)
     try await b.sync()
