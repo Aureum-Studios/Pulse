@@ -20,6 +20,11 @@ let package = Package(
             name: "OPMLService",
             targets: ["OPMLService"]
         ),
+        // Apple platforms only (SwiftData).
+        .library(
+            name: "SyncStoreOPML",
+            targets: ["SyncStoreOPML"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -41,6 +46,13 @@ let package = Package(
             name: "OPMLService",
             dependencies: [],
             path: "Sources/OPMLService"
+        ),
+        // OPMLLibraryStore conformer over SyncStore's SwiftData models.
+        // Apple platforms only: SwiftData doesn't exist on Linux.
+        .target(
+            name: "SyncStoreOPML",
+            dependencies: ["SyncStore", "OPMLService"],
+            path: "Sources/SyncStoreOPML"
         ),
         .testTarget(
             name: "FeedFetchingTests",
@@ -64,6 +76,12 @@ let package = Package(
             name: "OPMLServiceParityTests",
             dependencies: ["OPMLService", "FeedFetching"],
             path: "Tests/OPMLServiceParityTests"
+        ),
+        // Apple platforms only (SwiftData).
+        .testTarget(
+            name: "SyncStoreOPMLTests",
+            dependencies: ["SyncStoreOPML", "SyncStore", "OPMLService"],
+            path: "Tests/SyncStoreOPMLTests"
         ),
     ]
 )
