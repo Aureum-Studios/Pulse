@@ -43,7 +43,7 @@ let package = Package(
         ),
         .target(
             name: "SyncStore",
-            dependencies: [],
+            dependencies: ["SyncAvailability"],
             path: "Sources/SyncStore"
         ),
         .target(
@@ -73,7 +73,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SyncStoreTests",
-            dependencies: ["SyncStore"],
+            dependencies: ["SyncStore", "SyncAvailability"],
             path: "Tests/SyncStoreTests"
         ),
         .testTarget(
