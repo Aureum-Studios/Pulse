@@ -28,7 +28,7 @@ struct RetentionPassTests {
       link: "https://example.com/\(id)",
       author: "Ada",
       published: useUpdatedOnly ? nil : date,
-      updated: useUpdatedOnly ? date : nil,
+      updatedAt: useUpdatedOnly ? date : nil,
       summary: "Short summary \(id)",
       contentHTML: "<p>Full body for \(id)</p>",
       imageURL: "https://example.com/\(id).png",
@@ -57,21 +57,21 @@ struct RetentionPassTests {
     #expect(item.feed?.normalizedURL == feed.normalizedURL)
   }
 
-  // Age basis relies on both dates surviving a save (regression: `updated` attribute name).
+  // Age basis relies on both dates surviving a save (regression: `updated` attribute name; persisted as `updatedAt`).
   @Test
   func itemDatesRoundTripThroughSave() throws {
     let context = try makeContext()
     let updated = now.addingTimeInterval(-3 * day)
-    let withUpdated = Item(id: "u", updated: updated)
+    let withUpdated = Item(id: "u", updatedAt: updated)
     let undated = Item(id: "n")
     context.insert(withUpdated)
     context.insert(undated)
     try context.save()
 
     #expect(withUpdated.published == nil)
-    #expect(withUpdated.updated == updated)
+    #expect(withUpdated.updatedAt == updated)
     #expect(undated.published == nil)
-    #expect(undated.updated == nil)
+    #expect(undated.updatedAt == nil)
   }
 
   // (1)
@@ -107,7 +107,7 @@ struct RetentionPassTests {
     expectReferenceOnly(old, id: "old", feed: feed)
     #expect(old.published == now.addingTimeInterval(-31 * day))
     expectReferenceOnly(oldUpdated, id: "old-updated", feed: feed)
-    #expect(oldUpdated.updated == now.addingTimeInterval(-45 * day))
+    #expect(oldUpdated.updatedAt == now.addingTimeInterval(-45 * day))
     // No date → conservatively treated as not expired.
     #expect(undated.retentionStatus == .full)
     #expect(try context.fetch(FetchDescriptor<Item>()).count == 3)
@@ -250,5 +250,164 @@ struct RetentionPassTests {
 
     try ContentRetention.clearCache(in: context)
     #expect(try ContentRetention.approximateCacheBytes(in: context) == 0)
+  }
+
+  // (7b) After a non-pressure clear, only exempt items' content remains counted.
+  @Test
+  func cacheBytesAfterClearEqualExemptRemainder() throws {
+    let context = try makeContext()
+    let feed = makeFeed(in: context)
+    insertItem("plain", ageDays: 1, feed: feed, in: context)
+    let starred = insertItem("starred", ageDays: 1, feed: feed, in: context)
+    let saved = insertItem("saved", ageDays: 90, feed: feed, in: context)
+    context.insert(ItemState(itemID: "starred", isStarred: true))
+    context.insert(ItemState(itemID: "saved", isSavedForLater: true))
+    try context.save()
+
+    try ContentRetention.clearCache(in: context)
+    #expect(
+      try ContentRetention.approximateCacheBytes(in: context)
+        == starred.reclaimableBytes + saved.reclaimableBytes
+    )
+    #expect(starred.reclaimableBytes > 0)
+  }
+
+  // (8) `published ?? updatedAt`: when both are set, `published` always wins.
+  @Test
+  func publishedTakesPrecedenceOverUpdatedAt() throws {
+    let context = try makeContext()
+    let feed = makeFeed(in: context)
+    let recentPublished = Item(
+      id: "recent-published",
+      published: now.addingTimeInterval(-1 * day),
+      updatedAt: now.addingTimeInterval(-90 * day),
+      contentHTML: "<p>a</p>",
+      feed: feed
+    )
+    let oldPublished = Item(
+      id: "old-published",
+      published: now.addingTimeInterval(-90 * day),
+      updatedAt: now.addingTimeInterval(-1 * day),
+      contentHTML: "<p>b</p>",
+      feed: feed
+    )
+    context.insert(recentPublished)
+    context.insert(oldPublished)
+    try context.save()
+
+    let result = try ContentRetention.run(in: context, now: now)
+
+    #expect(result.demotedItemIDs == ["old-published"])
+    #expect(recentPublished.retentionStatus == .full)
+    #expect(recentPublished.contentHTML == "<p>a</p>")
+    #expect(oldPublished.retentionStatus == .referenceOnly)
+    #expect(oldPublished.contentHTML == nil)
+  }
+
+  // (9) A reference-only row that regained content is reclaimed by clearCache and run.
+  @Test
+  func referenceOnlyRowThatRegainedContentIsCleared() throws {
+    let context = try makeContext()
+    let feed = makeFeed(in: context)
+    // Demoted, then content re-stored (e.g. re-fetch) via the encapsulated writer.
+    let regained = insertItem("regained", ageDays: 1, feed: feed, in: context)
+    regained.demoteToReferenceOnly()
+    regained.storeFullContent(html: "<p>again</p>", imageURL: "https://example.com/again.png")
+    #expect(regained.retentionStatus == .full)
+    // Stale status: content present but still marked reference-only.
+    let stale = Item(
+      id: "stale",
+      published: now.addingTimeInterval(-90 * day),
+      contentHTML: "<p>stale</p>",
+      retentionStatus: .referenceOnly,
+      feed: feed
+    )
+    context.insert(stale)
+    try context.save()
+    #expect(
+      try ContentRetention.approximateCacheBytes(in: context)
+        == regained.reclaimableBytes + stale.reclaimableBytes
+    )
+
+    // run: expired stale row is demoted despite `.referenceOnly`; fresh regained stays.
+    let ran = try ContentRetention.run(in: context, now: now)
+    #expect(ran.demotedItemIDs == ["stale"])
+    #expect(stale.contentHTML == nil)
+    #expect(stale.retentionStatus == .referenceOnly)
+    #expect(try ContentRetention.approximateCacheBytes(in: context) == regained.reclaimableBytes)
+
+    // clearCache: regained content is stripped regardless of age.
+    let cleared = try ContentRetention.clearCache(in: context)
+    #expect(cleared.demotedItemIDs == ["regained"])
+    #expect(regained.contentHTML == nil)
+    #expect(regained.imageURL == nil)
+    #expect(regained.retentionStatus == .referenceOnly)
+    #expect(try ContentRetention.approximateCacheBytes(in: context) == 0)
+  }
+
+  // (10) Unknown `retentionRaw` (getter reads as `.full`) is still demoted when expired.
+  @Test
+  func unknownRetentionRawWithOldDateAndContentIsDemoted() throws {
+    let context = try makeContext()
+    let feed = makeFeed(in: context)
+    let legacyOld = insertItem("legacy-old", ageDays: 90, feed: feed, in: context)
+    let legacyFresh = insertItem("legacy-fresh", ageDays: 1, feed: feed, in: context)
+    legacyOld.retentionRaw = "legacy"
+    legacyFresh.retentionRaw = "legacy"
+    try context.save()
+    #expect(legacyOld.retentionStatus == .full)
+
+    let result = try ContentRetention.run(in: context, now: now)
+
+    #expect(result.demotedItemIDs == ["legacy-old"])
+    expectReferenceOnly(legacyOld, id: "legacy-old", feed: feed)
+    #expect(legacyOld.retentionRaw == ContentRetentionStatus.referenceOnly.rawValue)
+    #expect(legacyFresh.retentionRaw == "legacy")
+    #expect(legacyFresh.contentHTML != nil)
+  }
+
+  // (11) Demotion bounds the summary; oversized summary bytes count as reclaimable.
+  @Test
+  func demotionTruncatesSummaryToBound() throws {
+    let context = try makeContext()
+    let feed = makeFeed(in: context)
+    let max = ContentRetention.referenceSummaryMaxLength
+    // Multi-byte characters so character count != UTF-8 byte count.
+    let longSummary = String(repeating: "é", count: max + 250)
+    let html = "<p>body</p>"
+    let item = Item(
+      id: "long",
+      published: now.addingTimeInterval(-90 * day),
+      summary: longSummary,
+      contentHTML: html,
+      feed: feed
+    )
+    context.insert(item)
+    try context.save()
+
+    let overflow = longSummary.utf8.count - String(longSummary.prefix(max)).utf8.count
+    #expect(overflow == 250 * 2)
+    #expect(try ContentRetention.approximateCacheBytes(in: context) == html.utf8.count + overflow)
+
+    let result = try ContentRetention.run(in: context, now: now)
+
+    #expect(result.demotedItemIDs == ["long"])
+    #expect(item.summary?.count == max)
+    #expect(item.summary == String(longSummary.prefix(max)))
+    #expect(item.retentionStatus == .referenceOnly)
+    #expect(try ContentRetention.approximateCacheBytes(in: context) == 0)
+    // Idempotent: bounded summary is not touched again.
+    #expect(try ContentRetention.run(in: context, now: now).demotedItemIDs.isEmpty)
+  }
+
+  @Test
+  func isExpiredUsesPublishedThenUpdatedAt() {
+    let old = now.addingTimeInterval(-31 * day)
+    let fresh = now.addingTimeInterval(-1 * day)
+    #expect(ContentRetention.isExpired(published: old, updatedAt: fresh, now: now))
+    #expect(!ContentRetention.isExpired(published: fresh, updatedAt: old, now: now))
+    #expect(ContentRetention.isExpired(published: nil, updatedAt: old, now: now))
+    #expect(!ContentRetention.isExpired(published: nil, updatedAt: nil, now: now))
+    #expect(!ContentRetention.isExpired(published: now.addingTimeInterval(-30 * day), updatedAt: nil, now: now))
   }
 }
