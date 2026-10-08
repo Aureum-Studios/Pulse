@@ -25,7 +25,9 @@ final class SimulatedDevice {
   let context: ModelContext
   let engine: SyncEngine
 
-  init(_ deviceID: String, cloud: FakeSyncTransport, clock: TestClock, skew: TimeInterval = 0) throws {
+  /// - Parameter cloud: Usually the shared ``FakeSyncTransport``; the AUR-27 suite passes a per-device
+  ///   ``DeviceLink`` in front of it to take one device offline or inject transport faults.
+  init(_ deviceID: String, cloud: any SyncTransport, clock: TestClock, skew: TimeInterval = 0) throws {
     container = try SyncStoreSchema.makeModelContainer(inMemory: true)
     context = ModelContext(container)
     engine = SyncEngine(

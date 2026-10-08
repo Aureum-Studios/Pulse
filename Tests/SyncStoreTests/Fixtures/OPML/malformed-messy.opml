@@ -1,0 +1,21 @@
+﻿
+   <?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE opml>
+<opml>
+  <head><title>Hand-edited &amp; exported by three apps</title></head>
+  <body>
+    <outline text="Tech &amp; Science">
+      <outline type="RSS" text="Ars" xmlUrl="https://feeds.arstechnica.com/arstechnica/index/"/>
+      <outline text="Caf&eacute; Tech" xmlUrl="https://example.com/cafe.xml?lang=en&format=rss"/>
+      <outline text="No URL" type="rss" xmlUrl=""/>
+      <outline text="Mail" xmlUrl="mailto:tips@example.com"/>
+    </outline>
+    <outline text="News">
+      <outline text="Ars again" xmlUrl="HTTPS://FEEDS.ARSTECHNICA.COM/arstechnica/index"/>
+      <outline text="Relative" xmlUrl="/feed.xml"/>
+      <outline text="Homepage" type="link" url="https://example.com/"/>
+      <outline text="Blogroll" type="include" url="https://example.com/blogroll.opml"/>
+      <outline text="JS" xmlUrl="javascript:alert(1)"/>
+    </outline>
+    <outline text="Unfiled" xmlUrl="https://unfiled.example.org/rss">
+  </body>

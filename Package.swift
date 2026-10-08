@@ -71,10 +71,13 @@ let package = Package(
             path: "Tests/FeedFetchingTests",
             resources: [.copy("Fixtures")]
         ),
+        // Primary SyncStore suite (AUR-27): multi-device sync over FakeSyncTransport, retention,
+        // OPML fixture files through SyncStoreOPML, sync-unavailable paths. Apple platforms only.
         .testTarget(
             name: "SyncStoreTests",
-            dependencies: ["SyncStore", "SyncAvailability"],
-            path: "Tests/SyncStoreTests"
+            dependencies: ["SyncStore", "SyncAvailability", "OPMLService", "SyncStoreOPML"],
+            path: "Tests/SyncStoreTests",
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "OPMLServiceTests",
