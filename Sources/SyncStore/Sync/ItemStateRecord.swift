@@ -3,31 +3,35 @@ import Foundation
 /// Just enough about an item for another device to list it under Starred / Read Later and
 /// re-fetch it: identity (carried by the owning ``ItemStateRecord``), feed, title, link, dates and
 /// a short summary. Never the content HTML, author or image.
+///
+/// A reference always names its feed (`feedURL` is required): an item that no longer knows its
+/// feed (e.g. kept after an unsubscribe) cannot produce a reference, so it can never publish a
+/// weaker one.
 public struct ItemReference: Codable, Sendable, Equatable {
   /// Summaries longer than this are dropped rather than truncated (truncating HTML could leave
   /// broken markup); the receiving device re-fetches the item for full content anyway.
   public static let maximumSummaryLength = 500
 
-  public let feedURL: String?
+  public let feedURL: String
   public let title: String?
   public let link: String?
   public let published: Date?
-  public let updated: Date?
+  public let updatedAt: Date?
   public let summary: String?
 
   public init(
-    feedURL: String?,
+    feedURL: String,
     title: String?,
     link: String?,
     published: Date?,
-    updated: Date?,
+    updatedAt: Date?,
     summary: String?
   ) {
     self.feedURL = feedURL
     self.title = title
     self.link = link
     self.published = published
-    self.updated = updated
+    self.updatedAt = updatedAt
     self.summary = summary.flatMap { $0.count <= Self.maximumSummaryLength ? $0 : nil }
   }
 }
@@ -38,8 +42,12 @@ public struct ItemReference: Codable, Sendable, Equatable {
 /// Only non-default state syncs: an item whose flags were never set has no record at all. Once a
 /// record exists, clearing a flag is an ordinary newer write so the change propagates.
 ///
-/// `reference` is captured when an item is starred or saved and lets other devices show it before
-/// they have fetched it themselves. It is LWW like every other field and is never cleared by sync.
+/// `reference` lets other devices list a starred/saved item before (or without) fetching it, and
+/// is what keeps the item listable after its feed is unsubscribed (story 64). It is **write-once**:
+/// set from the first device that has the item locally while it is kept, then never re-captured
+/// from local `Item` copies (devices' fetched copies legitimately differ, and re-capturing them
+/// would ping-pong forever) and never cleared. Concurrent first writes resolve by LWW and then
+/// stop changing.
 public struct ItemStateRecord: Codable, Sendable, Equatable {
   public let itemID: String
   public private(set) var isRead: LWWRegister<Bool>
@@ -59,8 +67,8 @@ public struct ItemStateRecord: Codable, Sendable, Equatable {
     }
   }
 
-  /// Local values of an `ItemState` row. `reference == nil` means "nothing new to offer"
-  /// (not starred/saved, or the item isn't stored here) and never clears a synced reference.
+  /// Local values of an `ItemState` row. `reference == nil` means "nothing to offer" (not
+  /// starred/saved, or the item isn't stored here with its feed); it never clears a reference.
   public struct Values: Equatable, Sendable {
     public var isRead: Flag
     public var isStarred: Flag
@@ -115,7 +123,7 @@ public struct ItemStateRecord: Codable, Sendable, Equatable {
     result.isSavedForLater = isSavedForLater.writing(
       local.isSavedForLater.value, observedAt: local.isSavedForLater.changedAt, using: stamper)
     result.isHidden = isHidden.writing(local.isHidden.value, observedAt: local.isHidden.changedAt, using: stamper)
-    if let localReference = local.reference {
+    if reference.value == nil, let localReference = local.reference {
       result.reference = reference.writing(localReference, using: stamper)
     }
     return result

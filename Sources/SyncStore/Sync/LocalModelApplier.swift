@@ -59,7 +59,7 @@ struct LocalModelApplier {
   private func apply(_ record: FeedRecord) throws -> Bool {
     let existing = try feed(record.feedURL)
     guard record.isSubscribed.value else {
-      if let existing { context.delete(existing) }
+      if let existing { try FeedUnsubscription.unsubscribe(existing, in: context) }
       return false
     }
     let feed = existing ?? Feed(normalizedURL: record.feedURL)
@@ -126,29 +126,33 @@ struct LocalModelApplier {
     state.savedForLaterChangedAt = Self.changedAt(record.isSavedForLater.stamp)
     state.isHidden = record.isHidden.value
     state.hiddenChangedAt = Self.changedAt(record.isHidden.stamp)
+  }
 
-    if record.isKept, let reference = record.reference.value {
-      try insertReferenceItemIfMissing(itemID: itemID, reference: reference)
+  /// Story 64 invariant: every kept (starred/saved) item with a synced reference has a local
+  /// `Item`. Recreates missing ones as reference-only so they can be listed and re-fetched: on a
+  /// device that never fetched the item, or one whose copy was deleted along with its feed.
+  /// Existing items are left alone. Idempotent.
+  func restoreMissingKeptItems(from states: [ItemStateRecord]) throws {
+    for state in states where state.isKept {
+      guard let reference = state.reference.value else { continue }
+      try insertReferenceItemIfMissing(itemID: state.itemID, reference: reference)
     }
   }
 
-  /// A starred/saved item this device has never fetched becomes a reference-only `Item` so it can
-  /// be listed and re-fetched on open.
   private func insertReferenceItemIfMissing(itemID: String, reference: ItemReference) throws {
     var descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })
     descriptor.fetchLimit = 1
     guard try context.fetch(descriptor).isEmpty else { return }
-    let owningFeed = try reference.feedURL.flatMap { try feed($0) }
     context.insert(
       Item(
         id: itemID,
         title: reference.title,
         link: reference.link,
         published: reference.published,
-        updated: reference.updated,
+        updatedAt: reference.updatedAt,
         summary: reference.summary,
         retentionStatus: .referenceOnly,
-        feed: owningFeed
+        feed: try feed(reference.feedURL)
       )
     )
   }

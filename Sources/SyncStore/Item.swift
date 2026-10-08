@@ -9,8 +9,9 @@ public final class Item {
   public var link: String?
   public var author: String?
   public var published: Date?
-  /// Persisted as `updatedAt`: an attribute named `updated` collides with
-  /// `NSManagedObject.isUpdated` (KVC key `updated`) and reads back as 2001-01-01 after save.
+  /// Feed-provided "updated" date. Deliberately named `updatedAt` (no `updated` alias):
+  /// a SwiftData attribute named `updated` collides with `NSManagedObject.isUpdated`
+  /// (KVC key `updated`) and reads back as 2001-01-01 after save.
   public var updatedAt: Date?
   public var summary: String?
   public var contentHTML: String?
@@ -18,12 +19,6 @@ public final class Item {
   public var retentionRaw: String
 
   public var feed: Feed?
-
-  /// Feed-provided updated date (alias of the persisted ``updatedAt``).
-  public var updated: Date? {
-    get { updatedAt }
-    set { updatedAt = newValue }
-  }
 
   public var retentionStatus: ContentRetentionStatus {
     get { ContentRetentionStatus(rawValue: retentionRaw) ?? .full }
@@ -36,7 +31,7 @@ public final class Item {
     link: String? = nil,
     author: String? = nil,
     published: Date? = nil,
-    updated: Date? = nil,
+    updatedAt: Date? = nil,
     summary: String? = nil,
     contentHTML: String? = nil,
     imageURL: String? = nil,
@@ -48,7 +43,7 @@ public final class Item {
     self.link = link
     self.author = author
     self.published = published
-    self.updatedAt = updated
+    self.updatedAt = updatedAt
     self.summary = summary
     self.contentHTML = contentHTML
     self.imageURL = imageURL

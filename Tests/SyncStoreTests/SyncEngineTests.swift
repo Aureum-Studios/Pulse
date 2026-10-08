@@ -177,13 +177,13 @@ struct SyncEngineTests {
 
     let feed = try a.subscribe(feedURL, title: "Example")
     let published = Date(timeIntervalSince1970: 1_799_000_000)
-    let updated = Date(timeIntervalSince1970: 1_799_000_500)
+    let updatedAt = Date(timeIntervalSince1970: 1_799_000_500)
     let starredID = "\(feedURL)|starred"
     let savedID = "\(feedURL)|saved"
     a.context.insert(
       Item(
         id: starredID, title: "Starred story", link: "https://example.com/starred",
-        published: published, updated: updated, summary: "Short summary",
+        published: published, updatedAt: updatedAt, summary: "Short summary",
         contentHTML: "<p>body</p>", feed: feed))
     a.context.insert(
       Item(
@@ -209,7 +209,7 @@ struct SyncEngineTests {
     #expect(reference.title == "Starred story")
     #expect(reference.link == "https://example.com/starred")
     #expect(reference.published == published)
-    #expect(reference.updated == updated)
+    #expect(reference.updatedAt == updatedAt)
     #expect(reference.summary == "Short summary")
     #expect(reference.contentHTML == nil)
     #expect(reference.feed?.normalizedURL == bFeed.normalizedURL)
@@ -481,6 +481,168 @@ struct SyncEngineTests {
       #expect(report == SyncEngine.Report(fetched: 0, applied: 0, pushed: 0))
     }
     #expect(try a.syncedLibrary() == expected)
+  }
+
+  // MARK: - Kept items survive unsubscribe (story 64) and references stay stable
+
+  private func cloudItemState(_ cloud: FakeSyncTransport, _ itemID: String) async throws -> ItemStateRecord {
+    let records = try await cloud.records(of: .itemState)
+    for case .itemState(let state) in records where state.itemID == itemID { return state }
+    throw CloudRecordMissing(itemID: itemID)
+  }
+
+  private struct CloudRecordMissing: Error { let itemID: String }
+
+  @Test
+  func unsubscribeKeepsStarredAndSavedItemsOnEveryDevice() async throws {
+    let world = World()
+    let a = try world.device("A")
+    let b = try world.device("B")
+    let starredID = "\(feedURL)|starred"
+    let savedID = "\(feedURL)|saved"
+    let plainID = "\(feedURL)|plain"
+
+    let onA = try a.subscribe(feedURL, title: "Example")
+    try a.keep(starredID, in: onA, title: "Starred", starredAt: world.clock.now)
+    try a.keep(savedID, in: onA, title: "Saved", savedAt: world.clock.now)
+    a.context.insert(Item(id: plainID, title: "Plain", contentHTML: "<p>plain</p>", feed: onA))
+    try a.context.save()
+    // B fetched the feed itself too, so it holds its own full copies (not synced references).
+    let onB = try b.subscribe(feedURL, title: "Example")
+    b.context.insert(
+      Item(
+        id: starredID, title: "Starred", link: "https://example.com/Starred", summary: "About Starred",
+        contentHTML: "<p>B copy</p>", feed: onB))
+    b.context.insert(Item(id: plainID, title: "Plain", feed: onB))
+    try b.context.save()
+    try await a.sync()
+    try await b.sync()
+    let cloudBefore = try await cloudItemState(world.cloud, starredID)
+
+    world.clock.advance()
+    try FeedUnsubscription.unsubscribe(try #require(try a.feed(feedURL)), in: a.context)
+    try a.context.save()
+    for _ in 0..<3 {
+      try await a.sync()
+      try await b.sync()
+    }
+
+    for device in [a, b] {
+      #expect(try device.feed(feedURL) == nil)
+      #expect(try device.item(plainID) == nil, "unkept items go with the feed")
+      let starred = try #require(try device.item(starredID), "starred item must survive the unsubscribe")
+      #expect(starred.title == "Starred")
+      #expect(starred.link == "https://example.com/Starred")
+      #expect(starred.summary == "About Starred")
+      #expect(starred.feed == nil)
+      #expect(try device.itemState(starredID)?.isStarred == true)
+      let saved = try #require(try device.item(savedID), "saved item must survive the unsubscribe")
+      #expect(saved.title == "Saved")
+      #expect(try device.itemState(savedID)?.isSavedForLater == true)
+    }
+    #expect(try a.item(starredID)?.contentHTML == "<p>body</p>", "local unsubscribe keeps cached content")
+    #expect(try b.item(starredID)?.contentHTML == "<p>B copy</p>", "remote tombstone detaches, not deletes")
+    #expect(try await cloudItemState(world.cloud, starredID) == cloudBefore, "cloud reference untouched")
+  }
+
+  @Test
+  func keptItemsLostWithTheirFeedAreRestoredFromTheSyncedReference() async throws {
+    let world = World()
+    let a = try world.device("A")
+    let b = try world.device("B")
+    let starredID = "\(feedURL)|starred"
+    let published = Date(timeIntervalSince1970: 1_799_000_000)
+    let onA = try a.subscribe(feedURL, title: "Example")
+    try a.keep(starredID, in: onA, title: "Starred", starredAt: world.clock.now).published = published
+    try a.context.save()
+    try await a.sync()
+    try await b.sync()
+
+    // A unsubscribes with a raw delete (cascade wipes the starred copy); B lost its copy too.
+    world.clock.advance()
+    a.context.delete(onA)
+    try a.context.save()
+    b.context.delete(try #require(try b.item(starredID)))
+    try b.context.save()
+    #expect(try a.item(starredID) == nil)
+
+    try await a.sync()
+    try await b.sync()
+
+    for device in [a, b] {
+      #expect(try device.feed(feedURL) == nil)
+      let restored = try #require(try device.item(starredID))
+      #expect(restored.retentionStatus == .referenceOnly)
+      #expect(restored.title == "Starred")
+      #expect(restored.link == "https://example.com/Starred")
+      #expect(restored.published == published)
+      #expect(restored.feed == nil)
+    }
+  }
+
+  @Test
+  func freshDeviceAfterUnsubscribeNeverPushesADegradedReference() async throws {
+    let world = World()
+    let a = try world.device("A")
+    let starredID = "\(feedURL)|starred"
+    let onA = try a.subscribe(feedURL, title: "Example")
+    try a.keep(starredID, in: onA, title: "Starred", starredAt: world.clock.now)
+    try await a.sync()
+    world.clock.advance()
+    try FeedUnsubscription.unsubscribe(onA, in: a.context)
+    try a.context.save()
+    try await a.sync()
+    let cloudBefore = try await cloudItemState(world.cloud, starredID)
+    #expect(cloudBefore.reference.value?.feedURL == feedURL)
+    #expect(cloudBefore.reference.stamp.deviceID == "A")
+
+    // C joins later: it only ever sees the item detached from any feed.
+    let c = try world.device("C")
+    var pushedByC: [Int] = []
+    for _ in 0..<3 {
+      world.clock.advance()
+      pushedByC.append(try await c.sync().pushed)
+      try await a.sync()
+    }
+
+    let onC = try #require(try c.item(starredID))
+    #expect(onC.feed == nil)
+    #expect(onC.title == "Starred")
+    #expect(pushedByC == [0, 0, 0])
+    #expect(try await cloudItemState(world.cloud, starredID) == cloudBefore)
+  }
+
+  @Test
+  func divergentLocalItemCopiesConvergeAndStopPushing() async throws {
+    let world = World()
+    let a = try world.device("A")
+    let b = try world.device("B")
+    let starredID = "\(feedURL)|starred"
+
+    // Both devices fetched their own, slightly different copy of the same item and starred it.
+    try a.keep(
+      starredID, in: try a.subscribe(feedURL), title: "Copy A",
+      updatedAt: Date(timeIntervalSince1970: 1_799_000_000), starredAt: world.clock.now)
+    world.clock.advance()
+    try b.keep(
+      starredID, in: try b.subscribe(feedURL), title: "Copy B",
+      updatedAt: Date(timeIntervalSince1970: 1_799_009_999), starredAt: world.clock.now)
+
+    var pushed: [Int] = []
+    for round in 0..<10 {
+      world.clock.advance()
+      pushed.append(try await (round.isMultiple(of: 2) ? a : b).sync().pushed)
+    }
+
+    #expect(pushed.dropFirst(3).allSatisfy { $0 == 0 }, "pushes per round: \(pushed)")
+    let referenceOnA = try #require(try a.itemStateShadow(starredID)).reference
+    let referenceOnB = try #require(try b.itemStateShadow(starredID)).reference
+    #expect(referenceOnA == referenceOnB)
+    #expect(try await cloudItemState(world.cloud, starredID).reference == referenceOnA)
+    #expect(try a.syncedLibrary() == b.syncedLibrary())
+    // Local copies are each device's own fetched content; sync doesn't overwrite them.
+    #expect(try a.item(starredID)?.title == "Copy A")
+    #expect(try b.item(starredID)?.title == "Copy B")
   }
 
   // MARK: - Re-entrancy

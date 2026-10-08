@@ -70,13 +70,14 @@ struct LocalLibrarySnapshot: Sendable {
   private static func reference(forItemID itemID: String, in context: ModelContext) throws -> ItemReference? {
     var descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })
     descriptor.fetchLimit = 1
-    guard let item = try context.fetch(descriptor).first else { return nil }
+    // A reference must name its feed; an item detached by an unsubscribe has nothing to offer.
+    guard let item = try context.fetch(descriptor).first, let feed = item.feed else { return nil }
     return ItemReference(
-      feedURL: item.feed?.normalizedURL,
+      feedURL: feed.normalizedURL,
       title: item.title,
       link: item.link,
       published: item.published,
-      updated: item.updated,
+      updatedAt: item.updatedAt,
       summary: item.summary
     )
   }

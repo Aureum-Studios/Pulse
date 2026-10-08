@@ -80,7 +80,7 @@ struct SyncMergeTests {
   func wireCodingRoundTripsExactly() throws {
     let reference = ItemReference(
       feedURL: "https://example.com/feed.xml", title: "T", link: "https://example.com/t",
-      published: Date(timeIntervalSince1970: 1_799_000_000.123), updated: nil, summary: "S")
+      published: Date(timeIntervalSince1970: 1_799_000_000.123), updatedAt: nil, summary: "S")
     let state = ItemStateRecord.baseline(itemID: "i")
       .writing(.init(isStarred: .init(true, changedAt: Date(timeIntervalSince1970: 7.5)), reference: reference),
         using: stamper("A", at: 8))

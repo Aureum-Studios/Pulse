@@ -57,6 +57,11 @@ struct SyncShadowSet: Sendable {
   }
 }
 
+enum SyncShadowError: Error, Equatable {
+  /// A shadow row's stored kind disagrees with its decoded record: corrupt local metadata.
+  case kindMismatch(SyncRecordKey)
+}
+
 /// Reads and writes ``SyncShadow`` / ``SyncCursor`` rows. Does not save the context; the engine
 /// owns transaction boundaries.
 @MainActor
@@ -71,6 +76,20 @@ struct SyncShadowStore {
     let kindRaw = kind.rawValue
     let descriptor = FetchDescriptor<SyncShadow>(predicate: #Predicate { $0.kindRaw == kindRaw })
     return try context.fetch(descriptor).map { try SyncRecordCoding.decode($0.recordData) }
+  }
+
+  func membershipRecords() throws -> [MembershipRecord] {
+    try records(of: .membership).map { record in
+      guard case .membership(let membership) = record else { throw SyncShadowError.kindMismatch(record.key) }
+      return membership
+    }
+  }
+
+  func itemStateRecords() throws -> [ItemStateRecord] {
+    try records(of: .itemState).map { record in
+      guard case .itemState(let state) = record else { throw SyncShadowError.kindMismatch(record.key) }
+      return state
+    }
   }
 
   func record(for key: SyncRecordKey) throws -> SyncRecord? {

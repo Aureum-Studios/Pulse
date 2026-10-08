@@ -59,6 +59,24 @@ final class SimulatedDevice {
     return folder
   }
 
+  /// Inserts a fetched copy of an item (as FeedFetching would) and stars or saves it.
+  @discardableResult
+  func keep(
+    _ itemID: String, in feed: Feed, title: String, updatedAt: Date? = nil, content: String = "<p>body</p>",
+    starredAt: Date? = nil, savedAt: Date? = nil
+  ) throws -> Item {
+    let item = Item(
+      id: itemID, title: title, link: "https://example.com/\(title)", updatedAt: updatedAt,
+      summary: "About \(title)", contentHTML: content, feed: feed)
+    context.insert(item)
+    let state = ItemState(itemID: itemID)
+    if let starredAt { state.markStarred(at: starredAt) }
+    if let savedAt { state.markSavedForLater(at: savedAt) }
+    context.insert(state)
+    try context.save()
+    return item
+  }
+
   // MARK: - Queries
 
   func feeds() throws -> [Feed] {
@@ -83,6 +101,11 @@ final class SimulatedDevice {
 
   func item(_ itemID: String) throws -> Item? {
     try context.fetch(FetchDescriptor<Item>()).first { $0.id == itemID }
+  }
+
+  /// This device's merged sync state for an item (what it would push).
+  func itemStateShadow(_ itemID: String) throws -> ItemStateRecord? {
+    try SyncShadowStore(context: context).itemStateRecords().first { $0.itemID == itemID }
   }
 
   func settings() throws -> Settings? {

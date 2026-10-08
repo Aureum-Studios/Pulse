@@ -14,7 +14,8 @@ public enum SyncEngineError: Error, Equatable, Sendable {
 /// last-writer-wins possible without timestamp columns on every model.
 ///
 /// A sync round is: capture local edits → fetch remote changes → capture again (edits made while
-/// fetching) → merge each remote record into its shadow and apply the result locally → save
+/// fetching) → merge each remote record into its shadow and apply the result locally → restore
+/// any kept (starred/saved) item that is missing locally from its synced reference → save
 /// (shadows + models + change token in one save) → push everything the cloud may lack.
 /// Any failure leaves captured edits pending, so the next round resumes without loss; that is how
 /// working offline or signed out of iCloud degrades gracefully.
@@ -80,6 +81,7 @@ public final class SyncEngine {
     try captureLocalChanges()
 
     let applied = try mergeAndApply(changes.records, shadows: shadows)
+    try LocalModelApplier(context: context).restoreMissingKeptItems(from: try shadows.itemStateRecords())
     try shadows.setChangeToken(changes.token)
     try context.save()
 
@@ -112,10 +114,7 @@ public final class SyncEngine {
     }
     guard !changed.isEmpty else { return 0 }
 
-    let membershipShadows = try shadows.records(of: .membership).compactMap { record -> MembershipRecord? in
-      guard case .membership(let membership) = record else { return nil }
-      return membership
-    }
+    let membershipShadows = try shadows.membershipRecords()
     try LocalModelApplier(context: context).apply(changed, membershipShadows: membershipShadows)
     return changed.count
   }
