@@ -58,5 +58,12 @@ let package = Package(
             dependencies: ["OPMLService"],
             path: "Tests/OPMLServiceTests"
         ),
+        // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
+        // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
+        .testTarget(
+            name: "OPMLServiceParityTests",
+            dependencies: ["OPMLService", "FeedFetching"],
+            path: "Tests/OPMLServiceParityTests"
+        ),
     ]
 )
