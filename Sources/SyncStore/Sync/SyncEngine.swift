@@ -31,7 +31,7 @@ public final class SyncEngine {
     public var pushed: Int
   }
 
-  private let context: ModelContext
+  let context: ModelContext
   private let transport: any SyncTransport
   private let capture: SyncChangeCapture
   private var isSyncing = false
