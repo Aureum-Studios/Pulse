@@ -13,6 +13,13 @@ public final class Item {
   /// a SwiftData attribute named `updated` collides with `NSManagedObject.isUpdated`
   /// (KVC key `updated`) and reads back as 2001-01-01 after save.
   public var updatedAt: Date?
+  /// Local arrival time: when this device first stored the item. Set once on insert and never
+  /// synced; it is device-local, not feed content.
+  ///
+  /// Mark-all-read coverage clamps to this date (see ``ReadState``), so every item present when
+  /// a watermark is taken is covered, including undated items (RSS without `<pubDate>`) and
+  /// items whose feed date is in the future.
+  public var firstSeenAt: Date
   public var summary: String?
   /// Heavy cached content. Write via ``storeFullContent(html:imageURL:)`` (or `init`) so
   /// `retentionStatus` stays in sync; cleared by ``demoteToReferenceOnly()``.
@@ -23,18 +30,14 @@ public final class Item {
 
   public var feed: Feed?
 
-  /// Feed-provided updated date (alias of the persisted ``updatedAt``).
-  public var updated: Date? {
-    get { updatedAt }
-    set { updatedAt = newValue }
-  }
-
   /// Unknown raw values (e.g. legacy `"legacy"`) read as `.full`.
   public var retentionStatus: ContentRetentionStatus {
     get { ContentRetentionStatus(rawValue: retentionRaw) ?? .full }
     set { retentionRaw = newValue.rawValue }
   }
 
+  /// - Parameter firstSeenAt: Local arrival time. Defaults to `.now` (the insert time); inject a
+  ///   fixed date in tests.
   public init(
     id: String,
     title: String? = nil,
@@ -46,6 +49,7 @@ public final class Item {
     contentHTML: String? = nil,
     imageURL: String? = nil,
     retentionStatus: ContentRetentionStatus = .full,
+    firstSeenAt: Date = .now,
     feed: Feed? = nil
   ) {
     self.id = id
@@ -54,6 +58,7 @@ public final class Item {
     self.author = author
     self.published = published
     self.updatedAt = updatedAt
+    self.firstSeenAt = firstSeenAt
     self.summary = summary
     self.contentHTML = contentHTML
     self.imageURL = imageURL

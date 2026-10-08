@@ -1,6 +1,10 @@
 import Foundation
 import SwiftData
 
+/// Schema, container factory, and singleton ``Settings`` helpers.
+///
+/// The `ModelContext` helpers are nonisolated, so they work on the main actor or inside a
+/// `@ModelActor` (for example, background refresh). Use them on the context's own actor.
 public enum SyncStoreSchema {
   public static let models: [any PersistentModel.Type] = [
     Feed.self,
@@ -25,19 +29,30 @@ public enum SyncStoreSchema {
     return try ModelContainer(for: schema(), configurations: [configuration])
   }
 
-  /// Fetch-or-insert the singleton Settings row (`id == Settings.singletonID`).
-  @MainActor
-  public static func settings(in context: ModelContext) throws -> Settings {
+  /// Read-only lookup of the singleton Settings row. Never inserts.
+  public static func existingSettings(in context: ModelContext) throws -> Settings? {
     let singletonID = Settings.singletonID
     var descriptor = FetchDescriptor<Settings>(
       predicate: #Predicate { $0.id == singletonID }
     )
     descriptor.fetchLimit = 1
-    if let existing = try context.fetch(descriptor).first {
+    return try context.fetch(descriptor).first
+  }
+
+  /// Fetch-or-insert the singleton Settings row (`id == Settings.singletonID`).
+  public static func settings(in context: ModelContext) throws -> Settings {
+    if let existing = try existingSettings(in: context) {
       return existing
     }
     let created = Settings()
     context.insert(created)
     return created
+  }
+
+  /// Global mark-all-read through the singleton Settings row, inserting the row if needed.
+  /// Same as ``Settings/advanceGlobalMarkAllRead(to:)``: grow-only, and `date` is the action time.
+  @discardableResult
+  public static func advanceGlobalMarkAllRead(in context: ModelContext, to date: Date) throws -> Date {
+    try settings(in: context).advanceGlobalMarkAllRead(to: date)
   }
 }

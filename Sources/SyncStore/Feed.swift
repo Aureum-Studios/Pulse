@@ -14,9 +14,17 @@ public final class Feed {
   public var lastModified: String?
   public var lastSuccessfulFetch: Date?
   public var healthRaw: String
-  /// Per-feed mark-all-read watermark: items dated at or before this are read
-  /// unless an explicit later `ItemState` says otherwise. See ``ReadState``.
-  public var markAllReadBefore: Date?
+  /// Per-feed mark-all-read watermark ("read before T"). This is a compact watermark, never
+  /// per-item ``ItemState`` rows. It covers every item in this feed whose coverage date is
+  /// `<= T`; the coverage date is clamped to the item's local `firstSeenAt`, so everything
+  /// present when T was taken is covered. Rules are in ``ReadState``.
+  ///
+  /// **Grow-only.** After init, the only writer is ``advanceMarkAllRead(to:)``, which takes
+  /// `max(existing, new)`. That protects only writes made through this API. Sync (AUR-22/27)
+  /// **must** merge a remote value by calling ``advanceMarkAllRead(to:)`` (a max-register),
+  /// **not** with per-field last-writer-wins. An LWW merge could move T backward and silently
+  /// un-read items.
+  public private(set) var markAllReadBefore: Date?
 
   @Relationship(inverse: \Folder.feeds)
   public var folders: [Folder]
@@ -34,6 +42,8 @@ public final class Feed {
     set { healthRaw = newValue.rawValue }
   }
 
+  /// - Parameter markAllReadBefore: Initial watermark, used only for hydration and tests. After
+  ///   init, change it only through ``advanceMarkAllRead(to:)``.
   public init(
     normalizedURL: String,
     title: String? = nil,
@@ -60,5 +70,19 @@ public final class Feed {
     self.markAllReadBefore = markAllReadBefore
     self.folders = []
     self.items = []
+  }
+
+  /// Mark all items in this feed read, or merge a synced watermark. The stored watermark becomes
+  /// `max(existing, date)`, or `date` if none is stored yet. Returns the stored watermark.
+  ///
+  /// - Parameter date: The **action time**. For a user action, pass `.now`. When merging a synced
+  ///   value, pass the remote watermark. This is not an item-date cutoff: it is also the time that
+  ///   an explicit mark-unread's `readChangedAt` is compared against. Because the watermark is
+  ///   forward-only, a future `date` (for example from a skewed clock) is permanent.
+  @discardableResult
+  public func advanceMarkAllRead(to date: Date) -> Date {
+    let next = ReadState.advanced(markAllReadBefore, to: date)
+    markAllReadBefore = next
+    return next
   }
 }
