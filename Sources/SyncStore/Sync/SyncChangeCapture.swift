@@ -3,12 +3,15 @@ import Foundation
 /// Turns local edits into stamped record versions.
 ///
 /// Compares the local snapshot with the last merged state (the shadows; a missing shadow counts as
-/// the record's baseline) and re-stamps only fields whose value changed. Pure: no I/O.
+/// the record's baseline) and re-stamps only fields whose value changed or that the model
+/// records as explicitly re-written since their stamp. Pure: no I/O.
 ///
 /// Rules:
-/// - New entities start from baseline, so only values that differ from the defaults get a real
-///   stamp. That is why a device subscribing to an already-synced feed can't wipe another device's
-///   custom title, and why an all-default `ItemState` produces no record at all.
+/// - New entities start from baseline, so only values that differ from the defaults, or that the
+///   model records as explicitly changed (`ItemState`'s `…ChangedAt`), get a real stamp. That is why
+///   a device subscribing to an already-synced feed can't wipe another device's custom title, why an
+///   untouched `ItemState` produces no record at all, and why an explicit mark-unread on an item
+///   with no prior state still syncs its `readChangedAt` (AUR-66).
 /// - A feed present in the shadow but gone locally is an unsubscribe (tombstone); likewise a
 ///   vanished folder is a folder delete.
 /// - A membership that vanished because its feed or folder vanished is implied by that tombstone and
