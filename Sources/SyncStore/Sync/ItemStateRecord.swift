@@ -39,10 +39,8 @@ public struct ItemReference: Codable, Sendable, Equatable {
 /// Read / starred / saved-for-later / hidden state for one item, keyed by `Item.id` (which already
 /// embeds the feed identity), without any item content.
 ///
-/// Only explicitly written state syncs: an item whose flags were never set or changed has no record
-/// at all. An explicit write of a default value (mark-unread on an item that was never read, which
-/// records `readChangedAt`) is a real write and does produce a record. Once a record exists,
-/// clearing a flag is an ordinary newer write so the change propagates.
+/// Only non-default state syncs: an item whose flags were never set has no record at all. Once a
+/// record exists, clearing a flag is an ordinary newer write so the change propagates.
 ///
 /// `reference` lets other devices list a starred/saved item before (or without) fetching it, and
 /// is what keeps the item listable after its feed is unsubscribed (story 64). It is **write-once**:

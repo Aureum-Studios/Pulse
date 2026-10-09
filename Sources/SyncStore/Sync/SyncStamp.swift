@@ -54,18 +54,10 @@ public struct LWWRegister<Value: Codable & Sendable & Equatable>: Codable, Senda
     other.stamp > stamp ? other : self
   }
 
-  /// Records a local write; a write gets a fresh stamp strictly newer than the one it replaces.
-  ///
-  /// A changed value is always a write. An unchanged value is a write only when the model
-  /// observed an explicit edit (`observedAt`) after the current stamp: e.g. an explicit
-  /// mark-unread on an item that was never read (`false` over the baseline `false`), whose
-  /// `readChangedAt` must reach other devices to beat a mark-all-read watermark. Otherwise
-  /// unchanged values keep their stamp (re-saving is not an edit). Values applied from a merged
-  /// record carry the stamp's own time, which is never after it, so applying never re-stamps.
+  /// Records a local write. Unchanged values keep their stamp (re-saving is not an edit);
+  /// a changed value gets a fresh stamp that is strictly newer than the one it replaces.
   func writing(_ newValue: Value, observedAt: Date? = nil, using stamper: SyncStamper) -> LWWRegister {
-    if newValue == value {
-      guard let observedAt, SyncStamp.milliseconds(of: observedAt) > stamp.milliseconds else { return self }
-    }
+    guard newValue != value else { return self }
     return LWWRegister(newValue, stamp: stamper.stamp(replacing: stamp, observedAt: observedAt))
   }
 }
