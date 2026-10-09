@@ -13,7 +13,6 @@ import Testing
 ///   `withKnownIssue` tests. Once watermarks are in sync records (merged with `advanceMarkAllRead(to:)`
 ///   / `advanceGlobalMarkAllRead(to:)`, a max-register, never LWW), Swift Testing reports "known issue
 ///   was not recorded" and the wrappers get removed.
-/// - AUR-66 (blocks AUR-68): an explicit mark-unread on an item with no prior `ItemState` never syncs.
 ///
 /// Each `withKnownIssue` block holds one expectation, so a partial fix shows up. Tests outside
 /// `withKnownIssue` pin behaviour that must hold both now and after the fixes.
@@ -195,10 +194,10 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(onB.readChangedAt == world.clock.now, "the unread's time travels with it")
   }
 
-  /// AUR-66, found by this suite: an explicit mark-unread on an item that never had state is
-  /// all-default (`isRead == false`), so `SyncChangeCapture` produces no `ItemStateRecord` and its
-  /// `readChangedAt` never leaves the device. Harmless while watermarks are device-local; once they
-  /// sync, "mark unread after mark-all-read" would show unread here and read everywhere else.
+  /// AUR-66: an explicit mark-unread on an item that never had state keeps the default value
+  /// (`isRead == false`) but is still an explicit write, so it produces an `ItemStateRecord` and its
+  /// `readChangedAt` reaches other devices. Without it, once watermarks sync (AUR-68), "mark unread
+  /// after mark-all-read" would show unread here and read everywhere else.
   @Test
   func markUnreadAfterALocalMarkAllRead_onAnItemWithNoPriorState() async throws {
     let world = SyncWorld()
@@ -219,12 +218,8 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(try a.unreadCount(feed: feedURL) == 1, "explicit unread after the watermark wins locally")
     let readChangedAtOnB = try b.itemState(itemID)?.readChangedAt
     let itemStateRecordsInCloud = try await world.cloud.records(of: .itemState).count
-    withKnownIssue("AUR-66: an all-default ItemState (explicit unread) produces no ItemStateRecord") {
-      #expect(itemStateRecordsInCloud == 1)
-    }
-    withKnownIssue("AUR-66: so B never learns the unread's readChangedAt") {
-      #expect(readChangedAtOnB == world.clock.now)
-    }
+    #expect(itemStateRecordsInCloud == 1)
+    #expect(readChangedAtOnB == world.clock.now)
   }
 
   // MARK: - Watermarks across devices (SPEC) — known gap until AUR-68 puts them in sync records
@@ -363,8 +358,6 @@ struct ItemStateAndWatermarkSyncTests {
     // Explicit unread strictly after the watermark wins on both devices.
     #expect(try b.unreadCount(feed: feedURL) == 1)
     let unreadOnA = try a.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-66: B's unread on an item with no prior state is all-default and never syncs") {
-      #expect(unreadOnA == 1)
-    }
+    #expect(unreadOnA == 1)
   }
 }

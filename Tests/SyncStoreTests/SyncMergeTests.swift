@@ -60,6 +60,26 @@ struct SyncMergeTests {
     #expect(register.writing(true, using: stamper("B", at: 99)) == register)
   }
 
+  /// AUR-66: an explicit write of an unchanged value (mark-unread on a never-read item) is an edit
+  /// when the model observed it after the current stamp, and only then.
+  @Test
+  func unchangedValueObservedAfterItsStampIsAWrite() {
+    let fromBaseline = LWWRegister<Bool>.baseline(false)
+      .writing(false, observedAt: Date(timeIntervalSince1970: 50), using: stamper("A", at: 99))
+    #expect(fromBaseline.value == false)
+    #expect(fromBaseline.stamp == SyncStamp(milliseconds: 50_000, deviceID: "A"))
+
+    let stamped = LWWRegister(false, stamp: SyncStamp(milliseconds: 50_000, deviceID: "B"))
+    // Same millisecond (the time an applied record carries), sub-millisecond later, or older.
+    for seconds: TimeInterval in [50, 50.0009, 10] {
+      let observedAt = Date(timeIntervalSince1970: seconds)
+      #expect(stamped.writing(false, observedAt: observedAt, using: stamper("A", at: 99)) == stamped)
+    }
+    let reasserted = stamped.writing(false, observedAt: Date(timeIntervalSince1970: 60), using: stamper("A", at: 99))
+    #expect(reasserted.stamp == SyncStamp(milliseconds: 60_000, deviceID: "A"))
+    #expect(LWWRegister<Bool>.baseline(false).writing(false, using: stamper("A", at: 99)) == .baseline(false))
+  }
+
   @Test
   func mergingDifferentRecordsThrows() {
     let one = SyncRecord.feed(.baseline(feedURL: "one"))
