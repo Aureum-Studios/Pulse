@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: CI only needs to read the repository.
+permissions:
+  contents: read
+
+# One run per branch/PR. Superseded PR runs are cancelled; pushes to main
+# always finish so every main commit gets a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned Xcode (Swift 6 toolchain, needed for swift-tools-version 6.0,
+  # Swift Testing and the objectVersion 77 project). Bump together with runs-on.
+  XCODE_VERSION: "26.6"
+
+defaults:
+  run:
+    # Explicit bash => `-eo pipefail`, so `cmd | xcbeautify` fails when cmd fails.
+    shell: bash
+
+jobs:
+  package:
+    name: Package tests (macOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          swift --version
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v6
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+
+      - name: Resolve dependencies
+        run: swift package resolve
+
+      # xcbeautify (preinstalled on the runner) turns compiler warnings and
+      # errors into inline PR annotations.
+      - name: Build package and tests
+        run: swift build --build-tests 2>&1 | xcbeautify --renderer github-actions
+
+      - name: Run tests (FeedFetchingTests, SyncStoreTests)
+        run: swift test --skip-build
+
+  app:
+    name: Build app (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            destination: generic/platform=iOS Simulator
+          - platform: macOS
+            destination: generic/platform=macOS
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Pulse.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+
+      # Builds the committed Pulse.xcodeproj (scheme "Pulse"), which also
+      # compiles the FeedFetching/SyncStore packages for the target platform.
+      # No signing in CI (out of scope).
+      - name: Build Pulse (${{ matrix.platform }})
+        run: |
+          xcodebuild build \
+            -project Pulse.xcodeproj \
+            -scheme Pulse \
+            -configuration Debug \
+            -destination "${{ matrix.destination }}" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions

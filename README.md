@@ -23,6 +23,27 @@ swift test
 
 (Command Line Tools alone may lack the Swift `Testing` module.)
 
+## CI
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request to `main`, every push to `main`, and on demand (`workflow_dispatch`). It uses the `macos-26` runner with Xcode pinned via `XCODE_VERSION` in the workflow; a newer push to the same PR cancels the older run.
+
+| Check | What it does |
+| --- | --- |
+| `Package tests (macOS)` | `swift build --build-tests`, then `swift test`: all package suites (`FeedFetchingTests` incl. the fixture-driven suite, `SyncStoreTests`) |
+| `Build app (iOS)` | `xcodebuild build` of the `Pulse` scheme for the iOS Simulator (unsigned) |
+| `Build app (macOS)` | `xcodebuild build` of the `Pulse` scheme for macOS (unsigned) |
+
+Compiler warnings show up as inline annotations on the PR. SwiftPM checkouts are cached between runs.
+
+Run the same checks locally (Xcode 26.x; the package needs SwiftData/CloudKit/CryptoKit, so it only builds on Apple platforms, not Linux):
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build --build-tests && swift test
+xcodebuild build -project Pulse.xcodeproj -scheme Pulse -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project Pulse.xcodeproj -scheme Pulse -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO
+```
+
 ## Sync (SyncStore)
 
 Local-first: SwiftData is the source of truth on each device. `SyncEngine` syncs the library through a `SyncTransport`; in production that's `CloudKitSyncTransport` (the user's CloudKit **private** database, Apple ID only, no backend).
