@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AUR-27 fixture: a well-formed OPML 2.0 library with nested folders, a renamed feed, a feed
+     filed in two folders, an empty folder and an unfiled feed. Expectations: OPMLFixtures.swift. -->
+<opml version="2.0">
+  <head>
+    <title>AUR-27 fixture library</title>
+    <dateCreated>Thu, 08 Oct 2026 16:00:00 GMT</dateCreated>
+  </head>
+  <body>
+    <outline type="rss" text="DF" title="Daring Fireball" xmlUrl="https://daringfireball.net/feeds/main" htmlUrl="https://daringfireball.net/"/>
+    <outline text="Tech" title="Tech">
+      <outline type="rss" text="The Verge" title="The Verge" xmlUrl="https://www.theverge.com/rss/index.xml" htmlUrl="https://www.theverge.com/"/>
+      <outline text="Swift" title="Swift">
+        <outline type="rss" text="Swift.org" title="Swift.org" xmlUrl="https://www.swift.org/atom.xml"/>
+        <outline type="rss" text="Swift by Sundell" title="Swift by Sundell" xmlUrl="https://www.swiftbysundell.com/rss"/>
+      </outline>
+    </outline>
+    <outline text="News" title="News">
+      <outline type="rss" text="BBC News" title="BBC News" xmlUrl="https://feeds.bbci.co.uk/news/rss.xml"/>
+      <outline type="rss" text="The Verge" xmlUrl="https://www.theverge.com/rss/index.xml"/>
+    </outline>
+    <outline text="Read Later Sources" title="Read Later Sources"/>
+  </body>
+</opml>

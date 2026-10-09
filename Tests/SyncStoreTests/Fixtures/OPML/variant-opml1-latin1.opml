@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<opml version="1.0">
+<body>
+<outline text="Café Society" XMLURL="https://cafe.example.com/feed.xml"/>
+<outline text="Podcasts">
+<outline text="Old School" type="rss" url="feed://radio.example.org/podcast.xml"/>
+<outline text="CDN" xmlUrl="//cdn.example.net/rss"/>
+</outline>
+</body>
+</opml>

@@ -1,0 +1,2 @@
+# OPML fixtures test exact bytes (UTF-8 BOM, ISO-8859-1, truncated files): never normalize them.
+Tests/SyncStoreTests/Fixtures/** -text
