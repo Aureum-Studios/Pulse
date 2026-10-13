@@ -102,4 +102,77 @@ struct OnboardingGateTests {
     #expect(phone.controller.pendingChangeCount == 0)
     #expect(await cloud.records(for: "A")[RecordKey(type: "Feed", id: "f2")]?.payload == "added during gate pass")
   }
+
+  /// r3 B1: a confirm that joins a running pass gets that pass's failure, not success.
+  @Test
+  func joinedPassThatFails_throwsItsFailure_andGateShowsOnboarding() async throws {
+    await seedCloudWithFeed()
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    phone.engine.closeGate()
+    let launch = Task { await phone.controller.start() }
+    try await eventually { phone.engine.roundsReachingCloud == 1 }
+    phone.engine.failureAfterGate = .other("launch round failed")
+
+    let confirm = Task { () -> SyncFailureKind? in
+      do { try await phone.controller.confirmSyncRound(); return nil } catch { return error as? SyncFailureKind }
+    }
+    let gate = Task { await decide(phone) }
+    await Task.yield()
+    phone.engine.openGate()
+    #expect(await confirm.value == .other("launch round failed"))
+    #expect(await gate.value == .showOnboarding)
+    await launch.value
+    #expect(phone.engine.rounds == 1)
+  }
+
+  /// r3 B2: a pass that starts while confirm awaits the account status (before `start()`) is
+  /// joined: confirm waits for it and reports its outcome, never running a second round.
+  @Test
+  func passStartedWhileConfirmAwaitsAccountStatus_isJoined() async throws {
+    await seedCloudWithFeed()
+    let account = FakeAccountStatusProvider(.available(accountID: "A"))
+    let blocking = BlockingAccountStatusProvider(account)
+    let engine = FakeEngine(cloud: cloud, account: account)
+    let controller = SyncAvailabilityController(accountStatusProvider: blocking, engine: engine)
+
+    let confirm = Task { () -> SyncFailureKind? in
+      do { try await controller.confirmSyncRound(); return nil } catch { return error as? SyncFailureKind }
+    }
+    try await eventually { await blocking.waiting == 1 }
+    engine.closeGate()
+    let launch = Task { await controller.start() }  // not blocked: only the first call blocks
+    try await eventually { engine.roundsReachingCloud == 1 }
+    engine.failureAfterGate = .other("launch round failed")
+
+    await blocking.release()
+    for _ in 0..<50 { await Task.yield() }
+    engine.openGate()
+    #expect(await confirm.value == .other("launch round failed"))
+    await launch.value
+    #expect(engine.rounds == 1)
+  }
+}
+
+/// Blocks the first `accountStatus()` call until `release()`; later calls answer immediately.
+actor BlockingAccountStatusProvider: CloudAccountStatusProviding {
+  private let inner: FakeAccountStatusProvider
+  private var blockedOnce = false
+  private var continuation: CheckedContinuation<Void, Never>?
+  private(set) var waiting = 0
+
+  init(_ inner: FakeAccountStatusProvider) { self.inner = inner }
+
+  func accountStatus() async -> CloudAccountStatus {
+    if !blockedOnce {
+      blockedOnce = true
+      waiting += 1
+      await withCheckedContinuation { continuation = $0 }
+    }
+    return await inner.accountStatus()
+  }
+
+  func release() {
+    continuation?.resume()
+    continuation = nil
+  }
 }
