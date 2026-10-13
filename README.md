@@ -44,6 +44,10 @@ xcodebuild build -project Pulse.xcodeproj -scheme Pulse -destination 'generic/pl
 xcodebuild build -project Pulse.xcodeproj -scheme Pulse -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO
 ```
 
+## Reader: reference-only re-fetch + Open Original (AUR-35)
+
+`ReaderContentLoader` (`ReaderPresentation`) shows cached content at once; for a reference-only item it re-fetches through a `ReaderContentRefetching` conformer (the app wires this to FeedFetching) with a `.loading` state, then falls back to the reference (title + bounded summary) with `ReaderFallbackCopy` messaging when the feed no longer has the item or the fetch fails (retryable). A slower earlier re-fetch never overwrites a newer item. `OpenOriginal.destination(for:on:)` always resolves to the item's own http(s) link: `SFSafariViewController` (`SafariView`) on iOS/iPadOS, the default browser on macOS. Tests: `Tests/ReaderPresentationTests/ReferenceOnlyRefetchTests.swift` (pure Swift, run on Linux).
+
 ## Sync (SyncStore)
 
 Local-first: SwiftData is the source of truth on each device. `SyncEngine` syncs the library through a `SyncTransport`; in production that's `CloudKitSyncTransport` (the user's CloudKit **private** database, Apple ID only, no backend).
