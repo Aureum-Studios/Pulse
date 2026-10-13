@@ -69,11 +69,16 @@ public struct ReaderWebView {
 
   @MainActor public func makeCoordinator() -> Coordinator { Coordinator() }
 
-  @MainActor func makeWebView(context: Context) -> WKWebView {
+  /// Reader web view configuration: page JavaScript off, no persistent website data.
+  @MainActor static func makeConfiguration() -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
     configuration.websiteDataStore = .nonPersistent()
-    let webView = WKWebView(frame: .zero, configuration: configuration)
+    return configuration
+  }
+
+  @MainActor func makeWebView(context: Context) -> WKWebView {
+    let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
     webView.navigationDelegate = context.coordinator
     #if canImport(UIKit)
     webView.isOpaque = false
@@ -100,7 +105,7 @@ public struct ReaderWebView {
     /// (including `about:blank` when `baseURL` is nil) is allowed.
     func load(_ document: String, baseURL: URL?, in webView: WKWebView) {
       loadedDocument = document
-      gate.willLoadDocument()
+      gate.willLoadDocument(baseURL: baseURL)
       webView.loadHTMLString(document, baseURL: baseURL)
     }
 
@@ -111,7 +116,8 @@ public struct ReaderWebView {
     ) {
       let decision = gate.decide(
         isLinkActivated: navigationAction.navigationType == .linkActivated,
-        isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true
+        isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
+        url: navigationAction.request.url
       )
       guard decision != .allow else {
         decisionHandler(.allow)

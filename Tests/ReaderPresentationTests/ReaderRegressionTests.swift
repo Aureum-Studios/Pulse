@@ -37,6 +37,8 @@ struct SanitizerRegressionTests {
   @Test func scriptContentIsRawText() {
     #expect(HTMLSanitizer.sanitize(#"<script>if (a<b) document.write("<p>x</p>")</script><p>ok</p>"#, baseURL: base) == "<p>ok</p>")
     #expect(HTMLSanitizer.sanitize(#"<script>"</p><img src=x>"</script>z"#, baseURL: base) == "z")
+    // r2: an opening tag inside script text must not extend or nest the raw-text region.
+    #expect(HTMLSanitizer.sanitize(#"<script>x="<script>"</script><p>after</p>"#, baseURL: base) == "<p>after</p>")
     #expect(HTMLSanitizer.sanitize("<script>never closed <p>x</p>", baseURL: base) == "")
   }
 
@@ -90,20 +92,33 @@ struct PresentationRegressionTests {
 
 @Suite("ReaderNavigationGate")
 struct ReaderNavigationGateTests {
+  let blank = URL(string: "about:blank")!
+  let article = URL(string: "https://example.com/posts/1")!
+
   @Test func allowsOnlyThePendingDocumentLoad() {
     var gate = ReaderNavigationGate()
-    #expect(gate.decide(isLinkActivated: false, isMainFrame: true) == .cancel)
-    gate.willLoadDocument()
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: blank) == .cancel)
+    gate.willLoadDocument(baseURL: nil)
     // nil base URL: WebKit asks about about:blank; it must be allowed (r1: it was cancelled).
-    #expect(gate.decide(isLinkActivated: false, isMainFrame: true) == .allow)
-    #expect(gate.decide(isLinkActivated: false, isMainFrame: true) == .cancel)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: blank) == .allow)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: blank) == .cancel)
+  }
+
+  @Test func pendingLoadIsTiedToItsExpectedURL() {
+    var gate = ReaderNavigationGate()
+    gate.willLoadDocument(baseURL: article)
+    // A different URL (e.g. a meta refresh or script redirect) does not consume the pending load.
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: URL(string: "https://evil.example/")!) == .cancel)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: blank) == .cancel)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: article) == .allow)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: article) == .cancel)
   }
 
   @Test func linksAreHandedOffEvenWhileALoadIsPending() {
     var gate = ReaderNavigationGate()
-    gate.willLoadDocument()
-    #expect(gate.decide(isLinkActivated: true, isMainFrame: true) == .handOff)
-    #expect(gate.decide(isLinkActivated: false, isMainFrame: false) == .cancel)
-    #expect(gate.decide(isLinkActivated: false, isMainFrame: true) == .allow)
+    gate.willLoadDocument(baseURL: nil)
+    #expect(gate.decide(isLinkActivated: true, isMainFrame: true, url: article) == .handOff)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: false, url: blank) == .cancel)
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: blank) == .allow)
   }
 }
