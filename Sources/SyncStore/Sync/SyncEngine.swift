@@ -39,7 +39,11 @@ public final class SyncEngine {
   private let transport: any SyncTransport
   private let capture: SyncChangeCapture
   private let now: @Sendable () -> Date
-  private var isSyncing = false
+  /// The round currently running, so ``joinOrRunSyncRound()`` can wait for it (AUR-43).
+  private var inFlightRound: Task<Report, any Error>?
+
+  /// Whether a ``sync()`` round is running right now.
+  public var isSyncRoundInFlight: Bool { inFlightRound != nil }
 
   /// - Parameters:
   ///   - deviceID: Stable, unique per installation (used for deterministic tie-breaks). Persist it
@@ -77,10 +81,29 @@ public final class SyncEngine {
   /// on either side applies and pushes nothing.
   @discardableResult
   public func sync() async throws -> Report {
-    guard !isSyncing else { throw SyncEngineError.syncAlreadyInProgress }
-    isSyncing = true
-    defer { isSyncing = false }
+    guard inFlightRound == nil else { throw SyncEngineError.syncAlreadyInProgress }
+    let round = Task { try await self.runRound() }
+    inFlightRound = round
+    defer { inFlightRound = nil }
+    return try await withTaskCancellationHandler {
+      try await round.value
+    } onCancel: {
+      round.cancel()
+    }
+  }
 
+  /// Waits for the round already in flight, or runs a new one if none is. Unlike ``sync()`` it
+  /// never throws ``SyncEngineError/syncAlreadyInProgress``: an overlapping caller gets the running
+  /// round's outcome (AUR-43, so the onboarding check can't fail just because launch sync is busy).
+  @discardableResult
+  public func joinOrRunSyncRound() async throws -> Report {
+    if let round = inFlightRound {
+      return try await round.value
+    }
+    return try await sync()
+  }
+
+  private func runRound() async throws -> Report {
     let shadows = SyncShadowStore(context: context)
     try captureLocalChanges()
     let changes = try await transport.fetchChanges(since: try shadows.changeToken())
