@@ -21,6 +21,10 @@ let package = Package(
             targets: ["OPMLService"]
         ),
         .library(
+            name: "FeedHealth",
+            targets: ["FeedHealth"]
+        ),
+        .library(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
@@ -58,6 +62,13 @@ let package = Package(
             dependencies: [],
             path: "Sources/SyncAvailability"
         ),
+        // Pure-Swift per-feed failure history / backoff / banner threshold (AUR-40).
+        // No Apple-only imports, so it builds and tests on Linux too.
+        .target(
+            name: "FeedHealth",
+            dependencies: [],
+            path: "Sources/FeedHealth"
+        ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
         .target(
@@ -83,6 +94,11 @@ let package = Package(
             name: "OPMLServiceTests",
             dependencies: ["OPMLService"],
             path: "Tests/OPMLServiceTests"
+        ),
+        .testTarget(
+            name: "FeedHealthTests",
+            dependencies: ["FeedHealth"],
+            path: "Tests/FeedHealthTests"
         ),
         .testTarget(
             name: "SyncAvailabilityTests",
