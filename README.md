@@ -63,6 +63,8 @@ Local-first: SwiftData is the source of truth on each device. `SyncEngine` syncs
 
 ## StarterCatalog
 
+`Onboarding` (AUR-42, pure Swift; SwiftUI `OnboardingView` behind `#if canImport(SwiftUI)`) is the first-run flow: `OnboardingCopy` (welcome “magazine for your feeds”, iCloud sync with no account, loading/all-failed text; keyed `NSLocalizedString`s), `OnboardingChoice` (Starter topics and Import OPML equally `.primary`; Paste URL and Skip always visible as `.secondary`), and the `@Observable` `OnboardingModel` state machine: `welcome → loading(FirstFeedsProgress) → finished | allFailed`, `allFailed → welcome` (retry) or `finished` (skip). Loads start only from `welcome` (no double start, nothing after finish/skip); cancellation goes back to `welcome`; progress tracks attempted and succeeded separately (determinate per starter feed, indeterminate for one OPML import / pasted URL). Subscribe/import are injected closures. Tests: `Tests/OnboardingTests` (Linux too). Not yet wired into the app target.
+
 `StarterCatalog` (Foundation-only, builds on Linux) is the onboarding starter pack: categories → curated feeds.
 
 - **Data:** `Sources/StarterCatalog/Resources/starter-catalog.json` (`schemaVersion` 1). Each category has a stable `id`, a localized `name` map (must include `en`), an optional SF Symbol, and feeds (`title`, https `feedURL`, optional http(s) `siteURL`, optional localized `summary`). `StarterCatalogDecoder` validates the file and rejects blank ids/names/titles, invalid URLs and duplicate feeds; it never drops bad entries silently.

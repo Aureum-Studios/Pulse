@@ -1,59 +1,233 @@
 import Foundation
 import Observation
 
-// AUR-42 red stub: public API only, no behaviour yet.
-
+/// First-run copy (AUR-42). Each string has a stable key so the app's string catalog can
+/// translate it; the English value is the fallback. (`String(localized:)` isn't in Linux
+/// Foundation, so this uses `NSLocalizedString`, which is on both platforms.)
 public enum OnboardingCopy {
-  public static var welcomeTitle: String { "" }
-  public static var welcomeBody: String { "" }
-  public static var syncMessage: String { "" }
-  public static var loadingTitle: String { "" }
-  public static func loadingProgress(succeeded: Int, attempted: Int, total: Int) -> String { "" }
-  public static var allFailedTitle: String { "" }
-  public static var allFailedBody: String { "" }
-  public static var retryTitle: String { "" }
+  public static var welcomeTitle: String {
+    NSLocalizedString("onboarding.welcome.title", value: "Welcome to Pulse", comment: "First-run welcome title")
+  }
+
+  public static var welcomeBody: String {
+    NSLocalizedString(
+      "onboarding.welcome.body",
+      value: "Pulse turns the sites and feeds you follow into a magazine for your feeds: a calm, readable front page that updates itself.",
+      comment: "First-run welcome explanation"
+    )
+  }
+
+  /// Sync uses the user's own iCloud; there is no Pulse or third-party account.
+  public static var syncMessage: String {
+    NSLocalizedString(
+      "onboarding.sync.message",
+      value: "Your subscriptions sync across your devices with iCloud. No account to create, no sign-in.",
+      comment: "First-run note: sync is iCloud, no third-party account"
+    )
+  }
+
+  public static var loadingTitle: String {
+    NSLocalizedString("onboarding.loading.title", value: "Loading your first feeds…", comment: "Shown while first feeds load")
+  }
+
+  /// Determinate progress label / accessibility announcement.
+  public static func loadingProgress(succeeded: Int, attempted: Int, total: Int) -> String {
+    String(
+      format: NSLocalizedString(
+        "onboarding.loading.progress",
+        value: "Loaded %1$lld of %2$lld feeds",
+        comment: "Progress: feeds loaded successfully of total"
+      ),
+      succeeded, total
+    )
+  }
+
+  public static var allFailedTitle: String {
+    NSLocalizedString("onboarding.allFailed.title", value: "Couldn’t load any feeds", comment: "Every first feed failed")
+  }
+
+  public static var allFailedBody: String {
+    NSLocalizedString(
+      "onboarding.allFailed.body",
+      value: "Check your connection or the address, then try again. You can also skip and add feeds later.",
+      comment: "Explanation when every first feed failed"
+    )
+  }
+
+  public static var retryTitle: String {
+    NSLocalizedString("onboarding.retry", value: "Try again", comment: "Retry after all first feeds failed")
+  }
 }
 
-public enum OnboardingProminence: Sendable, Equatable { case primary, secondary }
+/// How the first-run screen weighs each way in.
+public enum OnboardingProminence: Sendable, Equatable {
+  /// Full-size, equally weighted tiles.
+  case primary
+  /// Always visible, lighter style.
+  case secondary
+}
 
+/// The ways to start. Order is display order.
 public enum OnboardingChoice: String, CaseIterable, Sendable, Equatable {
-  case starter, importOPML, pasteURL, skip
-  public var prominence: OnboardingProminence { .secondary }
-  public var title: String { "" }
-  public var symbol: String { "" }
+  case starter
+  case importOPML
+  case pasteURL
+  case skip
+
+  /// Starter categories and OPML import are equally prominent; Paste URL and Skip stay visible.
+  public var prominence: OnboardingProminence {
+    switch self {
+    case .starter, .importOPML: .primary
+    case .pasteURL, .skip: .secondary
+    }
+  }
+
+  public var title: String {
+    switch self {
+    case .starter: NSLocalizedString("onboarding.choice.starter", value: "Pick starter topics", comment: "Choice")
+    case .importOPML: NSLocalizedString("onboarding.choice.opml", value: "Import OPML", comment: "Choice")
+    case .pasteURL: NSLocalizedString("onboarding.choice.pasteURL", value: "Paste a URL", comment: "Choice")
+    case .skip: NSLocalizedString("onboarding.choice.skip", value: "Skip for now", comment: "Choice")
+    }
+  }
+
+  /// SF Symbol for the tile/button.
+  public var symbol: String {
+    switch self {
+    case .starter: "square.grid.2x2"
+    case .importOPML: "square.and.arrow.down"
+    case .pasteURL: "link"
+    case .skip: "arrow.right"
+    }
+  }
 }
 
+/// Progress of the first feed load. `total == nil` means indeterminate (one opaque task such as
+/// an OPML import or a pasted URL).
 public struct FirstFeedsProgress: Sendable, Equatable {
+  /// Feeds (or tasks) tried so far, whether they succeeded or not.
   public let attempted: Int
+  /// Of those, how many succeeded.
   public let succeeded: Int
   public let total: Int?
+
   public init(attempted: Int, succeeded: Int, total: Int?) {
     self.attempted = attempted
     self.succeeded = succeeded
     self.total = total
   }
-  public var failed: Int { 0 }
-  public var fraction: Double? { nil }
+
+  public var failed: Int { attempted - succeeded }
+
+  /// Share attempted, 0...1; nil when indeterminate. An empty load is 0, never "done".
+  public var fraction: Double? {
+    guard let total else { return nil }
+    return total == 0 ? 0 : Double(attempted) / Double(total)
+  }
 }
 
 public enum OnboardingStep: Sendable, Equatable {
   case welcome
   case loading(FirstFeedsProgress)
+  /// Every attempt failed: explain and offer retry (back to welcome) or skip.
   case allFailed(FirstFeedsProgress)
   case finished
 }
 
+/// First-run state machine:
+/// `welcome → loading → finished | allFailed`, `allFailed → welcome (retry) | finished (skip)`,
+/// `welcome → finished (skip)`, and cancellation returns `loading → welcome`.
+/// Loads start only from `welcome`, so a double tap or a second way in is ignored while one runs.
+/// Subscribing/importing are injected (FeedFetching `subscribe`, `OPMLService.importOPML`).
 @MainActor
 @Observable
 public final class OnboardingModel {
   public private(set) var step: OnboardingStep = .welcome
+  /// Final progress of the last load that ran to completion (nil after retry or cancel).
   public private(set) var lastProgress: FirstFeedsProgress?
-  public var failedCount: Int { 0 }
+
+  /// Failures in the current or last completed load.
+  public var failedCount: Int {
+    switch step {
+    case .loading(let progress), .allFailed(let progress): progress.failed
+    case .welcome: 0
+    case .finished: lastProgress?.failed ?? 0
+    }
+  }
+
   public init() {}
-  public func skip() {}
-  public func retry() {}
+
+  /// Allowed from `welcome` and `allFailed`; ignored while loading.
+  public func skip() {
+    switch step {
+    case .welcome, .allFailed: step = .finished
+    case .loading, .finished: break
+    }
+  }
+
+  /// From `allFailed` back to `welcome` to choose again.
+  public func retry() {
+    guard case .allFailed = step else { return }
+    lastProgress = nil
+    step = .welcome
+  }
+
+  /// Subscribes each URL in order (e.g. `StarterCatalogSelection.feedsToSubscribe`) with
+  /// determinate progress. Returns false (and does nothing) unless on `welcome` with ≥1 URL.
   @discardableResult
-  public func loadFirstFeeds(_ urls: [URL], subscribe: (URL) async throws -> Void) async -> Bool { false }
+  public func loadFirstFeeds(
+    _ urls: [URL],
+    subscribe: (URL) async throws -> Void
+  ) async -> Bool {
+    guard step == .welcome, !urls.isEmpty else { return false }
+    var progress = FirstFeedsProgress(attempted: 0, succeeded: 0, total: urls.count)
+    step = .loading(progress)
+    for url in urls {
+      if Task.isCancelled { return cancelLoad() }
+      do {
+        try await subscribe(url)
+        progress = FirstFeedsProgress(attempted: progress.attempted + 1, succeeded: progress.succeeded + 1, total: urls.count)
+      } catch is CancellationError {
+        return cancelLoad()
+      } catch {
+        progress = FirstFeedsProgress(attempted: progress.attempted + 1, succeeded: progress.succeeded, total: urls.count)
+      }
+      if Task.isCancelled { return cancelLoad() }
+      step = .loading(progress)
+    }
+    complete(progress)
+    return true
+  }
+
+  /// Runs one opaque first-load task (OPML import, pasted URL) with indeterminate progress.
+  /// Returns false (and does nothing) unless on `welcome`.
   @discardableResult
-  public func runFirstLoad(_ work: () async throws -> Void) async -> Bool { false }
+  public func runFirstLoad(_ work: () async throws -> Void) async -> Bool {
+    guard step == .welcome else { return false }
+    step = .loading(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil))
+    let progress: FirstFeedsProgress
+    do {
+      try await work()
+      progress = FirstFeedsProgress(attempted: 1, succeeded: 1, total: nil)
+    } catch is CancellationError {
+      return cancelLoad()
+    } catch {
+      progress = FirstFeedsProgress(attempted: 1, succeeded: 0, total: nil)
+    }
+    if Task.isCancelled { return cancelLoad() }
+    complete(progress)
+    return true
+  }
+
+  private func complete(_ progress: FirstFeedsProgress) {
+    lastProgress = progress
+    step = progress.succeeded == 0 ? .allFailed(progress) : .finished
+  }
+
+  /// Cancellation (Task cancelled, picker/import cancelled) is "go back", not failure.
+  private func cancelLoad() -> Bool {
+    lastProgress = nil
+    step = .welcome
+    return true
+  }
 }
