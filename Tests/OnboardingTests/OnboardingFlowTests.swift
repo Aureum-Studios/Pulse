@@ -57,7 +57,8 @@ struct OnboardingCopyTests {
   @Test func loadingAndFailureCopyIsExact() {
     #expect(OnboardingCopy.loadingTitle == "Loading your first feeds…")
     #expect(OnboardingCopy.loadingProgress(attempted: 2, total: 3) == "2 of 3 feeds")
-    #expect(OnboardingCopy.loadingFailures(1) == "1 couldn’t be added")
+    #expect(OnboardingCopy.loadingProgress(attempted: 3, total: 3, failed: 2) == "3 of 3 feeds · 2 couldn’t be added")
+    #expect(OnboardingCopy.finishedAnnouncement == "You’re all set")
     #expect(OnboardingCopy.allFailedTitle == "Couldn’t load any feeds")
     #expect(OnboardingCopy.allFailedBody == "Check your connection or the address, then try again. You can also skip and add feeds later.")
     #expect(OnboardingCopy.retryTitle == "Try again")
@@ -118,6 +119,10 @@ struct FirstFeedsProgressTests {
     let announced = (0...12).filter { FirstFeedsProgress(attempted: $0, succeeded: $0, total: 12).shouldAnnounce }
     #expect(announced == [0, 5, 10, 12])
     #expect(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil).shouldAnnounce)
+  }
+
+  @Test func announceEveryIsFive() {
+    #expect(FirstFeedsProgress.announceEvery == 5)
   }
 
   @Test func emptyLoadIsNotShownAsDone() {
@@ -371,5 +376,29 @@ struct OnboardingModelTests {
     await model.runFirstLoad { withUnsafeCurrentTask { $0?.cancel() } }
     #expect(model.step == .welcome)
     #expect(model.lastProgress == nil)
+  }
+
+  // r3: announcements are built per step transition.
+
+  @Test func announcementForEachStep() {
+    #expect(OnboardingCopy.announcement(for: .welcome) == nil)
+    #expect(OnboardingCopy.announcement(for: .loading(FirstFeedsProgress(attempted: 0, succeeded: 0, total: 12))) == "0 of 12 feeds")
+    #expect(OnboardingCopy.announcement(for: .loading(FirstFeedsProgress(attempted: 3, succeeded: 3, total: 12))) == nil)
+    #expect(OnboardingCopy.announcement(for: .loading(FirstFeedsProgress(attempted: 5, succeeded: 4, total: 12))) == "5 of 12 feeds · 1 couldn’t be added")
+    #expect(OnboardingCopy.announcement(for: .loading(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil))) == "Loading your first feeds…")
+    #expect(OnboardingCopy.announcement(for: .allFailed(FirstFeedsProgress(attempted: 2, succeeded: 0, total: 2))) == "Couldn’t load any feeds")
+    #expect(OnboardingCopy.announcement(for: .finished) == "You’re all set")
+  }
+
+  /// The final loading tick and `complete()` happen with no suspension in between, so the view
+  /// may never render it; completion is announced from the `.finished` / `.allFailed` step.
+  @Test func completionIsAnnouncedFromTheTerminalStep() async {
+    let done = OnboardingModel()
+    await done.loadFirstFeeds(twoFeeds) { _ in }
+    #expect(OnboardingCopy.announcement(for: done.step) == "You’re all set")
+
+    let failed = OnboardingModel()
+    await failed.loadFirstFeeds(twoFeeds) { _ in throw Boom() }
+    #expect(OnboardingCopy.announcement(for: failed.step) == "Couldn’t load any feeds")
   }
 }

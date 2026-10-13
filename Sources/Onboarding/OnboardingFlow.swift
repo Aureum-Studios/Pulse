@@ -44,17 +44,14 @@ public enum OnboardingCopy {
     )
   }
 
-  /// Separate failure count shown next to the progress label.
-  public static func loadingFailures(_ count: Int) -> String {
-    String(
-      format: NSLocalizedString(
-        "onboarding.loading.failures",
-        value: "%lld couldn’t be added",
-        comment: "Progress: how many first feeds failed so far"
-      ),
-      count
-    )
-  }
+  /// Progress label with a failure count, as one format so locales can reorder it.
+  public static func loadingProgress(attempted: Int, total: Int, failed: Int) -> String { "" }
+
+  /// Announced when onboarding finishes (load done or skipped).
+  public static var finishedAnnouncement: String { "" }
+
+  /// VoiceOver announcement for entering `step`, or nil for none.
+  public static func announcement(for step: OnboardingStep) -> String? { nil }
 
   public static var allFailedTitle: String {
     NSLocalizedString("onboarding.allFailed.title", value: "Couldn’t load any feeds", comment: "Every first feed failed")
@@ -137,7 +134,7 @@ public struct FirstFeedsProgress: Sendable, Equatable {
   public var detail: String? {
     guard let total else { return nil }
     let label = OnboardingCopy.loadingProgress(attempted: attempted, total: total)
-    return failed > 0 ? "\(label) · \(OnboardingCopy.loadingFailures(failed))" : label
+    return failed > 0 ? "\(label) · \(failed)" : label
   }
 
   /// Whether to post a VoiceOver announcement for this update.
