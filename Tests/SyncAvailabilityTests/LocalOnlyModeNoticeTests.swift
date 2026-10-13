@@ -4,30 +4,48 @@ import Testing
 
 struct LocalOnlyModeNoticeTests {
   @Test
-  func persistentICloudConditionsProduceANotice() {
-    typealias N = LocalOnlyModeNotice
-    #expect(N.notice(for: .signedOut, hasEverHadAccount: false)?.reason == .iCloudOff)
-    #expect(N.notice(for: .signedOut, hasEverHadAccount: true)?.reason == .signedOut)
-    #expect(N.notice(for: .iCloudUnavailable(.restricted), hasEverHadAccount: false)?.reason == .restricted)
+  func noticeSubsetIsExactlyThePersistentICloudMessages() {
+    let produced = Set(SyncStatusSummary.Message.allCases.filter { LocalOnlyModeNotice(message: $0) != nil })
+    #expect(produced == [.neverSignedIn, .signedOut, .restricted])
+    #expect(produced == LocalOnlyModeNotice.messages)
   }
 
-  @Test(arguments: [
-    SyncAvailabilityState.unknown, .available, .resuming, .offline,
-    .iCloudUnavailable(.temporarilyUnavailable), .iCloudUnavailable(.couldNotDetermine),
-  ])
-  func usableOrTransientStatesShowNoNotice(_ state: SyncAvailabilityState) {
-    #expect(LocalOnlyModeNotice.notice(for: state, hasEverHadAccount: true) == nil)
-    #expect(LocalOnlyModeNotice.notice(for: state, hasEverHadAccount: false) == nil)
-  }
-
-  @Test(arguments: LocalOnlyModeNotice.Reason.allCases)
-  func noticeIsNonBlockingAndExplainsLocalUse(_ reason: LocalOnlyModeNotice.Reason) {
-    let notice = LocalOnlyModeNotice(reason: reason)
+  @Test(arguments: SyncStatusSummary.Message.allCases)
+  func noticeTextIsTheStatusRowText(_ message: SyncStatusSummary.Message) {
+    guard let notice = LocalOnlyModeNotice(message: message) else { return }
+    #expect(notice.text == message.defaultText)
     #expect(!notice.isBlocking)
-    #expect(notice.isDismissible)
-    #expect(!notice.title.isEmpty)
-    #expect(notice.body.contains("this device"))
-    #expect(notice.body.lowercased().contains("sync"))
+  }
+
+  @Test
+  func eachReasonExplainsLocalUseAndSync() {
+    let off = LocalOnlyModeNotice(message: .neverSignedIn)!.text
+    #expect(off.contains("Pulse works fully on this device"))
+    #expect(off.contains("Sign in to iCloud"))
+    #expect(off.contains("sync is off"))
+
+    let signedOut = LocalOnlyModeNotice(message: .signedOut)!.text
+    #expect(signedOut.contains("stays on this device"))
+    #expect(signedOut.contains("sign back in"))
+
+    let restricted = LocalOnlyModeNotice(message: .restricted)!.text
+    #expect(restricted.contains("restricted"))
+    #expect(restricted.contains("keeps working locally"))
+  }
+
+  @Test
+  func statesMapThroughTheSummary() {
+    func notice(_ s: SyncAvailabilityState, _ had: Bool) -> SyncStatusSummary.Message? {
+      LocalOnlyModeNotice(summary: SyncStatusSummary(state: s, pendingChangeCount: 0, lastSuccessfulSync: nil, hasEverHadAccount: had))?.message
+    }
+    #expect(notice(.signedOut, false) == .neverSignedIn)
+    #expect(notice(.signedOut, true) == .signedOut)
+    #expect(notice(.iCloudUnavailable(.restricted), false) == .restricted)
+    for s in [SyncAvailabilityState.unknown, .available, .resuming, .offline,
+              .iCloudUnavailable(.temporarilyUnavailable), .iCloudUnavailable(.couldNotDetermine)] {
+      #expect(notice(s, true) == nil)
+      #expect(notice(s, false) == nil)
+    }
   }
 }
 
@@ -35,20 +53,16 @@ struct LocalOnlyModeNoticeTests {
 struct LocalOnlyModeControllerTests {
   @Test
   func withoutICloudTheAppWorksLocallyAndExplainsSyncIsUnavailable() async {
-    let cloud = FakeCloud()
-    let device = FakeDevice(cloud: cloud, account: .noAccount, clock: TestClock())
+    let device = FakeDevice(cloud: FakeCloud(), account: .noAccount, clock: TestClock())
     await device.controller.start()
 
-    #expect(device.controller.localOnlyNotice == LocalOnlyModeNotice(reason: .iCloudOff))
-    #expect(device.controller.status.message == .neverSignedIn)
+    #expect(device.controller.localOnlyNotice?.message == .neverSignedIn)
     #expect(!device.controller.status.isBlocking)
 
-    // Local edits still succeed and read back.
     await device.write("Feed", "f1", "One")
     #expect(device.payload("Feed", "f1") == "One")
     #expect(device.controller.localOnlyNotice != nil)
 
-    // Signing in clears the notice.
     await device.setAccount(.available(accountID: "A"))
     #expect(device.controller.localOnlyNotice == nil)
   }
@@ -59,6 +73,49 @@ struct LocalOnlyModeControllerTests {
     await device.controller.start()
     #expect(device.controller.localOnlyNotice == nil)
     await device.setAccount(.noAccount)
-    #expect(device.controller.localOnlyNotice?.reason == .signedOut)
+    #expect(device.controller.localOnlyNotice?.message == .signedOut)
+  }
+
+  @Test
+  func dismissHidesNoticeForTheCurrentReason() async {
+    let device = FakeDevice(cloud: FakeCloud(), account: .noAccount, clock: TestClock())
+    await device.controller.start()
+    device.controller.dismissLocalOnlyNotice()
+    #expect(device.controller.localOnlyNotice == nil)
+    #expect(device.controller.dismissedLocalOnlyMessage == .neverSignedIn)
+    // Same reason on a later status check stays hidden.
+    await device.controller.refreshAccountStatus()
+    #expect(device.controller.localOnlyNotice == nil)
+  }
+
+  @Test
+  func noticeReappearsWhenTheReasonChanges() async {
+    let device = FakeDevice(cloud: FakeCloud(), account: .noAccount, clock: TestClock())
+    await device.controller.start()
+    device.controller.dismissLocalOnlyNotice()
+    await device.setAccount(.restricted)
+    #expect(device.controller.localOnlyNotice?.message == .restricted)
+  }
+
+  @Test
+  func signInResetsDismissal() async {
+    let device = FakeDevice(cloud: FakeCloud(), account: .available(accountID: "A"), clock: TestClock())
+    await device.controller.start()
+    await device.setAccount(.noAccount)
+    device.controller.dismissLocalOnlyNotice()
+    #expect(device.controller.localOnlyNotice == nil)
+
+    await device.setAccount(.available(accountID: "A"))
+    #expect(device.controller.dismissedLocalOnlyMessage == nil)
+    await device.setAccount(.noAccount)
+    #expect(device.controller.localOnlyNotice?.message == .signedOut)
+  }
+
+  @Test
+  func dismissWithNoNoticeIsANoOp() async {
+    let device = FakeDevice(cloud: FakeCloud(), account: .available(accountID: "A"), clock: TestClock())
+    await device.controller.start()
+    device.controller.dismissLocalOnlyNotice()
+    #expect(device.controller.dismissedLocalOnlyMessage == nil)
   }
 }

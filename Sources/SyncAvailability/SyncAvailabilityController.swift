@@ -33,10 +33,21 @@ public final class SyncAvailabilityController {
     )
   }
 
-  /// Non-blocking local-only-mode notice (AUR-45), or `nil` when sync is usable or only
-  /// transiently unavailable.
+  /// Non-blocking local-only-mode notice (AUR-45), or `nil` when sync is usable, only
+  /// transiently unavailable, or the user dismissed the notice for the current reason.
   public var localOnlyNotice: LocalOnlyModeNotice? {
-    LocalOnlyModeNotice.notice(for: state, hasEverHadAccount: hasEverHadAccount)
+    guard let notice = LocalOnlyModeNotice(summary: status) else { return nil }
+    return notice.message == dismissedLocalOnlyMessage ? nil : notice
+  }
+
+  /// Reason the user last dismissed the local-only notice for (in memory only). A different
+  /// reason shows the notice again; signing in to iCloud clears it.
+  public private(set) var dismissedLocalOnlyMessage: SyncStatusSummary.Message?
+
+  /// Hide the current local-only notice until its reason changes or the user signs in.
+  public func dismissLocalOnlyNotice() {
+    guard let notice = localOnlyNotice else { return }
+    dismissedLocalOnlyMessage = notice.message
   }
 
   @ObservationIgnored private let accountStatusProvider: any CloudAccountStatusProviding
@@ -139,6 +150,7 @@ public final class SyncAvailabilityController {
   private func apply(accountStatus latest: CloudAccountStatus) async {
     let previous = accountStatus
     accountStatus = latest
+    if latest.isAvailable { dismissedLocalOnlyMessage = nil }
 
     if let transition = CloudAccountChangePolicy.transition(
       from: previous,
