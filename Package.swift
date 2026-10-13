@@ -21,6 +21,10 @@ let package = Package(
             targets: ["OPMLService"]
         ),
         .library(
+            name: "FeedHealth",
+            targets: ["FeedHealth"]
+        ),
+        .library(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
@@ -45,6 +49,7 @@ let package = Package(
         .target(
             name: "FeedFetching",
             dependencies: [
+                "FeedHealth",
                 .product(name: "FeedKit", package: "FeedKit"),
             ],
             path: "Sources/FeedFetching"
@@ -65,6 +70,13 @@ let package = Package(
             name: "SyncAvailability",
             dependencies: [],
             path: "Sources/SyncAvailability"
+        ),
+        // Pure-Swift per-feed failure history / backoff / banner threshold (AUR-40).
+        // No Apple-only imports, so it builds and tests on Linux too.
+        .target(
+            name: "FeedHealth",
+            dependencies: [],
+            path: "Sources/FeedHealth"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -90,7 +102,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeedFetchingTests",
-            dependencies: ["FeedFetching"],
+            dependencies: ["FeedFetching", "FeedHealth"],
             path: "Tests/FeedFetchingTests",
             resources: [.copy("Fixtures")]
         ),
@@ -106,6 +118,11 @@ let package = Package(
             name: "OPMLServiceTests",
             dependencies: ["OPMLService"],
             path: "Tests/OPMLServiceTests"
+        ),
+        .testTarget(
+            name: "FeedHealthTests",
+            dependencies: ["FeedHealth"],
+            path: "Tests/FeedHealthTests"
         ),
         .testTarget(
             name: "SyncAvailabilityTests",
