@@ -12,8 +12,8 @@ import SyncStore
 /// - Launch and pull-to-refresh are driven from `ContentView`.
 @MainActor
 final class RefreshEnvironment {
-  static let intervalKey = "refreshInterval"
-  private static let log = Logger(subsystem: "studios.aureum.pulse", category: "refresh")
+  nonisolated static let intervalKey = "refreshInterval"
+  nonisolated private static let log = Logger(subsystem: "studios.aureum.pulse", category: "refresh")
 
   let container: ModelContainer
   let coordinator: RefreshCoordinator

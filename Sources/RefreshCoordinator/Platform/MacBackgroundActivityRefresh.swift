@@ -24,9 +24,10 @@ public final class MacBackgroundActivityRefresh {
     scheduler.tolerance = seconds / 4
     scheduler.qualityOfService = .utility
     let coordinator = self.coordinator
-    scheduler.schedule { [weak scheduler] completion in
+    let deferral = DeferralCheck(scheduler)
+    scheduler.schedule { completion in
       let done = ActivityCompletion(completion)
-      if scheduler?.shouldDefer == true {
+      if deferral.shouldDefer {
         done.call(.deferred)
         return
       }
@@ -42,6 +43,14 @@ public final class MacBackgroundActivityRefresh {
     scheduler?.invalidate()
     scheduler = nil
   }
+}
+
+/// `NSBackgroundActivityScheduler` isn't `Sendable`; `shouldDefer` is meant to be read from the
+/// activity block. Weak, so the block doesn't keep an invalidated scheduler alive.
+private final class DeferralCheck: @unchecked Sendable {
+  private weak var scheduler: NSBackgroundActivityScheduler?
+  init(_ scheduler: NSBackgroundActivityScheduler) { self.scheduler = scheduler }
+  var shouldDefer: Bool { scheduler?.shouldDefer ?? false }
 }
 
 /// The scheduler's completion handler isn't `Sendable`; it may be called from any thread, once.
