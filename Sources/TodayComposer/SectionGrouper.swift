@@ -7,14 +7,53 @@ struct SectionGrouper {
   var feeds: [String: TodayFeed]
   var folders: [String: TodayFolder]
 
-  func sections(for cards: [TodayCard], cap: Int?) -> [TodaySection] {
+  func sections(for cards: [TodayCard], cap: Int?, perFeedCap: Int? = nil) -> [TodaySection] {
     // Dictionary(grouping:) keeps each group's cards in their (newest-first) input order.
-    Dictionary(grouping: cards, by: kind(for:))
+    let groups = Dictionary(grouping: cards, by: kind(for:))
       .sorted { TodaySectionOrdering.precedes($0.key, $1.key) }
+      .map { (kind: $0.key, cards: $0.value) }
+    return applyPerFeedCap(perFeedCap, to: groups)
       .map { kind, cards in
         let limit = cap.map { max(0, $0) } ?? cards.count
         return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCount: max(0, cards.count - limit))
       }
+  }
+
+  /// Keeps at most `perFeedCap` cards per feed in each section; the rest move to the next later
+  /// section in the same lane (folder group in `.both`, else the whole screen). The last section of
+  /// a lane keeps whatever is left, so no card is dropped.
+  func applyPerFeedCap(
+    _ perFeedCap: Int?, to groups: [(kind: TodaySectionKind, cards: [TodayCard])]
+  ) -> [(kind: TodaySectionKind, cards: [TodayCard])] {
+    guard let perFeedCap else { return groups }
+    let limit = max(1, perFeedCap)
+    var result = groups
+    var carry: [TodaySectionKind?: [TodayCard]] = [:]
+    var lastIndex: [TodaySectionKind?: Int] = [:]
+    for index in result.indices {
+      let lane = lane(of: result[index].kind)
+      let pool = (carry[lane, default: []] + result[index].cards).sorted(by: TodayComposer.newestFirst)
+      var perFeed: [String: Int] = [:]
+      var kept: [TodayCard] = []
+      var overflow: [TodayCard] = []
+      for card in pool {
+        perFeed[card.feedID, default: 0] += 1
+        if perFeed[card.feedID]! <= limit { kept.append(card) } else { overflow.append(card) }
+      }
+      result[index].cards = kept
+      carry[lane] = overflow
+      lastIndex[lane] = index
+    }
+    for (lane, rest) in carry where !rest.isEmpty {
+      guard let index = lastIndex[lane] else { continue }
+      result[index].cards = (result[index].cards + rest).sorted(by: TodayComposer.newestFirst)
+    }
+    return result
+  }
+
+  func lane(of kind: TodaySectionKind) -> TodaySectionKind? {
+    if case .timeAndFolder(_, let folder) = kind { return folder }
+    return nil
   }
 
   func kind(for card: TodayCard) -> TodaySectionKind {

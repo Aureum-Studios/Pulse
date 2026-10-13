@@ -8,8 +8,8 @@ import Foundation
 /// - Candidates: items of a known feed whose effective date is `>= now - settings.effectiveWindow`
 ///   (inclusive; an invalid window falls back to the default), unread unless `includeRead`.
 ///   Sorted newest first, ties by id ascending.
-/// - **Hero** (``pickHero(_:)``): the newest candidate with a non-empty `imageURL`; if no candidate
-///   has one, the newest candidate overall. Not repeated in sections.
+/// - **Hero** (``pickHero(_:)``): the newest candidate with a usable http(s) `imageURL`; if no
+///   candidate has one, a text-forward hero on the newest candidate overall. Not repeated in sections.
 /// - Sections (empty sections omitted), ordered by ``TodaySectionOrdering``:
 ///   - `.time`: last hour (strictly < 1h) / earlier today / yesterday / older, by calendar day.
 ///   - `.folder`: folders by normalised, locale-aware name then id; unfiled last.
@@ -48,7 +48,8 @@ public struct TodayComposer: Sendable {
       bucketer: TodayTimeBucketer(now: now, calendar: calendar),
       feeds: feeds,
       folders: Dictionary(snapshot.folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
-    let sections = grouper.sections(for: rest, cap: settings.maxCardsPerSection)
+    let sections = grouper.sections(
+      for: rest, cap: settings.maxCardsPerSection, perFeedCap: settings.maxCardsPerFeedPerSection)
     return TodayLayout(generatedAt: now, hero: hero, sections: sections, emptyState: nil)
   }
 
@@ -69,11 +70,11 @@ public struct TodayComposer: Sendable {
     a.date != b.date ? a.date > b.date : a.itemID < b.itemID
   }
 
-  /// Newest card with a non-empty image, else the newest card (`cards` sorted newest first).
+  /// Newest card with a usable image (``TodayCard/isTextOnly`` false), else the newest card (`cards` sorted newest first).
   /// Returns the hero (styled `.hero`) and the remaining cards in order; `nil` when empty.
   static func pickHero(_ cards: [TodayCard]) -> (hero: TodayCard, rest: [TodayCard])? {
     guard !cards.isEmpty else { return nil }
-    let index = cards.firstIndex { !($0.imageURL ?? "").isEmpty } ?? cards.startIndex
+    let index = cards.firstIndex { !$0.isTextOnly } ?? cards.startIndex
     var rest = cards
     var hero = rest.remove(at: index)
     hero.style = .hero
