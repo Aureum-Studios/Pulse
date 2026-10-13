@@ -7,11 +7,20 @@ public struct SyncAvailabilitySnapshot: Sendable, Equatable, Codable {
   public var lastKnownAccountID: String?
   public var hasEverHadAccount: Bool
   public var lastSuccessfulSync: Date?
+  /// Reason the user dismissed the local-only notice for (AUR-69). Optional so snapshots written
+  /// before AUR-69 still decode.
+  public var dismissedLocalOnlyMessage: SyncStatusSummary.Message?
 
-  public init(lastKnownAccountID: String? = nil, hasEverHadAccount: Bool = false, lastSuccessfulSync: Date? = nil) {
+  public init(
+    lastKnownAccountID: String? = nil,
+    hasEverHadAccount: Bool = false,
+    lastSuccessfulSync: Date? = nil,
+    dismissedLocalOnlyMessage: SyncStatusSummary.Message? = nil
+  ) {
     self.lastKnownAccountID = lastKnownAccountID
     self.hasEverHadAccount = hasEverHadAccount
     self.lastSuccessfulSync = lastSuccessfulSync
+    self.dismissedLocalOnlyMessage = dismissedLocalOnlyMessage
   }
 }
 

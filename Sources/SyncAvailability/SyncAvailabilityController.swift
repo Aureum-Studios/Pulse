@@ -40,14 +40,15 @@ public final class SyncAvailabilityController {
     return notice.message == dismissedLocalOnlyMessage ? nil : notice
   }
 
-  /// Reason the user last dismissed the local-only notice for (in memory only). A different
-  /// reason shows the notice again; signing in to iCloud clears it.
+  /// Reason the user last dismissed the local-only notice for, persisted across launches
+  /// (AUR-69). A different reason shows the notice again; signing in to iCloud clears it.
   public private(set) var dismissedLocalOnlyMessage: SyncStatusSummary.Message?
 
   /// Hide the current local-only notice until its reason changes or the user signs in.
   public func dismissLocalOnlyNotice() {
     guard let notice = localOnlyNotice else { return }
     dismissedLocalOnlyMessage = notice.message
+    persist()
   }
 
   @ObservationIgnored private let accountStatusProvider: any CloudAccountStatusProviding
@@ -79,6 +80,7 @@ public final class SyncAvailabilityController {
     self.lastKnownAccountID = snapshot.lastKnownAccountID
     self.hasEverHadAccount = snapshot.hasEverHadAccount
     self.lastSuccessfulSync = snapshot.lastSuccessfulSync
+    self.dismissedLocalOnlyMessage = snapshot.dismissedLocalOnlyMessage
   }
 
   // MARK: - Inputs
@@ -272,7 +274,8 @@ public final class SyncAvailabilityController {
       SyncAvailabilitySnapshot(
         lastKnownAccountID: lastKnownAccountID,
         hasEverHadAccount: hasEverHadAccount,
-        lastSuccessfulSync: lastSuccessfulSync
+        lastSuccessfulSync: lastSuccessfulSync,
+        dismissedLocalOnlyMessage: dismissedLocalOnlyMessage
       )
     )
   }

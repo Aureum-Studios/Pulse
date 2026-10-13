@@ -1,8 +1,8 @@
 import Foundation
 
 /// Model for the local-only-mode notice (AUR-45): sync can't run because iCloud is off, signed
-/// out, or restricted, while Pulse keeps working fully on this device. This is a value type only;
-/// no view renders it yet (follow-up AUR-69). It is informational and never blocks the app.
+/// out, or restricted, while Pulse keeps working fully on this device. Rendered by
+/// `LocalOnlyNoticeBanner` (AUR-69). It is informational and never blocks the app.
 ///
 /// The text comes from ``SyncStatusSummary/Message`` so the notice and the Settings
 /// "iCloud Sync" row share one source of copy. Only the persistent iCloud conditions in
