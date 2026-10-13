@@ -45,13 +45,34 @@ public enum OnboardingCopy {
   }
 
   /// Progress label with a failure count, as one format so locales can reorder it.
-  public static func loadingProgress(attempted: Int, total: Int, failed: Int) -> String { "" }
+  public static func loadingProgress(attempted: Int, total: Int, failed: Int) -> String {
+    String(
+      format: NSLocalizedString(
+        "onboarding.loading.progressWithFailures",
+        value: "%1$lld of %2$lld feeds · %3$lld couldn’t be added",
+        comment: "Progress: feeds tried of total, and how many failed so far"
+      ),
+      attempted, total, failed
+    )
+  }
 
   /// Announced when onboarding finishes (load done or skipped).
-  public static var finishedAnnouncement: String { "" }
+  public static var finishedAnnouncement: String {
+    NSLocalizedString("onboarding.finished.announcement", value: "You’re all set", comment: "VoiceOver: onboarding finished")
+  }
 
   /// VoiceOver announcement for entering `step`, or nil for none.
-  public static func announcement(for step: OnboardingStep) -> String? { nil }
+  /// The view posts this on every step change, so completion is announced from `.finished` /
+  /// `.allFailed` even when the final loading tick is never rendered (it's written right before
+  /// `complete()` with no suspension in between).
+  public static func announcement(for step: OnboardingStep) -> String? {
+    switch step {
+    case .welcome: nil
+    case .loading(let progress): progress.shouldAnnounce ? (progress.detail ?? loadingTitle) : nil
+    case .allFailed: allFailedTitle
+    case .finished: finishedAnnouncement
+    }
+  }
 
   public static var allFailedTitle: String {
     NSLocalizedString("onboarding.allFailed.title", value: "Couldn’t load any feeds", comment: "Every first feed failed")
@@ -133,18 +154,20 @@ public struct FirstFeedsProgress: Sendable, Equatable {
   /// Label / accessibility text for determinate progress; nil when indeterminate.
   public var detail: String? {
     guard let total else { return nil }
-    let label = OnboardingCopy.loadingProgress(attempted: attempted, total: total)
-    return failed > 0 ? "\(label) · \(failed)" : label
+    return failed > 0
+      ? OnboardingCopy.loadingProgress(attempted: attempted, total: total, failed: failed)
+      : OnboardingCopy.loadingProgress(attempted: attempted, total: total)
   }
 
-  /// Whether to post a VoiceOver announcement for this update.
-  /// Start, every `announceEvery` feeds, and completion; not every tick of a large pack.
+  /// Whether a loading tick is announced: start (0 % n == 0), every `announceEvery` feeds, and
+  /// the last tick if it renders. Completion itself is announced from `.finished` / `.allFailed`
+  /// (see `OnboardingCopy.announcement(for:)`). Indeterminate progress is announced once.
   public var shouldAnnounce: Bool {
     guard let total else { return true }
-    return attempted == 0 || attempted == total || attempted % Self.announceEvery == 0
+    return attempted == total || attempted % Self.announceEvery == 0
   }
 
-  public static let announceEvery = 5
+  static let announceEvery = 5
 
   /// Share attempted, 0...1; nil when indeterminate. An empty load is 0, never "done".
   public var fraction: Double? {

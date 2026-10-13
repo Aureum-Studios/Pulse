@@ -43,6 +43,12 @@ public struct OnboardingView: View {
       .foregroundStyle(.secondary)
     }
     .padding()
+    // One announcement per step transition (progress ticks, all-failed, finished).
+    .onChange(of: model.step, initial: true) { _, step in
+      if let text = OnboardingCopy.announcement(for: step) {
+        AccessibilityNotification.Announcement(text).post()
+      }
+    }
   }
 
   private var choices: some View {
@@ -102,7 +108,7 @@ public struct OnboardingView: View {
   }
 }
 
-/// Progress bar (or spinner when indeterminate) with a VoiceOver announcement on each update.
+/// Progress bar (or spinner when indeterminate). Announcements are posted by `OnboardingView`.
 private struct ProgressSection: View {
   let progress: FirstFeedsProgress
 
@@ -122,10 +128,6 @@ private struct ProgressSection: View {
     }
     .accessibilityElement(children: .combine)
     .accessibilityValue(Text(verbatim: detail ?? OnboardingCopy.loadingTitle))
-    .onChange(of: progress, initial: true) { _, new in
-      guard new.shouldAnnounce else { return }
-      AccessibilityNotification.Announcement(detail ?? OnboardingCopy.loadingTitle).post()
-    }
   }
 }
 #endif
