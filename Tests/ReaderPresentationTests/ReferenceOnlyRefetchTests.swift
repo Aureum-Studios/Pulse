@@ -178,6 +178,41 @@ struct ReferenceOnlyRefetchTests {
     #expect(loader.state == .idle)
   }
 
+  @Test(arguments: [
+    Result<ReaderContent?, any Error>.success(ReaderContent(html: "<p>original</p>")),
+    .failure(URLError(.timedOut)),
+  ])
+  func cancelledRetryIssuedWhileOpenIsLoadingNeverSticksOnLoading(_ original: Result<ReaderContent?, any Error>) async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let ref = Self.reference()
+    let openTask = Task { await loader.open(ref, cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 1)
+    let retryTask = Task { await loader.retry() }
+    await fetcher.waitUntilRequested(count: 2)
+    retryTask.cancel()
+    await fetcher.finish(1, with: .failure(CancellationError()))
+    await retryTask.value
+    await fetcher.finish(0, with: original)
+    await openTask.value
+    #expect(loader.state.loadingMessage == nil, "stuck on \(loader.state)")
+    // Nothing settled for this item before the retry, so it goes back to `.idle`.
+    #expect(loader.state == .idle)
+  }
+
+  @Test
+  func cancelledOpenNeverRestoresThePreviousItemsContent() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    await loader.open(Self.reference(id: "a"), cachedContent: ReaderContent(html: "<p>a</p>"))
+    let task = Task { await loader.open(Self.reference(id: "b"), cachedContent: nil) }
+    await fetcher.waitUntilRequested()
+    task.cancel()
+    await fetcher.finish(with: .success(ReaderContent(html: "<p>b</p>")))
+    await task.value
+    #expect(loader.state == .idle)
+  }
+
   @Test
   func cancelledRetrySupersededByANewerOpenDoesNotRestoreOverIt() async {
     struct Offline: Error {}
@@ -212,6 +247,7 @@ struct ReferenceOnlyRefetchTests {
   @Test(arguments: [
     "<p></p>", "<div> <br/> </div>", "<p>&nbsp;</p>", "<!-- x --><span></span>",
     "<p>&NonBreakingSpace;</p>", "<p>&#00160;</p>", "<p>&nbsp</p>", "<p>&#8203;&#xFEFF;</p>",
+    "<p>&ensp;&emsp;&thinsp;</p>", "<p>&zwnj;&ZeroWidthSpace;</p>", "<p>\u{00AD}&shy;&#173;</p>",
     #"<video src="https://e.com/v.mp4"></video>"#, #"<audio src="https://e.com/a.mp3"></audio>"#,
     #"<iframe src="https://e.com/embed"></iframe>"#, #"<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>"#,
     #"<object data="https://e.com/x.swf"></object>"#, #"<embed src="https://e.com/x.swf">"#,

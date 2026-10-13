@@ -12,6 +12,8 @@ public final class ReaderContentLoader {
   private var current: ReaderItemReference?
   /// Bumped on every open so a slow re-fetch for a previous item can't overwrite the current one.
   private var generation = 0
+  /// The current item's last non-loading state: what a cancelled re-fetch goes back to.
+  private var settled: ReaderContentState = .idle
 
   public init(refetcher: any ReaderContentRefetching) {
     self.refetcher = refetcher
@@ -22,26 +24,28 @@ public final class ReaderContentLoader {
     generation += 1
     current = reference
     if let cachedContent, Self.isReadable(cachedContent, for: reference) {
-      state = .content(cachedContent)
+      settle(.content(cachedContent))
       return
     }
     // A new item has shown nothing yet: a cancelled re-fetch goes back to `.idle`.
-    await refetch(reference, generation: generation, restoringOnCancel: .idle)
+    settled = .idle
+    await refetch(reference, generation: generation)
   }
 
   /// Re-fetch the current item again (e.g. after a failure).
   public func retry() async {
     guard let current else { return }
     generation += 1
-    // A cancelled retry brings back what was shown (e.g. the fallback with Retry).
-    await refetch(current, generation: generation, restoringOnCancel: state)
+    // A cancelled retry brings back the last settled state (e.g. the fallback with Retry), never
+    // `.loading`: a retry issued while the first load is in flight would otherwise restore it.
+    await refetch(current, generation: generation)
   }
 
   private func refetch(
-    _ reference: ReaderItemReference, generation token: Int, restoringOnCancel previous: ReaderContentState
+    _ reference: ReaderItemReference, generation token: Int
   ) async {
     guard reference.feedURL != nil else {
-      state = .fallback(ReaderFallback(reason: .notInFeed, reference: reference))
+      settle(.fallback(ReaderFallback(reason: .notInFeed, reference: reference)))
       return
     }
     state = .loading(reference)
@@ -60,10 +64,15 @@ public final class ReaderContentLoader {
     guard token == generation else { return }
     // The caller (e.g. SwiftUI `.task`) was cancelled: not a failure, and never left on `.loading`.
     if Task.isCancelled {
-      state = previous
+      state = settled
       return
     }
-    state = next
+    settle(next)
+  }
+
+  private func settle(_ newState: ReaderContentState) {
+    state = newState
+    settled = newState
   }
 
   /// Text or a surviving image once sanitized against the item link (the reader's base URL).

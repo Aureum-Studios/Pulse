@@ -38,11 +38,14 @@ extension HTMLSanitizer {
     return HTMLEntityDecoder.decode(text).unicodeScalars.contains { !invisible.contains($0) }
   }
 
-  /// Blank-space references the attribute decoder doesn't cover: the long name and the legacy
-  /// no-semicolon `&nbsp` form.
-  private static let blankEntityAliases = ["&NonBreakingSpace;", "&nbsp;", "&nbsp"]  // longest first
+  /// Blank-space references the attribute decoder doesn't cover: the long `&nbsp;` name, the legacy
+  /// no-semicolon `&nbsp`, typographic spaces, zero-width joiners/space and the soft hyphen.
+  private static let blankEntityAliases = [
+    "&NonBreakingSpace;", "&nbsp;", "&nbsp",  // longest first
+    "&ensp;", "&emsp;", "&thinsp;", "&zwnj;", "&zwj;", "&ZeroWidthSpace;", "&shy;",
+  ]
 
   private static let invisible: CharacterSet =
     .whitespacesAndNewlines.union([  // already includes U+00A0; U+200B listed since Foundation versions differ
-      "\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}"])
+      "\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}", "\u{00AD}"])
 }
