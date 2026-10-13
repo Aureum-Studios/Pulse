@@ -21,41 +21,53 @@ public final class ReaderContentLoader {
   public func open(_ reference: ReaderItemReference, cachedContent: ReaderContent?) async {
     generation += 1
     current = reference
-    if let cachedContent, !cachedContent.isEmpty {
+    if let cachedContent, Self.isReadable(cachedContent, for: reference) {
       state = .content(cachedContent)
       return
     }
-    await refetch(reference, generation: generation)
+    // A new item has shown nothing yet: a cancelled re-fetch goes back to `.idle`.
+    await refetch(reference, generation: generation, restoringOnCancel: .idle)
   }
 
   /// Re-fetch the current item again (e.g. after a failure).
   public func retry() async {
     guard let current else { return }
     generation += 1
-    await refetch(current, generation: generation)
+    // A cancelled retry brings back what was shown (e.g. the fallback with Retry).
+    await refetch(current, generation: generation, restoringOnCancel: state)
   }
 
-  private func refetch(_ reference: ReaderItemReference, generation token: Int) async {
+  private func refetch(
+    _ reference: ReaderItemReference, generation token: Int, restoringOnCancel previous: ReaderContentState
+  ) async {
     guard reference.feedURL != nil else {
       state = .fallback(ReaderFallback(reason: .notInFeed, reference: reference))
       return
     }
     state = .loading(reference)
-    let next: ReaderContentState?
+    let next: ReaderContentState
     do {
-      if let content = try await refetcher.refetchContent(for: reference), !content.isEmpty {
+      if let content = try await refetcher.refetchContent(for: reference), Self.isReadable(content, for: reference) {
         next = .content(content)
       } else {
         next = .fallback(ReaderFallback(reason: .notInFeed, reference: reference))
       }
-    } catch is CancellationError {
-      next = nil
     } catch {
+      // Includes a bare `CancellationError` from the refetcher while the caller is still running.
       next = .fallback(ReaderFallback(reason: .fetchFailed, reference: reference))
     }
-    // Superseded by a newer open/retry, or the caller (e.g. SwiftUI `.task`) was cancelled:
-    // leave the state alone rather than report a cancellation as a failed fetch.
-    guard token == generation, !Task.isCancelled, let next else { return }
+    // Superseded by a newer open/retry: that one owns the state.
+    guard token == generation else { return }
+    // The caller (e.g. SwiftUI `.task`) was cancelled: not a failure, and never left on `.loading`.
+    if Task.isCancelled {
+      state = previous
+      return
+    }
     state = next
+  }
+
+  /// Text or a surviving image once sanitized against the item link (the reader's base URL).
+  static func isReadable(_ content: ReaderContent, for reference: ReaderItemReference) -> Bool {
+    HTMLSanitizer.hasReadableContent(content.html, baseURL: reference.link)
   }
 }

@@ -139,56 +139,98 @@ struct ReferenceOnlyRefetchTests {
   }
 
   @Test
-  func cancellingTheCallerDuringRefetchLeavesStateUnchanged() async {
+  func cancelledRetryAfterFailureRestoresTheRetryableFallback() async throws {
+    struct Offline: Error {}
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let ref = Self.reference()
+    let openTask = Task { await loader.open(ref, cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 1)
+    await fetcher.finish(0, with: .failure(Offline()))
+    await openTask.value
+    let failed = try #require(loader.state.fallback)
+    #expect(failed.reason == .fetchFailed)
+
+    let retryTask = Task { await loader.retry() }
+    await fetcher.waitUntilRequested(count: 2)
+    #expect(loader.state == .loading(ref))
+    retryTask.cancel()
+    await fetcher.finish(1, with: .failure(CancellationError()))
+    await retryTask.value
+    #expect(loader.state == .fallback(failed))
+    #expect(loader.state.fallback?.canRetry == true)
+  }
+
+  @Test(arguments: [
+    Result<ReaderContent?, any Error>.success(ReaderContent(html: "<p>late</p>")),
+    .success(nil), .failure(CancellationError()), .failure(URLError(.timedOut)),
+  ])
+  func cancelledOpenNeverSticksOnLoadingOrReportsFailure(_ result: Result<ReaderContent?, any Error>) async {
     let fetcher = GatedRefetcher()
     let loader = ReaderContentLoader(refetcher: fetcher)
     let ref = Self.reference()
     let task = Task { await loader.open(ref, cachedContent: nil) }
     await fetcher.waitUntilRequested()
     task.cancel()
-    await fetcher.finish(with: .failure(CancellationError()))
+    await fetcher.finish(with: result)
     await task.value
-    #expect(loader.state == .loading(ref))
-    #expect(loader.state.fallback == nil)
+    // Back to the state before the re-fetch began (nothing shown yet for this item).
+    #expect(loader.state == .idle)
   }
 
   @Test
-  func cancelledCallerIgnoresALateResultOrUnrelatedError() async {
-    struct URLCancelled: Error {}
-    for result in [Result<ReaderContent?, any Error>.success(ReaderContent(html: "<p>late</p>")), .failure(URLCancelled()), .success(nil)] {
-      let fetcher = GatedRefetcher()
-      let loader = ReaderContentLoader(refetcher: fetcher)
-      let ref = Self.reference()
-      let task = Task { await loader.open(ref, cachedContent: nil) }
-      await fetcher.waitUntilRequested()
-      task.cancel()
-      await fetcher.finish(with: result)
-      await task.value
-      #expect(loader.state == .loading(ref))
-    }
-  }
-
-  @Test
-  func cancellationErrorFromRefetcherIsNotReportedAsFailure() async {
+  func cancelledRetrySupersededByANewerOpenDoesNotRestoreOverIt() async {
+    struct Offline: Error {}
     let fetcher = GatedRefetcher()
     let loader = ReaderContentLoader(refetcher: fetcher)
-    let ref = Self.reference()
-    let task = Task { await loader.open(ref, cachedContent: nil) }
+    let openTask = Task { await loader.open(Self.reference(id: "a"), cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 1)
+    await fetcher.finish(0, with: .failure(Offline()))
+    await openTask.value
+    let retryTask = Task { await loader.retry() }
+    await fetcher.waitUntilRequested(count: 2)
+    let other = ReaderContent(html: "<p>b</p>")
+    await loader.open(Self.reference(id: "b"), cachedContent: other)
+    retryTask.cancel()
+    await fetcher.finish(1, with: .failure(CancellationError()))
+    await retryTask.value
+    #expect(loader.state == .content(other))
+  }
+
+  @Test
+  func bareCancellationErrorWithoutCallerCancellationIsFetchFailed() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let task = Task { await loader.open(Self.reference(), cachedContent: nil) }
     await fetcher.waitUntilRequested()
     await fetcher.finish(with: .failure(CancellationError()))
     await task.value
-    #expect(loader.state == .loading(ref))
+    #expect(loader.state.fallback?.reason == .fetchFailed)
   }
 
-  @Test(arguments: ["<p></p>", "<div> <br/> </div>", "<p>&nbsp;</p>", "<!-- x --><span></span>"])
-  func markupOnlyBodyCountsAsNotInFeed(_ html: String) async {
+  /// Bodies that sanitize to nothing readable (no text, no surviving image) fall back.
+  @Test(arguments: [
+    "<p></p>", "<div> <br/> </div>", "<p>&nbsp;</p>", "<!-- x --><span></span>",
+    "<p>&NonBreakingSpace;</p>", "<p>&#00160;</p>", "<p>&nbsp</p>", "<p>&#8203;&#xFEFF;</p>",
+    #"<video src="https://e.com/v.mp4"></video>"#, #"<audio src="https://e.com/a.mp3"></audio>"#,
+    #"<iframe src="https://e.com/embed"></iframe>"#, #"<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>"#,
+    #"<object data="https://e.com/x.swf"></object>"#, #"<embed src="https://e.com/x.swf">"#,
+    #"<img src="https://e.com/p.gif" width="1" height="1">"#, #"<img src="https://pixel.wp.com/g.gif">"#,
+    #"<img src="javascript:alert(1)">"#, #"<!-- <img src="https://e.com/a.png"> -->"#,
+    "<style>p { color: red }</style>", "<script>document.write('hi')</script>",
+  ])
+  func bodyWithNothingReadableAfterSanitizingCountsAsNotInFeed(_ html: String) async {
     let loader = ReaderContentLoader(refetcher: ScriptedRefetcher(result: .success(ReaderContent(html: html))))
     await loader.open(Self.reference(), cachedContent: nil)
     #expect(loader.state.fallback?.reason == .notInFeed)
   }
 
-  @Test(arguments: ["<p>a</p>", "<img src=\"https://e.com/a.png\">", "<figure><video src=\"x.mp4\"></video></figure>", "<p>&amp;</p>"])
-  func bodyWithTextOrMediaCountsAsContent(_ html: String) async {
+  @Test(arguments: [
+    "<p>a</p>", "<p>&amp;</p>", "plain text", #"<p title="a>b"></p>x"#,
+    #"<img src="https://e.com/a.png">"#, #"<figure><img src="/a.png"></figure>"#,
+    #"<video src="v.mp4"></video><p>caption</p>"#,
+  ])
+  func bodyWithTextOrASurvivingImageCountsAsContent(_ html: String) async {
     let content = ReaderContent(html: html)
     let loader = ReaderContentLoader(refetcher: ScriptedRefetcher(result: .success(content)))
     await loader.open(Self.reference(), cachedContent: nil)
@@ -234,9 +276,11 @@ struct OpenOriginalTests {
   }
 
   @Test
-  func uppercaseSchemeStillResolves() {
-    let url = URL(string: "HTTPS://Example.com/x")!
-    #expect(OpenOriginal.destination(for: url, on: .macOS)?.url == url)
+  func mixedCaseSchemeResolvesWithLowercasedSchemeOnly() {
+    let url = URL(string: "HtTpS://Example.com/x?Q=1")!
+    for platform in ReaderPlatform.allCases {
+      #expect(OpenOriginal.destination(for: url, on: platform)?.url.absoluteString == "https://Example.com/x?Q=1")
+    }
   }
 
   @Test

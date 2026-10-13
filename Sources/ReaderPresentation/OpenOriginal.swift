@@ -31,6 +31,11 @@ public enum OpenOriginal {
 
   static func webURL(_ link: URL?) -> URL? {
     guard let link, ReaderWebLink.isWebURL(link) else { return nil }
-    return link
+    // Lowercase only the scheme (`HtTpS:` → `https:`); host, path and query are passed through.
+    guard let scheme = link.scheme, scheme != scheme.lowercased(),
+      var components = URLComponents(url: link, resolvingAgainstBaseURL: false)
+    else { return link }
+    components.scheme = scheme.lowercased()
+    return components.url ?? link
   }
 }
