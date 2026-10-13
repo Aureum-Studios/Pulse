@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// The composed Today screen: an optional hero, ordered sections of cards, and an empty-state
 /// signal. Carries no copy, colors or view types, so any presentation (SwiftUI, widget, Phase 2
@@ -118,39 +119,13 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
 }
 
 extension TodayCard {
-  /// `true` when the card has no usable (absolute http/https) image and should render text-forward.
+  /// `true` when the card has no usable image (``WebLink/webURL(from:)``: trimmed http/https + host) and should render text-forward.
   /// Text-only cards are an intentional style, not a missing-image placeholder.
-  public var isTextOnly: Bool {
-    guard let raw = imageURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-      let url = URL(string: raw), let scheme = url.scheme?.lowercased(), url.host != nil
-    else { return true }
-    return scheme != "http" && scheme != "https"
-  }
+  public var isTextOnly: Bool { WebLink.webURL(from: imageURL) == nil }
 
   /// Source (feed) name to show on the card; `nil` when the feed has no non-blank title.
   public var sourceName: String? {
     let name = feedTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return name.isEmpty ? nil : name
   }
-
-  /// Relative age of ``date`` at `now` (pass the composer's clock time), for a "2h ago"-style
-  /// label. Structured rather than a string so presentation localizes it; future dates read as
-  /// ``TodayCardAge/justNow``.
-  public func age(at now: Date) -> TodayCardAge {
-    let minutes = Int(max(0, now.timeIntervalSince(date)) / 60)
-    switch minutes {
-    case ..<1: return .justNow
-    case ..<60: return .minutes(minutes)
-    case ..<(24 * 60): return .hours(minutes / 60)
-    default: return .days(minutes / (24 * 60))
-    }
-  }
-}
-
-/// Coarse, floor-rounded age of a card (see ``TodayCard/age(at:)``).
-public enum TodayCardAge: Equatable, Sendable {
-  case justNow
-  case minutes(Int)
-  case hours(Int)
-  case days(Int)
 }
