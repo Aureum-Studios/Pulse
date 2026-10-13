@@ -34,9 +34,11 @@ public struct ReaderPagingSource: Hashable, Sendable {
 /// follow list order and skip filtered-out items. The snapshot does not change when the shown
 /// item stops matching the filter (e.g. it gets marked read under "Unread"); call
 /// ``refreshed(with:)`` to adopt a new list while keeping the reader on its current item.
-/// For Today, pass `TodayLayout.allCards.map(\.itemID)`: the hero and then the visible section
-/// cards in display order. Cards hidden by the per-section cap are not in `allCards`, so
-/// paging skips them.
+/// For Today, pass `session.displayed.orderedItemIDs` from the `TodayScrollSession` (what the
+/// list actually shows: hero then visible section cards, deduped, first wins), never the raw
+/// composer output, and call ``refreshed(with:)`` with it after each session apply (accepting new
+/// stories or returning to top). Cards hidden by the per-section cap are not included, so paging
+/// skips them.
 /// Values are immutable; navigation returns a new context, or `nil` at an edge.
 public struct ReaderPagingContext<ID: Hashable & Sendable>: Hashable, Sendable {
   public let source: ReaderPagingSource

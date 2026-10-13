@@ -292,4 +292,50 @@ struct TodayScrollSessionTests {
   @Test func affordanceCountIsDerivedFromIDs() {
     #expect(TodayNewStoriesAffordance(itemIDs: ["x", "y"]).count == 2)
   }
+
+  // MARK: r2 mutation killers
+
+  @Test func watermarkMovesToNewestAppliedCard() {
+    for viaAccept in [true, false] {
+      var s = TodayScrollSession(initial: initial)  // newest at -30 min
+      s.receive(refreshed, isAtTop: false)  // newest arrival at +5 min
+      if viaAccept { s.acceptNewStories() } else { s.didReturnToTop() }
+      var next = refreshed
+      next.sections[1].cards.append(card("mid", minutesAgo: -1))  // newer than old mark, older than +5
+      s.receive(next, isAtTop: false)
+      #expect(s.newStories == nil)
+      #expect(s.hasPendingChanges)
+    }
+  }
+
+  @Test func acceptedArrivalRemovedAndReaddedIsNotNew() {
+    var s = TodayScrollSession(initial: initial)
+    s.receive(refreshed, isAtTop: false)
+    s.acceptNewStories()
+    var without = refreshed
+    without.sections[0].cards.removeAll { $0.itemID == "n2" }
+    s.receive(without, isAtTop: true)
+    s.receive(refreshed, isAtTop: false)
+    #expect(s.newStories == nil)
+  }
+
+  @Test func unseenItemWithSameDateAsMarkIsNotNew() {
+    var s = TodayScrollSession(initial: initial)  // mark = -30 min
+    var next = initial
+    next.sections[0].cards.insert(card("same", minutesAgo: 30), at: 0)
+    s.receive(next, isAtTop: false)
+    #expect(s.newStories == nil)
+  }
+
+  @Test func heldSectionGoneUpstreamResetsNonZeroHiddenCount() {
+    let start = layout(
+      hero: hero("h"), [(.time(.lastHour), [card("a")]), (.time(.yesterday), [card("c")])], hidden: [2, 4])
+    var s = TodayScrollSession(initial: start)
+    var next = start
+    next.sections.remove(at: 1)
+    s.receive(next, isAtTop: false)
+    #expect(s.displayed.sections.map(\.id) == start.sections.map(\.id))
+    #expect(s.displayed.sections[0].hiddenCount == 2)
+    #expect(s.displayed.sections[1].hiddenCount == 0)
+  }
 }
