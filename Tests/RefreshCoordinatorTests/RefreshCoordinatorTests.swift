@@ -106,7 +106,10 @@ struct RefreshCoordinatorTests {
     #expect(report.wasCancelled)
     // Cancellation reaches each feed asynchronously, so a feed whose slot was handed over at
     // that instant may still start (then sees cancellation). It must never count as a failure.
-    #expect(await r.calls.first == "a")
+    // Child tasks race for the single slot, so which feed started first isn't fixed.
+    let calls = await r.calls
+    #expect(Set(calls).count == calls.count)  // nothing fetched twice
+    #expect(report.succeeded.count < 3)
     #expect(report.failed.isEmpty)
     #expect(["a", "b", "c"].allSatisfy { store.health(for: $0).consecutiveFailures == 0 })
   }
