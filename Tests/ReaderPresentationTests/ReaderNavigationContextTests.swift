@@ -123,3 +123,35 @@ final class ReaderNavigationContextTests: XCTestCase {
     XCTAssertEqual(ReaderNavigationSource.readLater.base, .readLater)
   }
 }
+
+final class ReaderNavigationContextDetachedTests: XCTestCase {
+  func testSwipingFromDetachedItemReattachesToTheList() throws {
+    let ctx = try XCTUnwrap(ReaderNavigationContext(source: .starred, orderedItemIDs: ["a", "b", "c"], openedItemID: "b"))
+    let refreshed = ctx.refreshed(with: ["a", "c"])
+    XCTAssertNil(refreshed.position)
+    let next = try XCTUnwrap(refreshed.advanced())
+    XCTAssertEqual(next.currentItemID, "c")
+    XCTAssertEqual(next.position, 1)
+    XCTAssertEqual(next.previousItemID, "a")
+  }
+
+  func testDetachedFirstItemHasNoPreviousAndNextIsNewFirst() throws {
+    let ctx = try XCTUnwrap(ReaderNavigationContext(source: .today, orderedItemIDs: ["a", "b"], openedItemID: "a"))
+    let refreshed = ctx.refreshed(with: ["b"])
+    XCTAssertNil(refreshed.previousItemID)
+    XCTAssertEqual(refreshed.nextItemID, "b")
+  }
+
+  func testRefreshToEmptyListLeavesNoNeighbours() throws {
+    let ctx = try XCTUnwrap(ReaderNavigationContext(source: .readLater, orderedItemIDs: ["a", "b"], openedItemID: "b"))
+    let refreshed = ctx.refreshed(with: [])
+    XCTAssertEqual(refreshed.currentItemID, "b")
+    XCTAssertNil(refreshed.nextItemID)
+    XCTAssertNil(refreshed.previousItemID)
+  }
+
+  func testNestedFilterBaseUnwrapsToRootSource() {
+    let source = ReaderNavigationSource.filtered(base: .filtered(base: .folder("tech"), filter: "unread"), filter: "q")
+    XCTAssertEqual(source.base, .folder("tech"))
+  }
+}
