@@ -11,6 +11,7 @@ struct FolderNameMergeSyncTests {
   private let feedURL = "https://example.com/feed.xml"
   private let otherFeedURL = "https://example.org/rss"
   private let thirdFeedURL = "https://example.net/atom.xml"
+  private let fourthFeedURL = "https://example.dev/feed"
 
   @Test(arguments: [["A", "B", "C"], ["C", "B", "A"], ["B", "A", "C"]])
   func sameNamedFoldersOnThreeDevices_mergeIntoOne_withMembershipsUnioned(syncOrder: [String]) async throws {
@@ -232,6 +233,84 @@ struct FolderNameMergeSyncTests {
     }
     try world.expectConverged(devices)
     for device in devices { #expect(try await device.sync().pushed == 0) }
+  }
+
+  /// Review r2 N1 (probe P6): a forwarded late rename must not beat a newer rename of the survivor,
+  /// including on a device that joins afterwards and replays every record.
+  @Test
+  func forwardedLateRename_neverBeatsANewerSurvivorRename_evenForAJoiningDevice() async throws {
+    let (world, devices) = try await lateEditWorld()
+    let (a, c) = (devices[0], devices[2])
+    try #require(try c.folder(id: "folder-b")).name = "Reading"
+    try c.context.save()
+    try c.engine.captureLocalChanges()
+    try await world.syncAll(devices, rounds: 3)
+    for device in devices { #expect(try device.folders().map(\.name) == ["Reading"]) }
+
+    world.clock.advance()
+    try #require(try a.folder(id: "folder-a")).name = "Daily"
+    try a.context.save()
+    try a.engine.captureLocalChanges()
+    try await world.syncAll(devices, rounds: 3)
+    for device in devices { #expect(try device.folders().map(\.name) == ["Daily"], "before join") }
+
+    let e = try world.device("E")
+    let everyone = devices + [e]
+    try await world.syncAll(everyone, rounds: 3)
+    for device in everyone {
+      #expect(try device.folders().map(\.id) == ["folder-a"])
+      #expect(try device.folders().map(\.name) == ["Daily"], "after join")
+    }
+    try world.expectConverged(everyone)
+    for device in everyone { #expect(try await device.sync().pushed == 0) }
+  }
+
+  /// Review r2 N2: folder-c merges into folder-b, which merges into folder-a; a device that only
+  /// ever saw folder-c files a feed into it and renames it. Everything lands on folder-a (two hops).
+  @Test
+  func lateEditsToADoublyMergedAwayFolder_followTheChainToTheFinalSurvivor() async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B", "C", "D")
+    let (a, b, c, d) = (devices[0], devices[1], devices[2], devices[3])
+    try makeFolder(id: "folder-c", "News", feed: feedURL, on: c)
+    try await c.sync()
+    try await d.sync()
+    world.clock.advance()
+    try makeFolder(id: "folder-b", "News", feed: otherFeedURL, on: b)
+    try await b.sync()
+    try await b.sync()
+    #expect(try b.folders().map(\.id) == ["folder-b"], "c merged into b")
+    world.clock.advance()
+    try makeFolder(id: "folder-a", "News", feed: thirdFeedURL, on: a)
+    try await a.sync()
+    try await a.sync()
+    #expect(try a.folders().map(\.id) == ["folder-a"], "b merged into a")
+
+    world.clock.advance()
+    let stale = try #require(try d.folder(id: "folder-c"))
+    stale.feeds.append(try d.subscribe(fourthFeedURL))
+    stale.name = "Reading"
+    try d.context.save()
+    try d.engine.captureLocalChanges()
+    try await world.syncAll(devices, rounds: 4)
+
+    for device in devices {
+      let folders = try device.folders()
+      #expect(folders.map(\.id) == ["folder-a"])
+      #expect(folders.map(\.name) == ["Reading"], "late rename reaches the final survivor")
+      #expect(
+        Set(try #require(folders.first).feeds.map(\.normalizedURL))
+          == [feedURL, otherFeedURL, thirdFeedURL, fourthFeedURL], "late filing reaches the final survivor")
+    }
+    try world.expectConverged(devices)
+    for device in devices { #expect(try await device.sync().pushed == 0) }
+  }
+
+  @Test
+  func forwardingChain_followsEveryHop_andStopsAtACycle() {
+    #expect(FolderForwarding.chain(from: "c", forwards: ["c": "b", "b": "a"]) == ["b", "a"])
+    #expect(FolderForwarding.chain(from: "a", forwards: ["c": "b", "b": "a"]) == [])
+    #expect(FolderForwarding.chain(from: "x", forwards: ["x": "y", "y": "z", "z": "x"]) == ["y", "z"])
   }
 
   // MARK: - Compatibility

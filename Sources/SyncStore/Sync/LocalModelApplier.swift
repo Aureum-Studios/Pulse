@@ -105,16 +105,14 @@ struct LocalModelApplier {
   }
 
   /// AUR-67 forwarding tombstone: moves whatever the merged-away folder still holds locally (e.g. a
-  /// feed filed into it here before this device saw the merge) into the survivor, carries over a
-  /// rename made after the merge, then deletes it.
+  /// feed filed into it here before this device saw the merge) into the survivor, then deletes it.
+  /// A late rename is not applied here: the engine resolves it into the survivor's own record by
+  /// stamp (``SyncShadowStore/forwardLateRenames(in:forwards:)``) and that record is applied.
   private func applyMergedAway(_ record: FolderRecord, forwards: [String: String]) throws {
     let survivor = try survivingFolder(for: record.folderID, forwards: forwards)
     if let existing = try folder(record.folderID) {
       if let survivor { FolderMergeStep.moveFeeds(from: existing, to: survivor) }
       context.delete(existing)
-    }
-    if let survivor, record.hasRenameAfterMerge {
-      survivor.name = record.name.value
     }
   }
 
@@ -206,11 +204,8 @@ struct LocalModelApplier {
 
   /// Follows `mergedInto` forwards (chains included, cycle-safe) to a folder that exists locally.
   private func survivingFolder(for folderID: String, forwards: [String: String]) throws -> Folder? {
-    var seen: Set<String> = [folderID]
-    var current = folderID
-    while let next = forwards[current], seen.insert(next).inserted {
-      if let found = try folder(next) { return found }
-      current = next
+    for id in FolderForwarding.chain(from: folderID, forwards: forwards) {
+      if let found = try folder(id) { return found }
     }
     return nil
   }

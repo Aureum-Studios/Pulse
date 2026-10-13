@@ -123,11 +123,13 @@ public final class SyncEngine {
     }
     guard !changed.isEmpty else { return 0 }
 
-    let membershipShadows = try shadows.membershipRecords()
-    var folderForwards: [String: String] = [:]
-    for case .folder(let folder) in try shadows.records(of: .folder) {
-      if let survivorID = folder.mergedInto.value { folderForwards[folder.folderID] = survivorID }
+    let folderForwards = try shadows.folderForwards()
+    // AUR-67: late renames of merged-away folders resolve into the survivor's record by stamp.
+    for survivor in try shadows.forwardLateRenames(in: changed, forwards: folderForwards) {
+      changed.removeAll { $0.key == survivor.key }
+      changed.append(survivor)
     }
+    let membershipShadows = try shadows.membershipRecords()
     try LocalModelApplier(context: context).apply(
       changed, membershipShadows: membershipShadows, folderForwards: folderForwards)
     return changed.count

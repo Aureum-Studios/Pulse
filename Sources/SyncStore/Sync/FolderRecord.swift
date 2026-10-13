@@ -9,6 +9,10 @@ import Foundation
 /// `mergedInto` (AUR-67) is set on a folder deleted because it was merged into a same-named
 /// folder: a **forwarding tombstone**. Late edits aimed at it (a feed filed into it, a rename) by a
 /// device that hadn't seen the merge yet are redirected to the surviving folder instead of lost.
+/// Limits: a late re-sort (`sortOrder`) of a merged-away folder is not forwarded (the survivor keeps
+/// its own order). A client built before AUR-67 decodes records without `mergedInto` and, if it
+/// re-saves such a folder record, drops the field; the delete tombstone still holds, only late-edit
+/// forwarding through that record is lost.
 public struct FolderRecord: Codable, Sendable, Equatable {
   public let folderID: String
   public private(set) var isDeleted: LWWRegister<Bool>
@@ -75,6 +79,15 @@ public struct FolderRecord: Codable, Sendable, Equatable {
   func writingMergedInto(_ survivorID: String, using stamper: SyncStamper) -> FolderRecord {
     var result = self
     result.mergedInto = mergedInto.writing(survivorID, using: stamper)
+    return result
+  }
+
+  /// Takes `other`'s name if its stamp is newer (per-field LWW). Used to resolve a late rename of a
+  /// merged-away folder into its survivor without re-stamping it, so every device (including one
+  /// that joins later) picks the same winner against the survivor's own renames.
+  func adoptingName(from other: FolderRecord) -> FolderRecord {
+    var result = self
+    result.name = name.merged(with: other.name)
     return result
   }
 
