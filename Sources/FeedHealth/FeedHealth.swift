@@ -1,9 +1,10 @@
 import Foundation
 
-/// Coarse class of the last refresh failure. Mirrors `FeedFetchError`'s cases without
-/// associated payloads so it stays small, `Codable`, and free of FeedFetching (which needs
-/// CryptoKit/FeedKit); this target therefore builds and tests on Linux too.
-public enum FeedFailureClass: Sendable, Equatable, Hashable, Codable {
+/// Coarse class of the last refresh failure. FeedFetching maps its `FeedFetchError` onto this
+/// with an exhaustive switch (`FeedFailureClass.init(_: FeedFetchError)`), so a new fetch error
+/// case fails to compile until it is classified here. This target stays free of FeedFetching
+/// (CryptoKit/FeedKit), so it builds and tests on Linux too.
+public enum FeedFailureClass: Sendable, Equatable, Hashable {
   case dns
   case tls
   case timeout
@@ -12,41 +13,92 @@ public enum FeedFailureClass: Sendable, Equatable, Hashable, Codable {
   case other
 }
 
+extension FeedFailureClass: Codable {
+  // Stable on-disk shape: {"kind": "httpStatus", "status": 503}. Unknown kinds (written by a
+  // newer app version) decode as `.other` instead of failing the whole record.
+  private enum CodingKeys: String, CodingKey { case kind, status }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    let kind = try c.decode(String.self, forKey: .kind)
+    switch kind {
+    case "dns": self = .dns
+    case "tls": self = .tls
+    case "timeout": self = .timeout
+    case "parse": self = .parse
+    case "httpStatus":
+      if let status = try? c.decode(Int.self, forKey: .status) {
+        self = .httpStatus(status)
+      } else {
+        self = .other
+      }
+    default: self = .other
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    switch self {
+    case .dns: try c.encode("dns", forKey: .kind)
+    case .tls: try c.encode("tls", forKey: .kind)
+    case .timeout: try c.encode("timeout", forKey: .kind)
+    case .parse: try c.encode("parse", forKey: .kind)
+    case .other: try c.encode("other", forKey: .kind)
+    case .httpStatus(let status):
+      try c.encode("httpStatus", forKey: .kind)
+      try c.encode(status, forKey: .status)
+    }
+  }
+}
+
 /// Exponential backoff with a ceiling: delay(n) = min(base * multiplier^(n-1), ceiling)
 /// for the n-th consecutive failure (n >= 1). Deterministic (no jitter) so it is testable.
+/// The ceiling must be finite: a failing feed is always retried eventually.
 public struct FeedBackoffPolicy: Sendable, Equatable {
-  public var baseDelay: TimeInterval
-  public var multiplier: Double
-  public var ceiling: TimeInterval
+  public let baseDelay: TimeInterval
+  public let multiplier: Double
+  public let ceiling: TimeInterval
 
-  /// Defaults: 15 min, doubling, capped at 24 h.
-  public init(baseDelay: TimeInterval = 15 * 60, multiplier: Double = 2, ceiling: TimeInterval = 24 * 60 * 60) {
-    precondition(baseDelay >= 0 && multiplier >= 1 && ceiling >= baseDelay)
+  /// Defaults: 15 min, doubling, capped at 24 h. Returns `nil` for non-finite values,
+  /// a negative base, a multiplier below 1, or a ceiling below the base.
+  public init?(baseDelay: TimeInterval = 15 * 60, multiplier: Double = 2, ceiling: TimeInterval = 24 * 60 * 60) {
+    guard baseDelay.isFinite, multiplier.isFinite, ceiling.isFinite,
+      baseDelay >= 0, multiplier >= 1, ceiling >= baseDelay
+    else { return nil }
     self.baseDelay = baseDelay
     self.multiplier = multiplier
     self.ceiling = ceiling
   }
 
+  public static let `default` = FeedBackoffPolicy()!
+
   public func delay(afterConsecutiveFailures failures: Int) -> TimeInterval {
-    guard failures > 0 else { return 0 }
-    // pow overflows to +inf for huge counts; min() then clamps to the ceiling.
-    let raw = baseDelay * pow(multiplier, Double(failures - 1))
-    return raw.isFinite ? min(raw, ceiling) : ceiling
+    guard failures > 0, baseDelay > 0 else { return 0 }
+    // Multiply step by step and stop at the ceiling: no pow overflow, no 0 * inf = NaN.
+    var delay = baseDelay
+    var n = 1
+    while n < failures && delay < ceiling {
+      delay *= multiplier
+      n += 1
+      if multiplier == 1 { break }
+    }
+    return min(delay, ceiling)
   }
 }
 
 public struct FeedHealthPolicy: Sendable, Equatable {
-  public var backoff: FeedBackoffPolicy
+  public let backoff: FeedBackoffPolicy
   /// Consecutive failures at which the banner and Following-tile marker appear.
-  public var bannerThreshold: Int
+  public let bannerThreshold: Int
 
-  public init(backoff: FeedBackoffPolicy = .init(), bannerThreshold: Int = 3) {
-    precondition(bannerThreshold >= 1)
+  /// Returns `nil` when `bannerThreshold < 1`.
+  public init?(backoff: FeedBackoffPolicy = .default, bannerThreshold: Int = 3) {
+    guard bannerThreshold >= 1 else { return nil }
     self.backoff = backoff
     self.bannerThreshold = bannerThreshold
   }
 
-  public static let `default` = FeedHealthPolicy()
+  public static let `default` = FeedHealthPolicy()!
 }
 
 /// Actions offered by the unhealthy-feed banner. `unsubscribe` is only ever performed by the
@@ -68,63 +120,86 @@ public struct FeedHealthBanner: Sendable, Equatable {
   public var actions: [FeedHealthAction] { FeedHealthAction.allCases }
 }
 
-/// Per-feed failure history. Device-local (health does not sync).
-public struct FeedHealth: Sendable, Equatable, Codable {
-  public private(set) var consecutiveFailures: Int
-  public private(set) var lastErrorClass: FeedFailureClass?
-  public private(set) var lastFailureAt: Date?
-  public private(set) var lastSuccessAt: Date?
+/// Per-feed failure history (plain data, device-local; health does not sync).
+/// Mutate it only through a ``FeedHealthTracker``, which owns the policy.
+public struct FeedHealth: Sendable, Equatable {
+  public internal(set) var consecutiveFailures: Int = 0
+  public internal(set) var lastErrorClass: FeedFailureClass?
+  public internal(set) var lastFailureAt: Date?
+  public internal(set) var lastSuccessAt: Date?
   /// Earliest time an automatic refresh should try again; `nil` = due now.
-  public private(set) var nextAttemptAt: Date?
+  public internal(set) var nextAttemptAt: Date?
 
-  public init() {
-    consecutiveFailures = 0
-    lastErrorClass = nil
-    lastFailureAt = nil
-    lastSuccessAt = nil
-    nextAttemptAt = nil
-  }
+  public init() {}
 
   public var isHealthy: Bool { consecutiveFailures == 0 }
+}
 
-  /// Clears the streak and backoff. Keeps `lastErrorClass` / `lastFailureAt` as history.
-  public mutating func recordSuccess(at now: Date) {
-    consecutiveFailures = 0
-    lastSuccessAt = now
-    nextAttemptAt = nil
+extension FeedHealth: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case consecutiveFailures, lastErrorClass, lastFailureAt, lastSuccessAt, nextAttemptAt
   }
 
-  public mutating func recordFailure(
-    _ errorClass: FeedFailureClass,
-    at now: Date,
-    policy: FeedHealthPolicy = .default
-  ) {
-    if consecutiveFailures < Int.max { consecutiveFailures += 1 }
-    lastErrorClass = errorClass
-    lastFailureAt = now
-    nextAttemptAt = now.addingTimeInterval(policy.backoff.delay(afterConsecutiveFailures: consecutiveFailures))
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    // A corrupt negative count is clamped to 0 rather than trusted.
+    consecutiveFailures = max(0, try c.decodeIfPresent(Int.self, forKey: .consecutiveFailures) ?? 0)
+    lastErrorClass = try c.decodeIfPresent(FeedFailureClass.self, forKey: .lastErrorClass)
+    lastFailureAt = try c.decodeIfPresent(Date.self, forKey: .lastFailureAt)
+    lastSuccessAt = try c.decodeIfPresent(Date.self, forKey: .lastSuccessAt)
+    nextAttemptAt = try c.decodeIfPresent(Date.self, forKey: .nextAttemptAt)
+  }
+}
+
+/// Applies one ``FeedHealthPolicy`` to every record, so callers can't disagree on the
+/// threshold or backoff.
+public struct FeedHealthTracker: Sendable, Equatable {
+  public let policy: FeedHealthPolicy
+
+  public init(policy: FeedHealthPolicy = .default) {
+    self.policy = policy
+  }
+
+  /// Clears the streak and backoff. Keeps `lastErrorClass` / `lastFailureAt` as history.
+  public func recordSuccess(_ health: inout FeedHealth, at now: Date) {
+    health.consecutiveFailures = 0
+    health.lastSuccessAt = now
+    health.nextAttemptAt = nil
+  }
+
+  /// Counts the failure (saturating at `Int.max`) and schedules the next automatic attempt.
+  /// Never unsubscribes.
+  public func recordFailure(_ health: inout FeedHealth, _ errorClass: FeedFailureClass, at now: Date) {
+    if health.consecutiveFailures < Int.max { health.consecutiveFailures += 1 }
+    health.lastErrorClass = errorClass
+    health.lastFailureAt = now
+    health.nextAttemptAt = now.addingTimeInterval(
+      policy.backoff.delay(afterConsecutiveFailures: health.consecutiveFailures))
   }
 
   /// Whether an automatic (launch / pull / background) refresh should fetch this feed now.
-  /// A user-initiated "Retry now" ignores backoff: pass `userInitiated: true`.
-  public func isDue(at now: Date, userInitiated: Bool = false) -> Bool {
+  /// A user-initiated "Retry now" ignores backoff. If the clock moved backwards so that the
+  /// scheduled attempt is further away than the current backoff delay, the feed is due.
+  public func isDue(_ health: FeedHealth, at now: Date, userInitiated: Bool = false) -> Bool {
     if userInitiated { return true }
-    guard let next = nextAttemptAt else { return true }
-    return now >= next
+    guard let next = health.nextAttemptAt else { return true }
+    if now >= next { return true }
+    let delay = policy.backoff.delay(afterConsecutiveFailures: health.consecutiveFailures)
+    return next.timeIntervalSince(now) > delay
   }
 
-  public func showsBanner(policy: FeedHealthPolicy = .default) -> Bool {
-    consecutiveFailures >= policy.bannerThreshold
+  public func showsBanner(_ health: FeedHealth) -> Bool {
+    health.consecutiveFailures >= policy.bannerThreshold
   }
 
   /// Banner / tile-marker content once past the threshold, else `nil`.
-  public func banner(policy: FeedHealthPolicy = .default) -> FeedHealthBanner? {
-    guard showsBanner(policy: policy) else { return nil }
+  public func banner(for health: FeedHealth) -> FeedHealthBanner? {
+    guard showsBanner(health) else { return nil }
     return FeedHealthBanner(
-      consecutiveFailures: consecutiveFailures,
-      lastErrorClass: lastErrorClass,
-      lastSuccessAt: lastSuccessAt,
-      nextAttemptAt: nextAttemptAt
+      consecutiveFailures: health.consecutiveFailures,
+      lastErrorClass: health.lastErrorClass,
+      lastSuccessAt: health.lastSuccessAt,
+      nextAttemptAt: health.nextAttemptAt
     )
   }
 }

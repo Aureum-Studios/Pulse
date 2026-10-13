@@ -41,6 +41,7 @@ let package = Package(
         .target(
             name: "FeedFetching",
             dependencies: [
+                "FeedHealth",
                 .product(name: "FeedKit", package: "FeedKit"),
             ],
             path: "Sources/FeedFetching"
@@ -78,7 +79,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeedFetchingTests",
-            dependencies: ["FeedFetching"],
+            dependencies: ["FeedFetching", "FeedHealth"],
             path: "Tests/FeedFetchingTests",
             resources: [.copy("Fixtures")]
         ),
