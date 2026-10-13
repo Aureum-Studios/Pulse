@@ -30,7 +30,19 @@ public struct ReaderContent: Sendable, Equatable {
     self.imageURL = imageURL
   }
 
-  var isEmpty: Bool { html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  /// No readable text and no media: blank, or markup-only such as `<p></p>` or `<p>&nbsp;</p>`.
+  /// A cheap tag-strip heuristic, not sanitizing (that is the reader's sanitizer's job).
+  var isEmpty: Bool {
+    let lowered = html.lowercased()
+    if Self.mediaTags.contains(where: { lowered.contains("<\($0)") }) { return false }
+    let text = html
+      .replacingOccurrences(of: "<!--[\\s\\S]*?-->", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "&(nbsp|#160|#xa0|ensp|emsp|thinsp|zwnj|zwj|#8203|#x200b);", with: "", options: [.regularExpression, .caseInsensitive])
+    return text.trimmingCharacters(in: .whitespacesAndNewlines.union(["\u{00A0}", "\u{200B}"])).isEmpty
+  }
+
+  private static let mediaTags = ["img", "picture", "video", "audio", "iframe", "embed", "object", "svg"]
 }
 
 /// Re-fetches an item's feed and returns that item's content.

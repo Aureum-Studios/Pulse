@@ -120,6 +120,90 @@ struct ReferenceOnlyRefetchTests {
     #expect(loader.state == .content(fresh))
     #expect(await fetcher.requests.count == 2)
   }
+
+  @Test
+  func retryWhileLoadingLetsOnlyTheRetryResultWin() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let ref = Self.reference()
+    let openTask = Task { await loader.open(ref, cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 1)
+    let retryTask = Task { await loader.retry() }
+    await fetcher.waitUntilRequested(count: 2)
+    let retried = ReaderContent(html: "<p>retried</p>")
+    await fetcher.finish(1, with: .success(retried))
+    await retryTask.value
+    await fetcher.finish(0, with: .success(ReaderContent(html: "<p>original</p>")))
+    await openTask.value
+    #expect(loader.state == .content(retried))
+  }
+
+  @Test
+  func cancellingTheCallerDuringRefetchLeavesStateUnchanged() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let ref = Self.reference()
+    let task = Task { await loader.open(ref, cachedContent: nil) }
+    await fetcher.waitUntilRequested()
+    task.cancel()
+    await fetcher.finish(with: .failure(CancellationError()))
+    await task.value
+    #expect(loader.state == .loading(ref))
+    #expect(loader.state.fallback == nil)
+  }
+
+  @Test
+  func cancelledCallerIgnoresALateResultOrUnrelatedError() async {
+    struct URLCancelled: Error {}
+    for result in [Result<ReaderContent?, any Error>.success(ReaderContent(html: "<p>late</p>")), .failure(URLCancelled()), .success(nil)] {
+      let fetcher = GatedRefetcher()
+      let loader = ReaderContentLoader(refetcher: fetcher)
+      let ref = Self.reference()
+      let task = Task { await loader.open(ref, cachedContent: nil) }
+      await fetcher.waitUntilRequested()
+      task.cancel()
+      await fetcher.finish(with: result)
+      await task.value
+      #expect(loader.state == .loading(ref))
+    }
+  }
+
+  @Test
+  func cancellationErrorFromRefetcherIsNotReportedAsFailure() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let ref = Self.reference()
+    let task = Task { await loader.open(ref, cachedContent: nil) }
+    await fetcher.waitUntilRequested()
+    await fetcher.finish(with: .failure(CancellationError()))
+    await task.value
+    #expect(loader.state == .loading(ref))
+  }
+
+  @Test(arguments: ["<p></p>", "<div> <br/> </div>", "<p>&nbsp;</p>", "<!-- x --><span></span>"])
+  func markupOnlyBodyCountsAsNotInFeed(_ html: String) async {
+    let loader = ReaderContentLoader(refetcher: ScriptedRefetcher(result: .success(ReaderContent(html: html))))
+    await loader.open(Self.reference(), cachedContent: nil)
+    #expect(loader.state.fallback?.reason == .notInFeed)
+  }
+
+  @Test(arguments: ["<p>a</p>", "<img src=\"https://e.com/a.png\">", "<figure><video src=\"x.mp4\"></video></figure>", "<p>&amp;</p>"])
+  func bodyWithTextOrMediaCountsAsContent(_ html: String) async {
+    let content = ReaderContent(html: html)
+    let loader = ReaderContentLoader(refetcher: ScriptedRefetcher(result: .success(content)))
+    await loader.open(Self.reference(), cachedContent: nil)
+    #expect(loader.state == .content(content))
+  }
+
+  @Test
+  func markupOnlyCachedContentTriggersRefetch() async {
+    let fresh = ReaderContent(html: "<p>fresh</p>")
+    let fetcher = ScriptedRefetcher(result: .success(fresh))
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    await loader.open(Self.reference(), cachedContent: ReaderContent(html: "<p></p>"))
+    #expect(loader.state == .content(fresh))
+    #expect(await fetcher.requests.count == 1)
+  }
 }
 
 struct OpenOriginalTests {

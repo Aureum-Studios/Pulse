@@ -41,17 +41,21 @@ public final class ReaderContentLoader {
       return
     }
     state = .loading(reference)
-    let next: ReaderContentState
+    let next: ReaderContentState?
     do {
       if let content = try await refetcher.refetchContent(for: reference), !content.isEmpty {
         next = .content(content)
       } else {
         next = .fallback(ReaderFallback(reason: .notInFeed, reference: reference))
       }
+    } catch is CancellationError {
+      next = nil
     } catch {
       next = .fallback(ReaderFallback(reason: .fetchFailed, reference: reference))
     }
-    guard token == generation else { return }
+    // Superseded by a newer open/retry, or the caller (e.g. SwiftUI `.task`) was cancelled:
+    // leave the state alone rather than report a cancellation as a failed fetch.
+    guard token == generation, !Task.isCancelled, let next else { return }
     state = next
   }
 }
