@@ -12,11 +12,17 @@ struct LocalModelApplier {
   ///
   /// `membershipShadows` is every membership this device knows after merging: when a feed or
   /// folder appears locally, its memberships are restored from it even if they weren't in this batch.
-  func apply(_ records: [SyncRecord], membershipShadows: [MembershipRecord]) throws {
+  ///
+  /// `folderForwards` maps merged-away folder ids to the folder they were merged into (AUR-67,
+  /// from ``FolderRecord/mergedInto``); late memberships and renames aimed at them are redirected.
+  func apply(
+    _ records: [SyncRecord], membershipShadows: [MembershipRecord], folderForwards: [String: String] = [:]
+  ) throws {
     var createdFeedURLs: Set<String> = []
     var createdFolderIDs: Set<String> = []
     var memberships: [MembershipRecord] = []
     var itemStates: [ItemStateRecord] = []
+    var mergedAway: [FolderRecord] = []
 
     for record in records {
       switch record {
@@ -24,6 +30,8 @@ struct LocalModelApplier {
         try apply(settings)
       case .feed(let feed):
         if try apply(feed) { createdFeedURLs.insert(feed.feedURL) }
+      case .folder(let folder) where folder.isDeleted.value && folder.mergedInto.value != nil:
+        mergedAway.append(folder)  // after every other folder, so its survivor exists
       case .folder(let folder):
         if try apply(folder) { createdFolderIDs.insert(folder.folderID) }
       case .membership(let membership):
@@ -33,11 +41,15 @@ struct LocalModelApplier {
       }
     }
 
+    for folder in mergedAway {
+      try applyMergedAway(folder, forwards: folderForwards)
+    }
+
     let restored = membershipShadows.filter {
       createdFeedURLs.contains($0.feedURL) || createdFolderIDs.contains($0.folderID)
     }
     for membership in memberships + restored {
-      try apply(membership)
+      try apply(membership, forwards: folderForwards)
     }
     for state in itemStates {
       try apply(state)
@@ -92,8 +104,31 @@ struct LocalModelApplier {
     return true
   }
 
-  private func apply(_ record: MembershipRecord) throws {
-    guard let folder = try folder(record.folderID), let feed = try feed(record.feedURL) else { return }
+  /// AUR-67 forwarding tombstone: moves whatever the merged-away folder still holds locally (e.g. a
+  /// feed filed into it here before this device saw the merge) into the survivor, carries over a
+  /// rename made after the merge, then deletes it.
+  private func applyMergedAway(_ record: FolderRecord, forwards: [String: String]) throws {
+    let survivor = try survivingFolder(for: record.folderID, forwards: forwards)
+    if let existing = try folder(record.folderID) {
+      if let survivor { FolderNameMerge.moveFeeds(from: existing, to: survivor) }
+      context.delete(existing)
+    }
+    if let survivor, record.hasRenameAfterMerge {
+      survivor.name = record.name.value
+    }
+  }
+
+  private func apply(_ record: MembershipRecord, forwards: [String: String]) throws {
+    guard let feed = try feed(record.feedURL) else { return }
+    let folder: Folder
+    if let local = try self.folder(record.folderID) {
+      folder = local
+    } else if record.isMember.value, let survivor = try survivingFolder(for: record.folderID, forwards: forwards) {
+      // A feed filed into a merged-away folder by a device that hadn't seen the merge (AUR-67).
+      folder = survivor
+    } else {
+      return
+    }
     let isMember = folder.feeds.contains { $0.normalizedURL == record.feedURL }
     if record.isMember.value && !isMember {
       folder.feeds.append(feed)
@@ -167,6 +202,17 @@ struct LocalModelApplier {
     var descriptor = FetchDescriptor<Feed>(predicate: #Predicate { $0.normalizedURL == normalizedURL })
     descriptor.fetchLimit = 1
     return try context.fetch(descriptor).first
+  }
+
+  /// Follows `mergedInto` forwards (chains included, cycle-safe) to a folder that exists locally.
+  private func survivingFolder(for folderID: String, forwards: [String: String]) throws -> Folder? {
+    var seen: Set<String> = [folderID]
+    var current = folderID
+    while let next = forwards[current], seen.insert(next).inserted {
+      if let found = try folder(next) { return found }
+      current = next
+    }
+    return nil
   }
 
   private func folder(_ folderID: String) throws -> Folder? {

@@ -96,4 +96,132 @@ struct FolderNameMergeSyncTests {
     #expect(try b.feeds().count == 2, "unfiling never unsubscribes")
     try world.expectConverged(devices)
   }
+
+  // MARK: - Survivor choice (B4)
+
+  @Test(arguments: [["A", "B"], ["B", "A"]])
+  func survivorIsTheSmallestFolderID_whicheverDeviceSyncsFirst(syncOrder: [String]) async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    let byID = Dictionary(uniqueKeysWithValues: zip(["A", "B"], devices))
+    // The larger id is created first and on the device that may sync first.
+    try makeFolder(id: "folder-z", "News", feed: feedURL, on: devices[0])
+    world.clock.advance()
+    try makeFolder(id: "folder-a", "News", feed: otherFeedURL, on: devices[1])
+
+    try await world.syncAll(syncOrder.compactMap { byID[$0] }, rounds: 3)
+
+    for device in devices {
+      let folders = try device.folders()
+      #expect(folders.map(\.id) == ["folder-a"], "smallest id survives")
+      #expect(Set(try #require(folders.first).feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL])
+    }
+    let loser = try await world.cloud.records(of: .folder).compactMap { record -> FolderRecord? in
+      guard case .folder(let folder) = record, folder.folderID == "folder-z" else { return nil }
+      return folder
+    }.first
+    #expect(loser?.isDeleted.value == true)
+    #expect(loser?.mergedInto.value == "folder-a", "forwarding tombstone points at the survivor")
+    try world.expectConverged(devices)
+  }
+
+  // MARK: - Late edits to a merged-away folder (B1: probes P1, P2)
+
+  /// B and C share folder-b; A then creates folder-a with the same name and merges folder-b away,
+  /// while C (offline, hasn't seen the merge) keeps editing folder-b.
+  private func lateEditWorld() async throws -> (SyncWorld, [SimulatedDevice]) {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B", "C")
+    let (a, b, c) = (devices[0], devices[1], devices[2])
+    try makeFolder(id: "folder-b", "News", feed: feedURL, on: b)
+    try await b.sync()
+    try await c.sync()
+    #expect(try c.folder(id: "folder-b") != nil)
+
+    world.clock.advance()
+    try makeFolder(id: "folder-a", "News", feed: otherFeedURL, on: a)
+    try await a.sync()
+    try await a.sync()
+    #expect(try a.folders().map(\.id) == ["folder-a"], "A merged folder-b away")
+    world.clock.advance()
+    return (world, devices)
+  }
+
+  @Test
+  func P1_feedFiledIntoMergedAwayFolderByAStaleDevice_landsInTheSurvivor() async throws {
+    let (world, devices) = try await lateEditWorld()
+    let c = devices[2]
+    let stale = try #require(try c.folder(id: "folder-b"))
+    stale.feeds.append(try c.subscribe(thirdFeedURL))
+    try c.context.save()
+    try c.engine.captureLocalChanges()
+
+    try await world.syncAll(devices, rounds: 3)
+
+    for device in devices {
+      let folders = try device.folders()
+      #expect(folders.map(\.id) == ["folder-a"])
+      #expect(
+        Set(try #require(folders.first).feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL, thirdFeedURL],
+        "the late filing is not lost")
+    }
+    try world.expectConverged(devices)
+    for device in devices { #expect(try await device.sync().pushed == 0) }
+  }
+
+  @Test
+  func P2_renameOfMergedAwayFolderByAStaleDevice_renamesTheSurvivor() async throws {
+    let (world, devices) = try await lateEditWorld()
+    let c = devices[2]
+    try #require(try c.folder(id: "folder-b")).name = "Reading"
+    try c.context.save()
+    try c.engine.captureLocalChanges()
+
+    try await world.syncAll(devices, rounds: 3)
+
+    for device in devices {
+      let folders = try device.folders()
+      #expect(folders.map(\.id) == ["folder-a"])
+      #expect(folders.map(\.name) == ["Reading"], "the late rename is not lost")
+      #expect(Set(try #require(folders.first).feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL])
+    }
+    try world.expectConverged(devices)
+    for device in devices { #expect(try await device.sync().pushed == 0) }
+  }
+
+  // MARK: - Compatibility
+
+  @Test
+  func folderRecordWrittenBeforeAUR67_decodesAsNeverMerged() throws {
+    // Today's encoding of a folder record, minus the field AUR-67 added.
+    let current = SyncRecord.folder(
+      FolderRecord(
+        folderID: "f", isDeleted: .baseline(false),
+        name: LWWRegister("News", stamp: SyncStamp(milliseconds: 1, deviceID: "A")), sortOrder: .baseline(0)))
+    var json = try #require(
+      try JSONSerialization.jsonObject(with: try SyncRecordCoding.encode(current)) as? [String: Any])
+    var folder = try #require(json["folder"] as? [String: Any])
+    var payload = try #require(folder["_0"] as? [String: Any])
+    #expect(payload.removeValue(forKey: "mergedInto") != nil)
+    folder["_0"] = payload
+    json["folder"] = folder
+    let legacy = try JSONSerialization.data(withJSONObject: json)
+    guard case .folder(let record) = try SyncRecordCoding.decode(legacy) else {
+      Issue.record("not a folder record")
+      return
+    }
+    #expect(record.mergedInto.value == nil)
+    #expect(record.mergedInto.stamp.isBaseline)
+    #expect(record.name.value == "News")
+  }
+
+  // MARK: - Helpers
+
+  private func makeFolder(id: String, _ name: String, feed url: String, on device: SimulatedDevice) throws {
+    let folder = Folder(id: id, name: name)
+    device.context.insert(folder)
+    folder.feeds.append(try device.subscribe(url))
+    try device.context.save()
+    try device.engine.captureLocalChanges()
+  }
 }
