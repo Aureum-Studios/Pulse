@@ -3,7 +3,7 @@ import Foundation
 /// The single app-wide rule for "a web link": an `http` or `https` URL (scheme in any case) with a
 /// non-empty host. Use it wherever a URL will be loaded or shown as web content (Today hero images,
 /// Open Original, reader link routing, catalog/OPML site links) so they all agree.
-public enum WebLink {
+public enum WebURLPolicy {
   public static func isWebURL(_ url: URL) -> Bool {
     guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
       let host = url.host, !host.isEmpty
