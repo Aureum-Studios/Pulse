@@ -107,9 +107,11 @@ struct LocalModelApplier {
     var descriptor = FetchDescriptor<ItemState>(predicate: #Predicate { $0.itemID == itemID })
     descriptor.fetchLimit = 1
     let existing = try context.fetch(descriptor).first
-    let anyFlagSet =
-      record.isRead.value || record.isStarred.value || record.isSavedForLater.value || record.isHidden.value
-    guard existing != nil || anyFlagSet else { return }
+    // Any explicit write counts, not just a set flag: an explicit unread (`isRead == false` with a
+    // real stamp) carries the `readChangedAt` that beats an older mark-all-read watermark.
+    let stamps = [record.isRead.stamp, record.isStarred.stamp, record.isSavedForLater.stamp, record.isHidden.stamp]
+    let anyFieldWritten = stamps.contains { !$0.isBaseline }
+    guard existing != nil || anyFieldWritten else { return }
 
     let state: ItemState
     if let existing {
