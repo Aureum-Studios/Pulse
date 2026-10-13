@@ -17,7 +17,7 @@ final class RefreshEnvironment {
 
   let container: ModelContainer
   let coordinator: RefreshCoordinator
-  private var launchRefresh: Task<Void, Never>?
+  private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
   #elseif os(macOS)
@@ -37,8 +37,6 @@ final class RefreshEnvironment {
     let coordinator = FeedRefreshPipeline.makeCoordinator(container: container)
     self.coordinator = coordinator
 
-    startLaunchRefresh()
-
     #if os(iOS)
     let runner = BackgroundRefreshRunner(
       coordinator: coordinator,
@@ -54,19 +52,16 @@ final class RefreshEnvironment {
     backgroundActivity = MacBackgroundActivityRefresh(coordinator: coordinator)
     backgroundActivity.start(interval: Self.interval)
     #endif
+    // `.launch` once per process. Owned here, not by a window's `.task`, so closing the first
+    // window doesn't cancel it (and a pull or Retry Now that joined it isn't affected anyway).
+    launchRefresh = Task { [coordinator] in
+      await coordinator.refresh(.launch)
+    }
   }
 
   /// The user's choice; a request to the OS, not a guarantee.
   nonisolated static var interval: RefreshInterval {
     UserDefaults.standard.string(forKey: intervalKey).flatMap(RefreshInterval.init(rawValue:)) ?? .hourly
-  }
-
-  /// `.launch` once per process. Owned here, not by a window's `.task`, so closing the first
-  /// window doesn't cancel it (and a pull or Retry Now that joined it isn't affected anyway).
-  private func startLaunchRefresh() {
-    launchRefresh = Task { [coordinator] in
-      await coordinator.refresh(.launch)
-    }
   }
 
   #if os(iOS)
