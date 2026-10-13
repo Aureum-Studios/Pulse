@@ -53,6 +53,12 @@ public actor RefreshCoordinator {
   private var batch: SharedWork<RefreshReport>?
   private var fetches: [String: SharedWork<FeedOutcome>] = [:]
 
+  // Test introspection (internal; used by @testable tests to sync without sleeps).
+  var finishedFetchCount = 0
+  var batchWaiterCount: Int { batch.map { $0.isFinished ? 0 : $0.waiterCount } ?? 0 }
+  func fetchWaiterCount(_ id: String) -> Int { fetches[id]?.waiterCount ?? 0 }
+  var slotWaiterCount: Int { slots.waitingCount }
+
   public init(
     feeds: @escaping @Sendable () async -> [RefreshFeed],
     refresher: any FeedRefreshing,
@@ -80,14 +86,9 @@ public actor RefreshCoordinator {
     if case .retryNow(let id) = trigger {
       return await retry(id)
     }
-    let shared: SharedWork<RefreshReport>
-    if let running = batch, !running.isCancelled, !running.isFinished {
-      shared = running
-    } else {
-      shared = SharedWork { [self] in await self.runBatch() }
-      batch = shared
-    }
-    guard var report = await shared.value() else {
+    // Pick and join with no suspension in between (R1): joining is atomic on this actor.
+    let (shared, ticket) = joinOrStart(&batch) { [self] _ in await self.runBatch() }
+    guard var report = await shared.value(ticket) else {
       var cancelled = RefreshReport(trigger: trigger)
       cancelled.wasCancelled = true
       return cancelled
@@ -132,18 +133,28 @@ public actor RefreshCoordinator {
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
   private func fetchOnce(_ feed: RefreshFeed) async -> FeedOutcome {
-    let shared: SharedWork<FeedOutcome>
-    if let running = fetches[feed.id], !running.isCancelled, !running.isFinished {
-      shared = running
-    } else {
-      shared = SharedWork { [self] in
-        let outcome = await self.performFetch(feed)
-        await self.finishFetch(feed.id, outcome)
-        return outcome
-      }
-      fetches[feed.id] = shared
+    let (shared, ticket) = joinOrStart(&fetches[feed.id]) { [self] identity in
+      let outcome = await self.performFetch(feed)
+      await self.finishFetch(feed.id, outcome, identity)
+      return outcome
     }
-    return await shared.value() ?? .cancelled
+    return await shared.value(ticket) ?? .cancelled
+  }
+
+  /// Joins `slot`'s work if it's still joinable, else starts new work there and joins that.
+  /// Synchronous, so nothing can cancel the work between choosing it and registering.
+  private func joinOrStart<V: Sendable>(
+    _ slot: inout SharedWork<V>?,
+    _ operation: @escaping @Sendable (SharedWork<V>.Identity) async -> V
+  ) -> (SharedWork<V>, SharedWork<V>.Ticket) {
+    if let running = slot, !running.isFinished, let ticket = running.join() {
+      return (running, ticket)
+    }
+    let identity = SharedWork<V>.Identity()
+    let work = SharedWork<V>(identity: identity) { await operation(identity) }
+    slot = work
+    // Fresh work has no members yet, so it can't be cancelled before this join.
+    return (work, work.join()!)
   }
 
   private nonisolated func performFetch(_ feed: RefreshFeed) async -> FeedOutcome {
@@ -161,8 +172,13 @@ public actor RefreshCoordinator {
     }
   }
 
-  private func finishFetch(_ id: String, _ outcome: FeedOutcome) {
-    fetches[id] = nil
+  private func finishFetch(
+    _ id: String, _ outcome: FeedOutcome, _ work: SharedWork<FeedOutcome>.Identity
+  ) {
+    finishedFetchCount += 1
+    // Only evict our own entry (R2): a cancelled fetch that finishes late must not evict the
+    // fetch that replaced it, or the next request would start a concurrent duplicate.
+    if fetches[id]?.identity === work { fetches[id] = nil }
     var health = healthStore.health(for: id)
     switch outcome {
     case .success: tracker.recordSuccess(&health, at: now())

@@ -17,7 +17,7 @@ final class RefreshEnvironment {
 
   let container: ModelContainer
   let coordinator: RefreshCoordinator
-  private var launched = false
+  private var launchRefresh: Task<Void, Never>?
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
   #elseif os(macOS)
@@ -36,6 +36,8 @@ final class RefreshEnvironment {
     self.container = container
     let coordinator = FeedRefreshPipeline.makeCoordinator(container: container)
     self.coordinator = coordinator
+
+    startLaunchRefresh()
 
     #if os(iOS)
     let runner = BackgroundRefreshRunner(
@@ -59,11 +61,12 @@ final class RefreshEnvironment {
     UserDefaults.standard.string(forKey: intervalKey).flatMap(RefreshInterval.init(rawValue:)) ?? .hourly
   }
 
-  /// `.launch` once per process, however many windows open.
-  func refreshOnLaunch() async {
-    guard !launched else { return }
-    launched = true
-    await coordinator.refresh(.launch)
+  /// `.launch` once per process. Owned here, not by a window's `.task`, so closing the first
+  /// window doesn't cancel it (and a pull or Retry Now that joined it isn't affected anyway).
+  private func startLaunchRefresh() {
+    launchRefresh = Task { [coordinator] in
+      await coordinator.refresh(.launch)
+    }
   }
 
   #if os(iOS)

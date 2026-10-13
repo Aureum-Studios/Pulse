@@ -10,12 +10,15 @@ actor FakeFeedRefresher: FeedRefreshing {
   private(set) var inFlight = 0
   private(set) var maxInFlight = 0
   private var failing: Set<String> = []
-  private var gate: [UUID: CheckedContinuation<Void, Never>] = [:]
+  private var gate: [(UUID, CheckedContinuation<Void, Never>)] = []
   private var gated = false
+  private let ignoresCancellation: Bool
 
-  init(failing: Set<String> = [], gated: Bool = false) {
+  /// `ignoresCancellation`: models a refresher slow to honour cancel (e.g. mid SwiftData save).
+  init(failing: Set<String> = [], gated: Bool = false, ignoresCancellation: Bool = false) {
     self.failing = failing
     self.gated = gated
+    self.ignoresCancellation = ignoresCancellation
   }
 
   func refresh(_ feed: RefreshFeed) async throws {
@@ -23,12 +26,17 @@ actor FakeFeedRefresher: FeedRefreshing {
     inFlight += 1
     maxInFlight = max(maxInFlight, inFlight)
     defer { inFlight -= 1 }
+    if gated && ignoresCancellation {
+      await withCheckedContinuation { c in gate.append((UUID(), c)) }
+      if failing.contains(feed.id) { throw FakeError(tag: feed.id) }
+      return
+    }
     if gated {
       // Like a real fetch, a blocked refresh gives up when its task is cancelled.
       let id = UUID()
       await withTaskCancellationHandler {
         await withCheckedContinuation { c in
-          if Task.isCancelled { c.resume() } else { gate[id] = c }
+          if Task.isCancelled { c.resume() } else { gate.append((id, c)) }
         }
       } onCancel: {
         Task { await self.open(id) }
@@ -43,14 +51,19 @@ actor FakeFeedRefresher: FeedRefreshing {
   var waitingCount: Int { gate.count }
 
   private func open(_ id: UUID) {
-    gate.removeValue(forKey: id)?.resume()
+    if let i = gate.firstIndex(where: { $0.0 == id }) { gate.remove(at: i).1.resume() }
+  }
+
+  /// Releases the oldest blocked refresh only.
+  func releaseFirst() {
+    if !gate.isEmpty { gate.removeFirst().1.resume() }
   }
 
   func releaseAll() {
     gated = false
     let g = gate
-    gate = [:]
-    g.values.forEach { $0.resume() }
+    gate = []
+    g.forEach { $0.1.resume() }
   }
 }
 
@@ -77,4 +90,20 @@ func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     try? await Task.sleep(nanoseconds: 1_000_000)
   }
   return false
+}
+
+/// Blocks callers until opened; ignores cancellation on purpose.
+actor Gate {
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+  private var isOpen = false
+  var waiting: Int { waiters.count }
+  func wait() async {
+    if isOpen { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+  func open() {
+    isOpen = true
+    waiters.forEach { $0.resume() }
+    waiters = []
+  }
 }

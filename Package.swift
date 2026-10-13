@@ -169,6 +169,12 @@ let package = Package(
             dependencies: ["RefreshCoordinator", "FeedHealth"],
             path: "Tests/RefreshCoordinatorTests"
         ),
+        // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
+        .testTarget(
+            name: "FeedRefreshPipelineTests",
+            dependencies: ["FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Tests/FeedRefreshPipelineTests"
+        ),
         .testTarget(
             name: "SyncAvailabilityTests",
             dependencies: ["SyncAvailability"],
