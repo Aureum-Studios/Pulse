@@ -84,6 +84,10 @@ public final class SyncEngine {
     try LocalModelApplier(context: context).restoreMissingKeptItems(from: try shadows.itemStateRecords())
     try shadows.setChangeToken(changes.token)
     try context.save()
+    // AUR-67: one folder per name; the merge is captured as ordinary edits and pushed below.
+    if try FolderNameMerge(context: context).run() > 0 {
+      try captureLocalChanges()
+    }
 
     let pending = try shadows.pendingRecords()
     if !pending.isEmpty {
