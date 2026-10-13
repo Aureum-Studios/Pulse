@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import ReaderPresentation
+
+@Suite("Reader document building (AUR-33)")
+struct ReaderArticleTests {
+  let published = Date(timeIntervalSince1970: 1_760_000_000)  // 2025-10-09T08:53:20Z
+  let utc = TimeZone(identifier: "UTC")!
+  let enUS = Locale(identifier: "en_US_POSIX")
+
+  func item(
+    contentHTML: String? = "<p>Body</p>", summary: String? = nil,
+    author: String? = "Jane Doe", source: String? = "Example Blog", isRead: Bool = false
+  ) -> ReaderArticle {
+    ReaderArticle(
+      title: "Hello <World>", author: author, sourceName: source, published: published,
+      link: URL(string: "https://example.com/posts/1"), contentHTML: contentHTML, summary: summary,
+      isRead: isRead, isStarred: false, isSavedForLater: false)
+  }
+
+  func build(_ a: ReaderArticle, textSize: Double = 1.0) -> ReaderRenderedDocument {
+    ReaderDocumentBuilder.build(article: a, textSize: textSize, timeZone: utc, locale: enUS)
+  }
+
+  @Test func headerShowsAuthorSourceAndPublishDate() {
+    let doc = build(item())
+    #expect(doc.header == ReaderHeader(title: "Hello <World>", author: "Jane Doe", source: "Example Blog",
+                                       publishDate: "Oct 9, 2025"))
+    #expect(doc.html.contains(#"<h1 class="reader-title">Hello &lt;World&gt;</h1>"#))
+    #expect(doc.html.contains("Jane Doe"))
+    #expect(doc.html.contains("Example Blog"))
+    #expect(doc.html.contains("Oct 9, 2025"))
+  }
+
+  @Test func headerOmitsMissingFieldsAndEscapesThem() {
+    let doc = build(item(author: "  ", source: "<b>S</b>"))
+    #expect(doc.header.author == nil)
+    #expect(doc.html.contains("&lt;b&gt;S&lt;/b&gt;"))
+    #expect(!doc.html.contains("<b>S</b>"))
+  }
+
+  @Test func bodyIsSanitizedStoredContentWithSummaryFallback() {
+    let doc = build(item(contentHTML: #"<p>Hi</p><script>alert(1)</script>"#))
+    #expect(doc.html.contains("<p>Hi</p>"))
+    #expect(!doc.html.contains("<script>alert"))
+    let fallback = build(item(contentHTML: nil, summary: "<p>Sum</p>"))
+    #expect(fallback.html.contains("<p>Sum</p>"))
+    #expect(fallback.html.contains(#"<base href="https://example.com/posts/1">"#))
+  }
+
+  @Test func textSizeFromSettingsDrivesStylesheet() {
+    #expect(build(item(), textSize: 1.5).html.contains("font-size: 25.5px"))
+    #expect(build(item(), textSize: 1.0).html.contains("font-size: 17px"))
+  }
+
+  @Test func directionDetectedFromBody() {
+    #expect(build(item(contentHTML: "<p>مرحبا</p>")).html.contains(#"<html dir="rtl">"#))
+  }
+
+  @Test func openingMarksUnreadItemRead() {
+    #expect(build(item(isRead: false)).marksReadOnOpen)
+    #expect(!build(item(isRead: true)).marksReadOnOpen)
+  }
+
+  @Test func controlsSurfaceAllActions() {
+    let doc = build(item())
+    #expect(doc.controls == [.textSize, .share, .openOriginal, .star, .save, .toggleRead])
+    #expect(ReaderControl.toggleReadTitle(isRead: true) == "Mark as Unread")
+    #expect(ReaderControl.toggleReadTitle(isRead: false) == "Mark as Read")
+  }
+
+  @Test func shareAndOpenOriginalNeedALink() {
+    var a = item()
+    a.link = nil
+    #expect(build(a).controls == [.textSize, .star, .save, .toggleRead])
+  }
+
+  @Test func textSizeStepsAreClampedForSettingsPersistence() {
+    #expect(ReaderDocumentBuilder.adjustedTextSize(1.0, by: 1) == 1.1)
+    #expect(ReaderDocumentBuilder.adjustedTextSize(1.0, by: -1) == 0.9)
+    #expect(ReaderDocumentBuilder.adjustedTextSize(3.0, by: 1) == 3.0)
+    #expect(ReaderDocumentBuilder.adjustedTextSize(0.5, by: -1) == 0.5)
+  }
+}
