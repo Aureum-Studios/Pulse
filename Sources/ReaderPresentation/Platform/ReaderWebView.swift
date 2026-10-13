@@ -77,9 +77,10 @@ public struct ReaderWebView {
     return configuration
   }
 
-  @MainActor func makeWebView(context: Context) -> WKWebView {
-    let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
-    webView.navigationDelegate = context.coordinator
+  /// The reader's web view: ``makeConfiguration()`` plus the given navigation delegate.
+  @MainActor static func makeWebView(navigationDelegate: any WKNavigationDelegate) -> WKWebView {
+    let webView = WKWebView(frame: .zero, configuration: makeConfiguration())
+    webView.navigationDelegate = navigationDelegate
     #if canImport(UIKit)
     webView.isOpaque = false
     webView.backgroundColor = .clear
@@ -105,8 +106,10 @@ public struct ReaderWebView {
     /// (including `about:blank` when `baseURL` is nil) is allowed.
     func load(_ document: String, baseURL: URL?, in webView: WKWebView) {
       loadedDocument = document
-      gate.willLoadDocument(baseURL: baseURL)
-      webView.loadHTMLString(document, baseURL: baseURL)
+      // One canonical URL for both, so the gate matches the URL WebKit reports (r3).
+      let base = ReaderNavigationGate.canonical(baseURL)
+      gate.willLoadDocument(baseURL: base)
+      webView.loadHTMLString(document, baseURL: base)
     }
 
     public func webView(
@@ -133,12 +136,12 @@ public struct ReaderWebView {
 
 #if canImport(UIKit)
 extension ReaderWebView: UIViewRepresentable {
-  public func makeUIView(context: Context) -> WKWebView { makeWebView(context: context) }
+  public func makeUIView(context: Context) -> WKWebView { Self.makeWebView(navigationDelegate: context.coordinator) }
   public func updateUIView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
 }
 #elseif canImport(AppKit)
 extension ReaderWebView: NSViewRepresentable {
-  public func makeNSView(context: Context) -> WKWebView { makeWebView(context: context) }
+  public func makeNSView(context: Context) -> WKWebView { Self.makeWebView(navigationDelegate: context.coordinator) }
   public func updateNSView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
 }
 #endif

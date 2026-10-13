@@ -114,6 +114,34 @@ struct ReaderNavigationGateTests {
     #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: article) == .cancel)
   }
 
+  /// r3: WebKit asks for the canonical URL; the gate must match it to the base URL we loaded.
+  static let nonCanonicalBases: [(String, String)] = [
+    ("https://example.com", "https://example.com/"),
+    ("https://Example.COM/Posts/1", "https://example.com/Posts/1"),
+    ("HTTPS://example.com/p", "https://example.com/p"),
+    ("https://example.com:443/p", "https://example.com/p"),
+    ("http://example.com:80/p", "http://example.com/p"),
+    ("http://example.com/p/../q", "http://example.com/q"),
+    ("https://example.com:8443/p", "https://example.com:8443/p"),
+    ("https://example.com/a%20b?x=1#frag", "https://example.com/a%20b?x=1#frag"),
+  ]
+
+  @Test(arguments: nonCanonicalBases)
+  func canonicalizesBaseURL(_ given: String, _ expected: String) {
+    #expect(ReaderNavigationGate.canonical(URL(string: given))?.absoluteString == expected)
+  }
+
+  @Test(arguments: nonCanonicalBases)
+  func allowsWebKitsCanonicalFormOfThePendingLoad(_ given: String, _ webKitAsks: String) {
+    var gate = ReaderNavigationGate()
+    gate.willLoadDocument(baseURL: URL(string: given))
+    #expect(gate.decide(isLinkActivated: false, isMainFrame: true, url: URL(string: webKitAsks)) == .allow)
+  }
+
+  @Test func canonicalNilIsNil() {
+    #expect(ReaderNavigationGate.canonical(nil) == nil)
+  }
+
   @Test func linksAreHandedOffEvenWhileALoadIsPending() {
     var gate = ReaderNavigationGate()
     gate.willLoadDocument(baseURL: nil)
