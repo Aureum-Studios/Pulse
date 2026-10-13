@@ -29,10 +29,3 @@ extension SyncEngine: SyncRoundRunning {
     try context.save()
   }
 }
-
-/// AUR-43: `OnboardingGate` confirms through the running round when one is in flight.
-extension SyncEngine: SyncRoundConfirming {
-  public func confirmSyncRound() async throws {
-    try await joinOrRunSyncRound()
-  }
-}

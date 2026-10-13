@@ -2,87 +2,104 @@ import Foundation
 import Testing
 @testable import SyncAvailability
 
-// AUR-43: OnboardingGate over fakes (runs on Linux).
+// AUR-43: OnboardingGate through SyncAvailabilityController (the single round scheduler) over the
+// fake engine/cloud. Runs on Linux.
 @MainActor
-final class FakeRoundConfirmer: SyncRoundConfirming {
-  var failure: SyncFailureKind?
-  /// What a successful round brings down from the cloud.
-  var cloudHasSubscriptions: Bool
-  let presence = FakePresence()
-  private(set) var roundsRun = 0
-  private var inFlight: Task<Void, any Error>?
-  private var gateWaiters: [CheckedContinuation<Void, Never>] = []
-  private var gateClosed = false
-
-  init(cloudHasSubscriptions: Bool, failure: SyncFailureKind? = nil) {
-    self.cloudHasSubscriptions = cloudHasSubscriptions
-    self.failure = failure
-  }
-
-  /// Starts a round (like the launch round) that stays in flight until `openGate()`.
-  func startHeldRound() -> Task<Void, any Error> {
-    gateClosed = true
-    let round = Task { try await self.runRound() }
-    inFlight = round
-    return round
-  }
-
-  func openGate() {
-    gateClosed = false
-    gateWaiters.forEach { $0.resume() }
-    gateWaiters = []
-  }
-
-  func confirmSyncRound() async throws {
-    if let inFlight { return try await inFlight.value }
-    try await runRound()
-  }
-
-  private func runRound() async throws {
-    roundsRun += 1
-    defer { inFlight = nil }
-    if gateClosed { await withCheckedContinuation { gateWaiters.append($0) } }
-    if let failure { throw failure }
-    if cloudHasSubscriptions { presence.local = true }
-  }
-}
-
-@MainActor
-final class FakePresence: SubscriptionPresenceChecking {
-  var local = false
-  func hasSubscriptions() throws -> Bool { local }
+final class FakeFeedPresence: SubscriptionPresenceChecking {
+  let engine: FakeEngine
+  init(_ engine: FakeEngine) { self.engine = engine }
+  func hasSubscriptions() throws -> Bool { engine.local.keys.contains { $0.type == "Feed" } }
 }
 
 @MainActor
 struct OnboardingGateTests {
+  private let cloud = FakeCloud()
+  private let clock = TestClock()
+
+  /// Another device of Apple ID "A" that already subscribed to a feed.
+  private func seedCloudWithFeed() async {
+    let laptop = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    await laptop.controller.start()
+    await laptop.write("Feed", "f1", "existing")
+  }
+
+  private func decide(_ device: FakeDevice) async -> OnboardingDecision {
+    await OnboardingGate.decide(rounds: device.controller, presence: FakeFeedPresence(device.engine))
+  }
+
   @Test
-  func skipsOnboardingWhenSyncBringsDownSubscriptions() async {
-    let rounds = FakeRoundConfirmer(cloudHasSubscriptions: true)
-    #expect(await OnboardingGate.decide(rounds: rounds, presence: rounds.presence) == .skipOnboarding)
-    #expect(rounds.roundsRun == 1)
+  func skipsOnboardingWhenSyncBringsDownSubscriptions_evenBeforeStart() async {
+    await seedCloudWithFeed()
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    #expect(await decide(phone) == .skipOnboarding)
+    #expect(phone.controller.lastFailure == nil)
+    #expect(phone.controller.lastSuccessfulSync != nil)
   }
 
   @Test
   func showsOnboardingWhenCloudIsEmpty() async {
-    let rounds = FakeRoundConfirmer(cloudHasSubscriptions: false)
-    #expect(await OnboardingGate.decide(rounds: rounds, presence: rounds.presence) == .showOnboarding)
-  }
-
-  @Test(arguments: [SyncFailureKind.networkUnavailable, .accountUnavailable, .other("boom")])
-  func showsOnboardingWhenSyncCannotConfirm(_ failure: SyncFailureKind) async {
-    let rounds = FakeRoundConfirmer(cloudHasSubscriptions: true, failure: failure)
-    #expect(await OnboardingGate.decide(rounds: rounds, presence: rounds.presence) == .showOnboarding)
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    await phone.controller.start()
+    #expect(await decide(phone) == .showOnboarding)
   }
 
   @Test
-  func overlappingRound_isJoined_notTreatedAsFailure() async throws {
-    let rounds = FakeRoundConfirmer(cloudHasSubscriptions: true)
-    let launchRound = rounds.startHeldRound()
-    async let decision = OnboardingGate.decide(rounds: rounds, presence: rounds.presence)
+  func showsOnboardingWhenSyncCannotConfirm() async {
+    await seedCloudWithFeed()
+    let offline = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    offline.engine.networkUp = false
+    #expect(await decide(offline) == .showOnboarding)
+
+    let signedOut = FakeDevice(cloud: cloud, account: .noAccount, clock: clock)
+    await signedOut.controller.start()
+    #expect(await decide(signedOut) == .showOnboarding)
+    #expect(signedOut.engine.rounds == 0)
+
+    let failing = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    failing.engine.forcedFailure = .other("boom")
+    #expect(await decide(failing) == .showOnboarding)
+  }
+
+  @Test
+  func gateJoinsLaunchPassAlreadyRunning() async throws {
+    await seedCloudWithFeed()
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    phone.engine.closeGate()
+    let launch = Task { await phone.controller.start() }
+    try await eventually { phone.engine.roundsReachingCloud == 1 }
+
+    async let decision = decide(phone)
     await Task.yield()
-    rounds.openGate()
+    phone.engine.openGate()
     #expect(await decision == .skipOnboarding)
-    try await launchRound.value
-    #expect(rounds.roundsRun == 1)
+    await launch.value
+    #expect(phone.engine.rounds == 1)
+    #expect(phone.controller.lastFailure == nil)
+  }
+
+  /// Reviewer probe P5 (r2): the gate starts the pass, then the launch `start()`, `syncNow()` and an
+  /// edit arrive while it runs. None may fail with "already in progress", and the extra pass they
+  /// asked for must still run (the edit reaches the cloud without another trigger).
+  @Test
+  func p5_launchAndEditsDuringGatePass_areNotFailures_andNoPassIsDropped() async throws {
+    await seedCloudWithFeed()
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    phone.engine.closeGate()
+    let gate = Task { await decide(phone) }
+    try await eventually { phone.engine.roundsReachingCloud == 1 }
+
+    await phone.controller.start()
+    await phone.controller.syncNow()
+    await phone.write("Feed", "f2", "added during gate pass")
+    #expect(phone.engine.roundsReachingCloud == 1)
+    #expect(phone.controller.lastFailure == nil)
+
+    phone.engine.openGate()
+    #expect(await gate.value == .skipOnboarding)
+    #expect(phone.controller.lastFailure == nil)
+    #expect(phone.controller.lastSuccessfulSync != nil)
+    #expect(phone.engine.roundsReachingCloud == 2)
+    #expect(phone.controller.pendingChangeCount == 0)
+    #expect(await cloud.records(for: "A")[RecordKey(type: "Feed", id: "f2")]?.payload == "added during gate pass")
   }
 }

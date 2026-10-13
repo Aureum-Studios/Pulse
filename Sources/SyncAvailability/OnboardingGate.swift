@@ -8,8 +8,10 @@ public protocol SubscriptionPresenceChecking: AnyObject {
 }
 
 /// Confirms that one sync round has completed. If a round is already in flight (for example the
-/// launch round started by `SyncAvailabilityController`), implementations wait for that round's
-/// outcome instead of failing. `SyncStore.SyncEngine` conforms.
+/// launch round), implementations wait for that round's outcome instead of failing.
+/// `SyncAvailabilityController` conforms: it is the single round scheduler, so pass it (not the
+/// engine) to `OnboardingGate`. Cancelling the task that owns a joined round fails it for every
+/// joiner too.
 @MainActor
 public protocol SyncRoundConfirming: AnyObject {
   func confirmSyncRound() async throws
@@ -30,8 +32,9 @@ public enum OnboardingDecision: Sendable, Equatable {
 /// CloudKit library. It also skips for a local-only library (e.g. an OPML import) with an empty
 /// cloud. The presence check only counts once a round succeeds (its own, or one already in
 /// flight that it joins), so a not-yet-synced empty store never decides alone. If the round
-/// fails (offline, no iCloud), onboarding is shown; picks made there merge with the cloud
-/// library on a later round (feeds are keyed by normalized URL).
+/// fails (offline, no iCloud), onboarding is shown for now (placeholder pending Osniel's decision
+/// on the failure policy); picks made there merge with the cloud library on a later round
+/// (feeds are keyed by normalized URL).
 @MainActor
 public enum OnboardingGate {
   public static func decide(
