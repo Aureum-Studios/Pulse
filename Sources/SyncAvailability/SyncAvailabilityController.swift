@@ -62,6 +62,11 @@ public final class SyncAvailabilityController {
   @ObservationIgnored private var pendingRebaselineAccountID: String?
   @ObservationIgnored private var isSyncing = false
   @ObservationIgnored private var needsAnotherPass = false
+  /// ``confirmSyncRound()`` callers waiting for the running pass to finish (AUR-43).
+  @ObservationIgnored private var passWaiters: [CheckedContinuation<PassResult, Never>] = []
+
+  /// Outcome of one ``runPass()``: success if any round in it succeeded.
+  private typealias PassResult = Result<Void, SyncFailureKind>
 
   public init(
     accountStatusProvider: any CloudAccountStatusProviding,
@@ -93,6 +98,35 @@ public final class SyncAvailabilityController {
   public func refreshAccountStatus() async {
     let latest = await accountStatusProvider.accountStatus()
     await apply(accountStatus: latest)
+  }
+
+  /// Confirms one sync round through this controller, the single round scheduler (AUR-43).
+  /// If a pass is already running (launch, reconnect, an edit), waits for it and reports its
+  /// outcome; otherwise runs one now (resolving the account status first if ``start()`` hasn't).
+  /// Throws the pass's ``SyncFailureKind`` when no round succeeded, including when sync is
+  /// currently impossible (offline, no iCloud). Never runs a round concurrently with another.
+  ///
+  /// Cancellation: a joined caller shares the running pass. Cancelling the task that owns that
+  /// pass cancels the round for every joiner too; they get the resulting failure (so
+  /// `OnboardingGate` shows onboarding).
+  public func confirmSyncRound() async throws {
+    if accountStatus == nil, !isSyncing {
+      // Before `start()`: resolve the account without starting a pass from here. A pass may
+      // start while this awaits (e.g. `start()` itself); the check below then joins it.
+      await apply(accountStatus: await accountStatusProvider.accountStatus(), runSync: false)
+    }
+    // No suspension between this check and either branch, so exactly one applies.
+    if isSyncing {
+      return try await joinRunningPass().get()
+    }
+    try await runPass().get()
+  }
+
+  /// Callers currently waiting on the running pass (tests use it to join deterministically).
+  var joinedWaiterCount: Int { passWaiters.count }
+
+  private func joinRunningPass() async -> PassResult {
+    await withCheckedContinuation { passWaiters.append($0) }
   }
 
   /// Feed from a reachability monitor (`NWPathMonitor` on Apple platforms).
@@ -147,7 +181,7 @@ public final class SyncAvailabilityController {
 
   // MARK: - Account handling
 
-  private func apply(accountStatus latest: CloudAccountStatus) async {
+  private func apply(accountStatus latest: CloudAccountStatus, runSync: Bool = true) async {
     let previous = accountStatus
     accountStatus = latest
     if latest.isAvailable { dismissedLocalOnlyMessage = nil }
@@ -181,7 +215,9 @@ public final class SyncAvailabilityController {
 
     persist()
     recomputeState()
-    await syncIfPossible()
+    if runSync {
+      await syncIfPossible()
+    }
   }
 
   private func rebaselineIfNeeded() -> Bool {
@@ -213,37 +249,71 @@ public final class SyncAvailabilityController {
     state = isSyncing && baseState().canSync ? .resuming : baseState()
   }
 
+  /// Runs a pass now, or asks the running pass to go round again.
   private func syncIfPossible() async {
+    // Never enter runPass() while a pass runs, whatever canSync says (r4 B4): the running pass
+    // re-checks availability before each round, so here we only flag or refresh the state.
+    if isSyncing {
+      if baseState().canSync {
+        needsAnotherPass = true
+      } else {
+        recomputeState()
+      }
+      return
+    }
+    await runPass()
+  }
+
+  /// Runs a pass (rounds until nothing asked for another) and returns its result: success if any
+  /// round in it succeeded. The caller must have checked that no pass is running.
+  @discardableResult
+  private func runPass() async -> PassResult {
     guard baseState().canSync else {
       recomputeState()
-      return
+      return .failure(unavailableFailure())
     }
-    if isSyncing {
-      needsAnotherPass = true
-      return
-    }
+    precondition(!isSyncing, "runPass() while a pass is running")
     isSyncing = true
+    var result: PassResult = .failure(.other("no round ran"))
     defer {
       isSyncing = false
       refreshPendingCount()
       recomputeState()
+      let waiters = passWaiters
+      passWaiters = []
+      waiters.forEach { $0.resume(returning: result) }
     }
 
     repeat {
       needsAnotherPass = false
-      guard baseState().canSync, rebaselineIfNeeded() else { break }
+      guard baseState().canSync else {
+        result = result.keepingSuccess(orFailingWith: unavailableFailure())
+        break
+      }
+      guard rebaselineIfNeeded() else {
+        result = result.keepingSuccess(orFailingWith: lastFailure ?? .other("rebaseline failed"))
+        break
+      }
       state = .resuming
       do {
         try await engine.runSyncRound()
         lastSuccessfulSync = now()
         lastFailure = nil
         persist()
+        result = .success(())
       } catch {
         handle(error)
+        result = result.keepingSuccess(orFailingWith: SyncFailureKind(classifying: error))
         break
       }
       refreshPendingCount()
     } while needsAnotherPass
+    return result
+  }
+
+  /// Why sync can't run right now, for ``confirmSyncRound()`` callers.
+  private func unavailableFailure() -> SyncFailureKind {
+    accountStatus?.isAvailable == true ? .networkUnavailable : .accountUnavailable
   }
 
   private func handle(_ error: any Error) {
@@ -275,5 +345,17 @@ public final class SyncAvailabilityController {
         lastSuccessfulSync: lastSuccessfulSync
       )
     )
+  }
+}
+
+/// AUR-43: `OnboardingGate` confirms its round through the controller, so it shares the one
+/// scheduler with launch / reconnect / edit-triggered passes instead of racing them.
+extension SyncAvailabilityController: SyncRoundConfirming {}
+
+extension Result where Success == Void, Failure == SyncFailureKind {
+  /// A pass that already had a successful round stays successful; otherwise it fails with `failure`.
+  fileprivate func keepingSuccess(orFailingWith failure: SyncFailureKind) -> Self {
+    if case .success = self { return self }
+    return .failure(failure)
   }
 }
