@@ -30,9 +30,7 @@ public enum OpenOriginal {
   }
 
   static func webURL(_ link: URL?) -> URL? {
-    guard let link, let scheme = link.scheme?.lowercased(), scheme == "http" || scheme == "https",
-      let host = link.host, !host.isEmpty
-    else { return nil }
+    guard let link, ReaderWebLink.isWebURL(link) else { return nil }
     return link
   }
 }
