@@ -42,6 +42,8 @@ public struct TodayItem: Equatable, Sendable {
   public var title: String?
   public var summary: String?
   public var published: Date?
+  /// Feed-provided "updated" date; used when `published` is missing.
+  public var updatedAt: Date?
   /// Local arrival time; fallback date for undated items and clamp for future-dated ones.
   public var firstSeenAt: Date
   public var imageURL: String?
@@ -49,20 +51,29 @@ public struct TodayItem: Equatable, Sendable {
 
   public init(
     id: String, feedID: String, title: String? = nil, summary: String? = nil,
-    published: Date? = nil, firstSeenAt: Date, imageURL: String? = nil, isUnread: Bool = true
+    published: Date? = nil, updatedAt: Date? = nil, firstSeenAt: Date, imageURL: String? = nil, isUnread: Bool = true
   ) {
     self.id = id
     self.feedID = feedID
     self.title = title
     self.summary = summary
     self.published = published
+    self.updatedAt = updatedAt
     self.firstSeenAt = firstSeenAt
     self.imageURL = imageURL
     self.isUnread = isUnread
   }
+
+  /// Date Today sorts, buckets and windows by: `min(published ?? updatedAt ?? firstSeenAt,
+  /// firstSeenAt)`. Identical to SyncStore's `ReadState.coverageDate(for:)` (pinned by
+  /// `TodayComposerParityTests`), so Today and read coverage agree on an item's date.
+  public var effectiveDate: Date {
+    min(published ?? updatedAt ?? firstSeenAt, firstSeenAt)
+  }
 }
 
-/// How Today groups cards. Mirrors SyncStore's `TodaySectioningMode` raw values.
+/// How Today groups cards. Same raw values as SyncStore's `TodaySectioningMode`; pinned by
+/// `TodayComposerParityTests` (Apple platforms).
 public enum TodaySectioning: String, Codable, Sendable, CaseIterable {
   case time
   case folder
@@ -73,6 +84,7 @@ public enum TodaySectioning: String, Codable, Sendable, CaseIterable {
 public struct TodaySettings: Equatable, Sendable {
   public var sectioning: TodaySectioning
   /// How far back Today looks, in seconds.
+  /// Must be > 0.
   public var window: TimeInterval
   /// Cap on cards per section; the rest is reported as ``TodaySection/hiddenCount``. `nil` = no cap.
   public var maxCardsPerSection: Int?
@@ -85,6 +97,7 @@ public struct TodaySettings: Equatable, Sendable {
     maxCardsPerSection: Int? = nil,
     includeRead: Bool = false
   ) {
+    precondition(window > 0, "TodaySettings.window must be > 0")
     self.sectioning = sectioning
     self.window = window
     self.maxCardsPerSection = maxCardsPerSection

@@ -14,6 +14,13 @@ public struct TodayLayout: Equatable, Sendable {
   public var allCards: [TodayCard] {
     (hero.map { [$0] } ?? []) + sections.flatMap(\.cards)
   }
+
+  public init(generatedAt: Date, hero: TodayCard?, sections: [TodaySection], emptyState: TodayEmptyState? = nil) {
+    self.generatedAt = generatedAt
+    self.hero = hero
+    self.sections = sections
+    self.emptyState = emptyState
+  }
 }
 
 public enum TodayEmptyState: Equatable, Sendable {
@@ -31,16 +38,34 @@ public struct TodaySection: Equatable, Sendable, Identifiable {
   /// Cards dropped by ``TodaySettings/maxCardsPerSection``.
   public var hiddenCount: Int
   public var id: String { kind.id }
+
+  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCount: Int = 0) {
+    self.kind = kind
+    self.cards = cards
+    self.hiddenCount = hiddenCount
+  }
 }
 
-public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable {
+/// Recency bucket, declared in display order (newest first); `Comparable` follows that order.
+public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable, Comparable {
   case lastHour
   case earlierToday
   case yesterday
   case older
+
+  private var rank: Int {
+    switch self {
+    case .lastHour: 0
+    case .earlierToday: 1
+    case .yesterday: 2
+    case .older: 3
+    }
+  }
+
+  public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rank < rhs.rank }
 }
 
-public indirect enum TodaySectionKind: Equatable, Sendable {
+public indirect enum TodaySectionKind: Hashable, Sendable {
   case time(TodayTimeBucket)
   case folder(id: String, name: String)
   case unfiled
@@ -74,4 +99,20 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
   public var isUnread: Bool
   public var style: TodayCardStyle
   public var id: String { itemID }
+
+  public init(
+    itemID: String, feedID: String, title: String? = nil, summary: String? = nil,
+    feedTitle: String? = nil, imageURL: String? = nil, date: Date, isUnread: Bool = true,
+    style: TodayCardStyle = .standard
+  ) {
+    self.itemID = itemID
+    self.feedID = feedID
+    self.title = title
+    self.summary = summary
+    self.feedTitle = feedTitle
+    self.imageURL = imageURL
+    self.date = date
+    self.isUnread = isUnread
+    self.style = style
+  }
 }

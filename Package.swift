@@ -105,6 +105,13 @@ let package = Package(
             dependencies: ["TodayComposer"],
             path: "Tests/TodayComposerTests"
         ),
+        // Drift guards: TodayComposer's mirrored types (TodaySectioning, folder-name key, effective
+        // date) must match SyncStore's. Needs SwiftData, so it only builds on Apple platforms.
+        .testTarget(
+            name: "TodayComposerParityTests",
+            dependencies: ["TodayComposer", "SyncStore"],
+            path: "Tests/TodayComposerParityTests"
+        ),
         // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
         .testTarget(
