@@ -15,6 +15,13 @@ public struct TodayLayout: Equatable, Sendable {
     (hero.map { [$0] } ?? []) + sections.flatMap(\.cards)
   }
 
+  /// ``allCards`` item ids, duplicates removed (first occurrence wins). The one identity/order rule
+  /// for Today: ``TodayScrollSession`` and Today reader paging (`ReaderPagingContext`) both use it.
+  public var orderedItemIDs: [String] {
+    var seen = Set<String>()
+    return allCards.map(\.itemID).filter { seen.insert($0).inserted }
+  }
+
   public init(generatedAt: Date, hero: TodayCard?, sections: [TodaySection], emptyState: TodayEmptyState? = nil) {
     self.generatedAt = generatedAt
     self.hero = hero

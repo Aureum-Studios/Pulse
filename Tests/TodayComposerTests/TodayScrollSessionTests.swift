@@ -5,22 +5,33 @@ import Testing
 // AUR-31: scroll-session stability / new-stories affordance. Structural assertions only.
 private let t0 = Date(timeIntervalSince1970: 1_791_817_200)
 
-private func card(_ id: String, minutesAgo: Double = 0, unread: Bool = true, title: String? = nil) -> TodayCard {
-  TodayCard(itemID: id, feedID: "f1", title: title ?? "T-\(id)", date: t0.addingTimeInterval(-minutesAgo * 60), isUnread: unread)
+/// `minutesAgo` < 0 means newer than every card in `initial` (an arrival).
+private func card(
+  _ id: String, minutesAgo: Double = 30, unread: Bool = true, title: String? = nil, style: TodayCardStyle = .standard
+) -> TodayCard {
+  TodayCard(
+    itemID: id, feedID: "f1", title: title ?? "T-\(id)", date: t0.addingTimeInterval(-minutesAgo * 60),
+    isUnread: unread, style: style)
 }
 
-private func layout(hero: String?, _ sections: [(TodaySectionKind, [TodayCard])], at: Date = t0) -> TodayLayout {
+private func hero(_ id: String, minutesAgo: Double = 30) -> TodayCard { card(id, minutesAgo: minutesAgo, style: .hero) }
+
+private func layout(
+  hero h: TodayCard?, _ sections: [(TodaySectionKind, [TodayCard])], hidden: [Int] = [], at: Date = t0
+) -> TodayLayout {
   TodayLayout(
-    generatedAt: at,
-    hero: hero.map { var c = card($0); c.style = .hero; return c },
-    sections: sections.map { TodaySection(kind: $0.0, cards: $0.1) })
+    generatedAt: at, hero: h,
+    sections: sections.enumerated().map { i, s in
+      TodaySection(kind: s.0, cards: s.1, hiddenCount: i < hidden.count ? hidden[i] : 0)
+    })
 }
 
-private let initial = layout(hero: "h", [(.time(.lastHour), [card("a"), card("b")]), (.time(.yesterday), [card("c")])])
+private let initial = layout(
+  hero: hero("h"), [(.time(.lastHour), [card("a"), card("b")]), (.time(.yesterday), [card("c")])])
 // Two new stories arrive: "n1" becomes the hero, "n2" lands at the top of last hour; old hero demoted.
 private let refreshed = layout(
-  hero: "n1",
-  [(.time(.lastHour), [card("n2"), card("h"), card("a"), card("b")]), (.time(.yesterday), [card("c")])],
+  hero: hero("n1", minutesAgo: -5),
+  [(.time(.lastHour), [card("n2", minutesAgo: -2), card("h"), card("a"), card("b")]), (.time(.yesterday), [card("c")])],
   at: t0.addingTimeInterval(600))
 
 private func ids(_ l: TodayLayout) -> [String] { l.allCards.map(\.itemID) }
@@ -31,6 +42,7 @@ struct TodayScrollSessionTests {
     s.receive(initial, isAtTop: false)
     #expect(s.displayed == initial)
     #expect(s.newStories == nil)
+    #expect(s.pending == nil)
   }
 
   @Test func newItemsWhileScrolledDoNotMoveDisplayedPositions() {
@@ -44,7 +56,8 @@ struct TodayScrollSessionTests {
   @Test func newItemsAreReportedBehindAffordance() {
     var s = TodayScrollSession(initial: initial)
     s.receive(refreshed, isAtTop: false)
-    #expect(s.newStories == TodayNewStoriesAffordance(count: 2, itemIDs: ["n1", "n2"]))
+    #expect(s.newStories == TodayNewStoriesAffordance(itemIDs: ["n1", "n2"]))
+    #expect(s.newStories?.count == 2)
   }
 
   @Test func displayedCardContentRefreshesInPlace() {
@@ -58,13 +71,123 @@ struct TodayScrollSessionTests {
     #expect(s.newStories == nil)
   }
 
-  @Test func cardsDroppedUpstreamStayInPlaceDuringSession() {
+  @Test func heroContentRefreshesInPlace() {
     var s = TodayScrollSession(initial: initial)
     var next = initial
-    next.sections[0].cards.remove(at: 0)  // "a" read elsewhere
+    next.hero?.title = "New hero title"
+    next.hero?.imageURL = "https://x/img.png"
+    s.receive(next, isAtTop: false)
+    #expect(s.displayed.hero?.title == "New hero title")
+    #expect(s.displayed.hero?.imageURL == "https://x/img.png")
+  }
+
+  // MARK: Style retention (B6)
+
+  @Test func demotedHeroKeepsHeroStyleAndPromotedCardKeepsStandard() {
+    var s = TodayScrollSession(initial: initial)
+    // Upstream swaps: "a" becomes hero, "h" is demoted into the section.
+    s.receive(layout(hero: hero("a"), [(.time(.lastHour), [card("h"), card("b")]), (.time(.yesterday), [card("c")])]), isAtTop: false)
+    #expect(s.displayed.hero?.itemID == "h")
+    #expect(s.displayed.hero?.style == .hero)
+    #expect(s.displayed.sections[0].cards[0].itemID == "a")
+    #expect(s.displayed.sections[0].cards[0].style == .standard)
+  }
+
+  // MARK: Held cards (B1)
+
+  @Test func cardsDroppedUpstreamStayInPlaceAsHeldAndRead() {
+    var s = TodayScrollSession(initial: initial)
+    var next = initial
+    next.sections[0].cards.remove(at: 0)  // "a" read in-app; includeRead=false drops it
     s.receive(next, isAtTop: false)
     #expect(ids(s.displayed) == ids(initial))
+    #expect(s.heldItemIDs == ["a"])
+    #expect(s.displayed.sections[0].cards[0].isUnread == false)
+    #expect(s.displayed.sections[0].cards[1].isUnread == true)
   }
+
+  @Test func heldCardThatReturnsIsNoLongerHeld() {
+    var s = TodayScrollSession(initial: initial)
+    var dropped = initial
+    dropped.sections[0].cards.remove(at: 0)
+    s.receive(dropped, isAtTop: false)
+    s.receive(initial, isAtTop: false)
+    #expect(s.heldItemIDs.isEmpty)
+    #expect(s.displayed.sections[0].cards[0].isUnread == true)
+  }
+
+  @Test func latestEmptyStateMarksAllHeldCardsRead() {
+    var s = TodayScrollSession(initial: initial)
+    s.receive(.empty(.allCaughtUp, at: t0), isAtTop: false)
+    #expect(ids(s.displayed) == ids(initial))
+    #expect(s.displayed.allCards.allSatisfy { !$0.isUnread })
+    #expect(s.heldItemIDs == Set(ids(initial)))
+    #expect(s.newStories == nil)
+    #expect(s.hasPendingChanges)
+    s.didReturnToTop()
+    #expect(s.displayed.emptyState == .allCaughtUp)
+  }
+
+  @Test func hiddenCountRefreshesWhileHeld() {
+    var s = TodayScrollSession(initial: initial)
+    var next = initial
+    next.sections[0].hiddenCount = 3
+    next.sections.remove(at: 1)  // yesterday section gone upstream -> nothing hidden there
+    s.receive(next, isAtTop: false)
+    #expect(s.displayed.sections[0].hiddenCount == 3)
+    #expect(s.displayed.sections[1].hiddenCount == 0)
+  }
+
+  // MARK: Arrival semantics (B2)
+
+  @Test func itemRevealedBySectionCapIsNotNew() {
+    let capped = layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("b")])], hidden: [1])
+    var s = TodayScrollSession(initial: capped)
+    // "a" read -> older "old" surfaces from under the cap.
+    s.receive(layout(hero: hero("h"), [(.time(.lastHour), [card("b"), card("old", minutesAgo: 90)])]), isAtTop: false)
+    #expect(s.newStories == nil)
+    #expect(s.hasPendingChanges)
+  }
+
+  @Test func itemMarkedUnreadAgainIsNotNew() {
+    var s = TodayScrollSession(initial: initial)
+    var dropped = initial
+    dropped.sections[1].cards = []
+    s.receive(dropped, isAtTop: true)  // "c" read, applied
+    s.receive(initial, isAtTop: false)  // "c" marked unread again
+    #expect(s.newStories == nil)
+  }
+
+  @Test func newStoryStaysCountedUntilApplied() {
+    var s = TodayScrollSession(initial: initial)
+    s.receive(refreshed, isAtTop: false)
+    s.receive(refreshed, isAtTop: false)
+    #expect(s.newStories?.itemIDs == ["n1", "n2"])
+  }
+
+  @Test func appliedStoriesAreNotNewAgain() {
+    var s = TodayScrollSession(initial: initial)
+    s.receive(refreshed, isAtTop: false)
+    s.acceptNewStories()
+    s.receive(refreshed, isAtTop: false)
+    #expect(s.newStories == nil)
+  }
+
+  @Test func duplicateIDsInLatestCountOnce() {
+    var s = TodayScrollSession(initial: initial)
+    var dup = refreshed
+    dup.sections[1].cards.append(card("n2", minutesAgo: -2))
+    s.receive(dup, isAtTop: false)
+    #expect(s.newStories?.itemIDs == ["n1", "n2"])
+    #expect(s.newStories?.count == 2)
+  }
+
+  @Test func orderedItemIDsIsDedupedFirstWins() {
+    let l = layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("h"), card("b")]), (.time(.older), [card("a"), card("c")])])
+    #expect(l.orderedItemIDs == ["h", "a", "b", "c"])
+  }
+
+  // MARK: Apply
 
   @Test func acceptingAppliesLatestAndClearsAffordance() {
     var s = TodayScrollSession(initial: initial)
@@ -72,6 +195,8 @@ struct TodayScrollSessionTests {
     s.acceptNewStories()
     #expect(s.displayed == refreshed)
     #expect(s.newStories == nil)
+    #expect(s.pending == nil)
+    #expect(s.heldItemIDs.isEmpty)
   }
 
   @Test func returningToTopAppliesLatest() {
@@ -80,6 +205,8 @@ struct TodayScrollSessionTests {
     s.didReturnToTop()
     #expect(s.displayed == refreshed)
     #expect(s.newStories == nil)
+    #expect(s.pending == nil)
+    #expect(!s.hasPendingChanges)
   }
 
   @Test func arrivalWhileAtTopAppliesImmediately() {
@@ -87,13 +214,26 @@ struct TodayScrollSessionTests {
     s.receive(refreshed, isAtTop: true)
     #expect(s.displayed == refreshed)
     #expect(s.newStories == nil)
+    #expect(s.pending == nil)
+  }
+
+  @Test func reorderOnlyIsHeldWithoutPill() {
+    var s = TodayScrollSession(initial: initial)
+    var next = initial
+    next.sections[0].cards.reverse()
+    s.receive(next, isAtTop: false)
+    #expect(ids(s.displayed) == ids(initial))
+    #expect(s.newStories == nil)
+    #expect(s.hasPendingChanges)
+    s.didReturnToTop()
+    #expect(ids(s.displayed) == ["h", "b", "a", "c"])
   }
 
   @Test func successiveArrivalsAccumulateWithoutDuplicates() {
     var s = TodayScrollSession(initial: initial)
     s.receive(refreshed, isAtTop: false)
     var third = refreshed
-    third.sections[0].cards.insert(card("n3"), at: 0)
+    third.sections[0].cards.insert(card("n3", minutesAgo: -1), at: 0)
     s.receive(third, isAtTop: false)
     #expect(ids(s.displayed) == ids(initial))
     #expect(s.newStories?.itemIDs == ["n1", "n3", "n2"])
@@ -119,5 +259,37 @@ struct TodayScrollSessionTests {
     s.acceptNewStories()
     s.didReturnToTop()
     #expect(s.displayed == initial)
+  }
+
+  // MARK: Folder / both sectioning (B6)
+
+  @Test func bothSectioningKeepsFolderSectionsStable() {
+    let news = TodaySectionKind.timeAndFolder(.lastHour, .folder(id: "news", name: "News"))
+    let tech = TodaySectionKind.timeAndFolder(.lastHour, .folder(id: "tech", name: "Tech"))
+    let start = layout(hero: hero("h"), [(news, [card("a")]), (.timeAndFolder(.lastHour, .unfiled), [card("u")])])
+    var s = TodayScrollSession(initial: start)
+    // A new folder section appears above and an item arrives in "news".
+    let next = layout(
+      hero: hero("h"),
+      [(tech, [card("t1", minutesAgo: -1)]), (news, [card("n", minutesAgo: -2), card("a")]), (.timeAndFolder(.lastHour, .unfiled), [card("u")])])
+    s.receive(next, isAtTop: false)
+    #expect(s.displayed.sections.map(\.id) == start.sections.map(\.id))
+    #expect(ids(s.displayed) == ["h", "a", "u"])
+    #expect(s.newStories?.itemIDs == ["t1", "n"])
+    s.acceptNewStories()
+    #expect(s.displayed == next)
+  }
+
+  @Test func folderSectioningKeepsOrderWhenFolderRenamed() {
+    let start = layout(hero: hero("h"), [(.folder(id: "a", name: "Alpha"), [card("x")]), (.folder(id: "b", name: "Beta"), [card("y")])])
+    var s = TodayScrollSession(initial: start)
+    // Rename sorts "b" first upstream; displayed section order is held.
+    s.receive(layout(hero: hero("h"), [(.folder(id: "b", name: "Aardvark"), [card("y")]), (.folder(id: "a", name: "Alpha"), [card("x")])]), isAtTop: false)
+    #expect(s.displayed.sections.map(\.id) == ["folder:a", "folder:b"])
+    #expect(s.newStories == nil)
+  }
+
+  @Test func affordanceCountIsDerivedFromIDs() {
+    #expect(TodayNewStoriesAffordance(itemIDs: ["x", "y"]).count == 2)
   }
 }
