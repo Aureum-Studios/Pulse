@@ -91,6 +91,11 @@ public struct TodaySettings: Equatable, Sendable {
   /// Negative values clamp to 0. A cap of 0 keeps each section with no cards, reporting all of its
   /// cards in `hiddenCount` (a "counts only" layout); the hero is unaffected.
   public var maxCardsPerSection: Int?
+  /// Cap on cards from one feed within a section. A feed's extra cards overflow, newest first, to
+  /// the next later section of the same folder group (`.both`) or of the screen (`.time`/`.folder`);
+  /// the last such section keeps them, so this cap never hides content. `nil` = no cap; values
+  /// below 1 are treated as 1. Applied before ``maxCardsPerSection``.
+  public var maxCardsPerFeedPerSection: Int?
   /// Include already-read items (default: unread only).
   public var includeRead: Bool
 
@@ -98,8 +103,10 @@ public struct TodaySettings: Equatable, Sendable {
     sectioning: TodaySectioning = .time,
     window: TimeInterval = TodaySettings.defaultWindow,
     maxCardsPerSection: Int? = nil,
+    maxCardsPerFeedPerSection: Int? = nil,
     includeRead: Bool = false
   ) {
+    self.maxCardsPerFeedPerSection = maxCardsPerFeedPerSection
     self.sectioning = sectioning
     self.window = window
     self.maxCardsPerSection = maxCardsPerSection
