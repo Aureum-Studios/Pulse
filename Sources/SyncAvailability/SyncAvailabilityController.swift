@@ -33,6 +33,12 @@ public final class SyncAvailabilityController {
     )
   }
 
+  /// Non-blocking local-only-mode notice (AUR-45), or `nil` when sync is usable or only
+  /// transiently unavailable.
+  public var localOnlyNotice: LocalOnlyModeNotice? {
+    LocalOnlyModeNotice.notice(for: state, hasEverHadAccount: hasEverHadAccount)
+  }
+
   @ObservationIgnored private let accountStatusProvider: any CloudAccountStatusProviding
   @ObservationIgnored private let engine: any SyncRoundRunning
   @ObservationIgnored private let persistence: any SyncAvailabilityPersisting
