@@ -36,6 +36,11 @@ let package = Package(
             name: "RefreshCoordinator",
             targets: ["RefreshCoordinator"]
         ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "FeedRefreshPipeline",
+            targets: ["FeedRefreshPipeline"]
+        ),
         .library(
             name: "TodayComposer",
             targets: ["TodayComposer"]
@@ -93,6 +98,13 @@ let package = Package(
             name: "RefreshCoordinator",
             dependencies: ["FeedHealth"],
             path: "Sources/RefreshCoordinator"
+        ),
+        // Production wiring of RefreshCoordinator (AUR-37): FeedFetching + SyncStore conformer,
+        // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "FeedRefreshPipeline",
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Sources/FeedRefreshPipeline"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.

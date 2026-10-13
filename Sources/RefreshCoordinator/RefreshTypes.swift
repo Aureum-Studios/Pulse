@@ -58,6 +58,7 @@ public struct RefreshReport: Sendable, Equatable {
   public var wasCancelled = false
 
   public init(trigger: RefreshTrigger) { self.trigger = trigger }
+
 }
 
 /// User-selectable refresh interval. It is only a *request* to the OS: on iOS it becomes

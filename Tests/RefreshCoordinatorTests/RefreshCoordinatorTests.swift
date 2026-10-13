@@ -10,7 +10,7 @@ private func makeCoordinator(
   feeds list: [RefreshFeed],
   store: FakeHealthStore = FakeHealthStore(),
   maxConcurrent: Int = 4,
-  permit: RefreshCoordinator.Permit? = nil,
+  permits: any RefreshPermitting = UnlimitedRefreshPermits(),
   now: Date = t0
 ) -> RefreshCoordinator {
   RefreshCoordinator(
@@ -19,7 +19,7 @@ private func makeCoordinator(
     healthStore: store,
     configuration: .init(maxConcurrentFeeds: maxConcurrent),
     classify: { ($0 as? FakeError).map { _ in .timeout } ?? .other },
-    permit: permit,
+    permits: permits,
     now: { now }
   )
 }
@@ -55,10 +55,7 @@ struct RefreshCoordinatorTests {
   @Test func everyFeedRunsThroughTheInjectedPermit() async {
     let seen = LockedBox<[URL]>([])
     let r = FakeFeedRefresher()
-    let c = makeCoordinator(r, feeds: feeds("a", "b"), permit: { url, op in
-      seen.mutate { $0.append(url) }
-      await op()
-    })
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), permits: RecordingPermits(seen: seen))
     _ = await c.refresh(.launch)
     #expect(Set(seen.value.map(\.host!)) == ["a.example", "b.example"])
   }
@@ -92,7 +89,8 @@ struct RefreshCoordinatorTests {
     for _ in 0..<20 { await Task.yield() }
     await r.releaseAll()
     let (r1, r2) = await (first.value, second.value)
-    #expect(r1 == r2)
+    #expect(r1.succeeded == ["a", "b"] && r2.succeeded == ["a", "b"])
+    #expect(r1.trigger == .launch && r2.trigger == .pullToRefresh)  // each caller's own trigger
     #expect(await r.calls.count == 2)
   }
 
@@ -124,4 +122,14 @@ final class LockedBox<T>: @unchecked Sendable {
   init(_ v: T) { _value = v }
   var value: T { lock.withLock { _value } }
   func mutate(_ f: (inout T) -> Void) { lock.withLock { f(&_value) } }
+}
+
+struct RecordingPermits: RefreshPermitting {
+  let seen: LockedBox<[URL]>
+  func withPermit<T: Sendable>(
+    for url: URL, operation: @Sendable () async throws -> T
+  ) async rethrows -> T {
+    seen.mutate { $0.append(url) }
+    return try await operation()
+  }
 }

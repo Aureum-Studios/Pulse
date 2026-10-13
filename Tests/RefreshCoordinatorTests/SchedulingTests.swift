@@ -62,6 +62,22 @@ struct BackgroundRefreshRunnerTests {
     #expect(task.completed.value == [false])
   }
 
+  @Test func submitErrorsAreReportedNotSwallowed() async {
+    struct Boom: Error {}
+    final class Failing: BackgroundRefreshScheduling, @unchecked Sendable {
+      func submit(earliestBeginDate: Date) throws { throw Boom() }
+      func cancelPending() {}
+    }
+    let errors = LockedBox<[String]>([])
+    let runner = BackgroundRefreshRunner(
+      coordinator: coordinator(FakeFeedRefresher()), scheduler: Failing(), interval: { .hourly },
+      now: { t0 }, onScheduleError: { e in errors.mutate { $0.append(String(describing: e)) } })
+    let task = FakeBackgroundTask()
+    await runner.handle(task)
+    #expect(errors.value == ["Boom()"])
+    #expect(task.completed.value == [true])  // the refresh still ran
+  }
+
   @Test func manualOnlyCancelsPendingRequestsInsteadOfSubmitting() throws {
     let sched = FakeScheduler()
     let runner = BackgroundRefreshRunner(coordinator: coordinator(FakeFeedRefresher()), scheduler: sched, interval: { .manualOnly }, now: { t0 })

@@ -2,34 +2,52 @@
 import Foundation
 
 /// macOS "system background activity where available": `NSBackgroundActivityScheduler` runs a
-/// `.backgroundTask` batch at roughly the chosen interval (the system picks the moment; the
+/// `.backgroundTask` refresh at roughly the chosen interval (the system picks the moment; the
 /// interval is a request). Pair with `PeriodicRefreshLoop` for the timer while a window is open.
-public final class MacBackgroundActivityRefresh: @unchecked Sendable {
-  private let scheduler: NSBackgroundActivityScheduler
+@MainActor
+public final class MacBackgroundActivityRefresh {
+  private var scheduler: NSBackgroundActivityScheduler?
   private let coordinator: RefreshCoordinator
 
-  public init(coordinator: RefreshCoordinator, identifier: String = "studios.aureum.pulse.refresh") {
+  public init(coordinator: RefreshCoordinator) {
     self.coordinator = coordinator
-    self.scheduler = NSBackgroundActivityScheduler(identifier: identifier)
   }
 
-  /// Starts (or restarts with a new interval). `manualOnly` just stops.
+  /// Starts (or restarts with a new interval). `manualOnly` just stops. A fresh scheduler is
+  /// created each time: one isn't reusable after `invalidate()`.
   public func start(interval: RefreshInterval) {
-    scheduler.invalidate()
+    stop()
     guard let seconds = interval.seconds else { return }
+    let scheduler = NSBackgroundActivityScheduler(identifier: RefreshTaskIdentifier.value)
     scheduler.repeats = true
     scheduler.interval = seconds
     scheduler.tolerance = seconds / 4
     scheduler.qualityOfService = .utility
     let coordinator = self.coordinator
-    scheduler.schedule { completion in
+    scheduler.schedule { [weak scheduler] completion in
+      let done = ActivityCompletion(completion)
+      if scheduler?.shouldDefer == true {
+        done.call(.deferred)
+        return
+      }
       Task {
         await coordinator.refresh(.backgroundTask)
-        completion(.finished)
+        done.call(.finished)
       }
     }
+    self.scheduler = scheduler
   }
 
-  public func stop() { scheduler.invalidate() }
+  public func stop() {
+    scheduler?.invalidate()
+    scheduler = nil
+  }
+}
+
+/// The scheduler's completion handler isn't `Sendable`; it may be called from any thread, once.
+private final class ActivityCompletion: @unchecked Sendable {
+  private let handler: NSBackgroundActivityScheduler.CompletionHandler
+  init(_ handler: @escaping NSBackgroundActivityScheduler.CompletionHandler) { self.handler = handler }
+  func call(_ result: NSBackgroundActivityScheduler.Result) { handler(result) }
 }
 #endif

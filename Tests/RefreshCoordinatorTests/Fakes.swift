@@ -10,7 +10,7 @@ actor FakeFeedRefresher: FeedRefreshing {
   private(set) var inFlight = 0
   private(set) var maxInFlight = 0
   private var failing: Set<String> = []
-  private var gate: [CheckedContinuation<Void, Never>] = []
+  private var gate: [UUID: CheckedContinuation<Void, Never>] = [:]
   private var gated = false
 
   init(failing: Set<String> = [], gated: Bool = false) {
@@ -24,7 +24,15 @@ actor FakeFeedRefresher: FeedRefreshing {
     maxInFlight = max(maxInFlight, inFlight)
     defer { inFlight -= 1 }
     if gated {
-      await withCheckedContinuation { gate.append($0) }
+      // Like a real fetch, a blocked refresh gives up when its task is cancelled.
+      let id = UUID()
+      await withTaskCancellationHandler {
+        await withCheckedContinuation { c in
+          if Task.isCancelled { c.resume() } else { gate[id] = c }
+        }
+      } onCancel: {
+        Task { await self.open(id) }
+      }
     } else {
       await Task.yield()
     }
@@ -34,11 +42,15 @@ actor FakeFeedRefresher: FeedRefreshing {
 
   var waitingCount: Int { gate.count }
 
+  private func open(_ id: UUID) {
+    gate.removeValue(forKey: id)?.resume()
+  }
+
   func releaseAll() {
     gated = false
     let g = gate
-    gate = []
-    g.forEach { $0.resume() }
+    gate = [:]
+    g.values.forEach { $0.resume() }
   }
 }
 
