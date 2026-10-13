@@ -71,6 +71,8 @@ final class FakeEngine: SyncRoundRunning {
 
   var networkUp = true
   var forcedFailure: SyncFailureKind?
+  /// Thrown after the test gate opens, i.e. by a round that was already in flight (AUR-43).
+  var failureAfterGate: SyncFailureKind?
 
   private(set) var rounds = 0
   private(set) var rebaselines = 0
@@ -117,6 +119,7 @@ final class FakeEngine: SyncRoundRunning {
     if gateClosed {
       await withCheckedContinuation { gateWaiters.append($0) }
     }
+    if let failureAfterGate { throw failureAfterGate }
 
     // Fetch + merge (LWW), then capture edits made while fetching, then push.
     for (key, remote) in await cloud.records(for: accountID) {
