@@ -22,6 +22,15 @@ public struct SyncStatusSummary: Sendable, Equatable {
     case restricted
     case temporarilyUnavailable
     case couldNotDetermine
+    case localStoreUnavailable
+    case deviceIdentityUnavailable
+
+    public init(disabledReason: SyncDisabledReason) {
+      switch disabledReason {
+      case .localStoreUnavailable: self = .localStoreUnavailable
+      case .deviceIdentityUnavailable: self = .deviceIdentityUnavailable
+      }
+    }
 
     /// Development-language copy (English). Localization maps `rawValue` keys.
     public var defaultText: String {
@@ -44,6 +53,10 @@ public struct SyncStatusSummary: Sendable, Equatable {
         return "iCloud is temporarily unavailable. Pulse keeps working, and sync will resume automatically."
       case .couldNotDetermine:
         return "Couldn't reach iCloud. Pulse keeps working, and sync will resume automatically."
+      case .localStoreUnavailable:
+        return "Pulse couldn't open your library on this device, so changes you make now won't be saved. Sync is off until Pulse restarts."
+      case .deviceIdentityUnavailable:
+        return "Sync is off until Pulse restarts because it couldn't save this device's sync ID. Your library stays on this device."
       }
     }
   }
@@ -91,6 +104,9 @@ public struct SyncStatusSummary: Sendable, Equatable {
       severity = .warning
     case .iCloudUnavailable(.couldNotDetermine):
       message = .couldNotDetermine
+      severity = .warning
+    case .disabled(let reason):
+      message = Message(disabledReason: reason)
       severity = .warning
     }
   }

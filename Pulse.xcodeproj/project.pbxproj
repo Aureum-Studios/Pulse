@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		040A86C6285D90BF16F5B5AA /* SyncStore in Frameworks */ = {isa = PBXBuildFile; productRef = D7806BA847CB7C0D5556310E /* SyncStore */; };
 		0FDF1208B9B512D0B75ECFA5 /* SyncComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */; };
+		A1F0069000000000000000B1 /* StoreOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0069000000000000000F1 /* StoreOpener.swift */; };
 		40F0ECDC16168FCA0D718C42 /* PulseApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BB178D953D492E57DD53166 /* PulseApp.swift */; };
 		5024563D1C977796CEC6C4D2 /* SyncAvailabilityUI in Frameworks */ = {isa = PBXBuildFile; productRef = AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */; };
 		926156F0D2A1BA89FCB63479 /* SyncAvailability in Frameworks */ = {isa = PBXBuildFile; productRef = 708767D69911F6F51DABF724 /* SyncAvailability */; };
@@ -19,6 +20,7 @@
 /* Begin PBXFileReference section */
 		13FEF2D2118D74C3572DF349 /* Pulse.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Pulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncComposition.swift; sourceTree = "<group>"; };
+		A1F0069000000000000000F1 /* StoreOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreOpener.swift; sourceTree = "<group>"; };
 		7BB178D953D492E57DD53166 /* PulseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseApp.swift; sourceTree = "<group>"; };
 		9A1D0EF6B79E070837F20B1E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		3A582D61B3498AD706248EBE /* AUR-21 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "AUR-21"; path = .; sourceTree = SOURCE_ROOT; };
@@ -53,6 +55,7 @@
 				9A1D0EF6B79E070837F20B1E /* ContentView.swift */,
 				7BB178D953D492E57DD53166 /* PulseApp.swift */,
 				6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */,
+				A1F0069000000000000000F1 /* StoreOpener.swift */,
 			);
 			path = Pulse;
 			sourceTree = "<group>";
@@ -148,6 +151,7 @@
 				C33C580657413C9B6470774D /* ContentView.swift in Sources */,
 				40F0ECDC16168FCA0D718C42 /* PulseApp.swift in Sources */,
 				0FDF1208B9B512D0B75ECFA5 /* SyncComposition.swift in Sources */,
+				A1F0069000000000000000B1 /* StoreOpener.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

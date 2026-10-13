@@ -5,12 +5,14 @@ import SwiftData
 import SyncAvailability
 import SyncStore
 
-/// Composition root for sync (AUR-69): SwiftData store, `SyncEngine`, and the
-/// `SyncAvailabilityController` that gates it and drives the local-only notice.
+/// Composition root for sync (AUR-69). Wiring only: policies live in `StoreOpener`,
+/// `DeviceIdentityStore`, `CloudAccountSource` and `SyncLifecycle`.
 @MainActor
-struct SyncComposition {
+final class SyncComposition {
   let modelContainer: ModelContainer
   let controller: SyncAvailabilityController
+  /// Single owner of `start()` + monitoring; every window calls `activate()`.
+  let lifecycle: SyncLifecycle
 
   /// Set `PULSE_CLOUDKIT` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS` only together with the
   /// iCloud/CloudKit entitlement: `CKContainer` traps without it. Without it the app is local-only.
@@ -24,15 +26,20 @@ struct SyncComposition {
 
   init() {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
-    let modelContainer: ModelContainer
+    let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
+
+    let store = StoreOpener.openStore(logger: logger)
+    modelContainer = store.container
+
+    var deviceID: String?
     do {
-      modelContainer = try SyncStoreSchema.makeModelContainer()
+      deviceID = try DeviceIdentityStore(directory: supportDirectory).loadOrCreate()
     } catch {
-      // Keep the app usable rather than crash; nothing is persisted this session.
-      logger.error("Persistent store unavailable, using in-memory store: \(error, privacy: .public)")
-      modelContainer = try! SyncStoreSchema.makeModelContainer(inMemory: true)
+      logger.error("Device sync ID couldn't be persisted; sync off this session: \(error, privacy: .private)")
     }
-    self.modelContainer = modelContainer
+
+    let disabledReason: SyncDisabledReason? =
+      store.isTemporary ? .localStoreUnavailable : deviceID == nil ? .deviceIdentityUnavailable : nil
 
     var arguments: [String] = []
     #if DEBUG
@@ -43,52 +50,41 @@ struct SyncComposition {
     let accountProvider: any CloudAccountStatusProviding
     let transport: any SyncTransport
     switch source {
-    case .cloudKit:
+    case .cloudKit where disabledReason == nil:
       accountProvider = CloudKitAccountStatusProvider()
       transport = CloudKitSyncTransport(container: .default())
+    case .cloudKit:
+      accountProvider = FixedCloudAccountStatusProvider(.couldNotDetermine)
+      transport = UnavailableSyncTransport()
     case .fixed(let status):
       // Never touches CKContainer. A fixed status is never `.available`, so no round runs.
       accountProvider = FixedCloudAccountStatusProvider(status)
       transport = UnavailableSyncTransport()
     }
 
-    let support = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
     let engine = SyncEngine(
       context: modelContainer.mainContext,
       transport: transport,
-      deviceID: Self.deviceID(in: support)
+      // Never used for stamping while `disabledReason` is set (the controller doesn't capture).
+      deviceID: deviceID ?? "unpersisted"
     )
+    // A temporary store's session state must not overwrite what the real store's sessions saved.
+    let persistence: any SyncAvailabilityPersisting =
+      store.isTemporary
+      ? InMemorySyncAvailabilityPersistence()
+      : JSONFileSyncAvailabilityPersistence(fileURL: supportDirectory.appending(path: "availability.json"))
     controller = SyncAvailabilityController(
       accountStatusProvider: accountProvider,
       engine: engine,
-      persistence: JSONFileSyncAvailabilityPersistence(
-        fileURL: support.appending(path: "availability.json"))
+      persistence: persistence,
+      disabledReason: disabledReason
     )
-  }
-
-  /// Stable per installation, excluded from backups so a restored device gets its own ID.
-  private static func deviceID(in directory: URL) -> String {
-    let url = directory.appending(path: "device-id")
-    if let data = try? Data(contentsOf: url), let id = String(data: data, encoding: .utf8), !id.isEmpty {
-      return id
-    }
-    let id = UUID().uuidString
-    var resourceURL = url
-    do {
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try Data(id.utf8).write(to: url, options: .atomic)
-      var values = URLResourceValues()
-      values.isExcludedFromBackup = true
-      try resourceURL.setResourceValues(values)
-    } catch {
-      // Best effort: an unsaved ID only means a new one next launch (a tie-break key).
-    }
-    return id
+    lifecycle = SyncLifecycle(controller: controller)
   }
 }
 
-/// Transport for builds without CloudKit. Unreachable in practice (no round runs without an
-/// available account); throws rather than pretending to sync.
+/// Transport for sessions that can't use CloudKit. Unreachable in practice (no round runs without
+/// an available account and an enabled session); throws rather than pretending to sync.
 private struct UnavailableSyncTransport: SyncTransport {
   struct Unavailable: Error {}
   func push(_ records: [SyncRecord]) async throws { throw Unavailable() }

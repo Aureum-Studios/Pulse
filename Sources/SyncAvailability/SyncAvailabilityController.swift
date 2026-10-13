@@ -55,6 +55,8 @@ public final class SyncAvailabilityController {
   @ObservationIgnored private let engine: any SyncRoundRunning
   @ObservationIgnored private let persistence: any SyncAvailabilityPersisting
   @ObservationIgnored private let now: @Sendable () -> Date
+  /// Set by the host when sync must stay off for this session (AUR-69).
+  public let disabledReason: SyncDisabledReason?
 
   /// The engine reported the network unreachable although the reachability monitor did not.
   /// Cleared by the next reachability update or ``syncNow()``.
@@ -69,8 +71,10 @@ public final class SyncAvailabilityController {
     engine: any SyncRoundRunning,
     persistence: any SyncAvailabilityPersisting = InMemorySyncAvailabilityPersistence(),
     isNetworkReachable: Bool = true,
+    disabledReason: SyncDisabledReason? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.disabledReason = disabledReason
     self.accountStatusProvider = accountStatusProvider
     self.engine = engine
     self.persistence = persistence
@@ -111,6 +115,9 @@ public final class SyncAvailabilityController {
   /// Call after saving local edits. Captures them in the engine (local-only, always works) and
   /// syncs now if possible; otherwise they stay pending until sync resumes.
   public func localChangesDidOccur() async {
+    // A disabled session must not stamp edits (e.g. with a throwaway device ID); the next
+    // healthy launch captures them from the store.
+    guard disabledReason == nil else { return }
     do {
       try engine.captureLocalChanges()
     } catch {
@@ -204,6 +211,7 @@ public final class SyncAvailabilityController {
   // MARK: - Sync loop
 
   private func baseState() -> SyncAvailabilityState {
+    if let disabledReason { return .disabled(disabledReason) }
     guard let accountStatus else { return .unknown }
     return SyncAvailabilityState.evaluate(
       account: accountStatus,

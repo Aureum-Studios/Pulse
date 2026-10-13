@@ -9,10 +9,8 @@ struct PulseApp: App {
     WindowGroup {
       ContentView()
         .localOnlyNotice(sync.controller)
-        .task {
-          await sync.controller.start()
-          await sync.controller.monitorPlatformSignals()
-        }
+        // Every window (several on macOS) activates; SyncLifecycle runs the work once.
+        .onAppear { sync.lifecycle.activate() }
     }
     .modelContainer(sync.modelContainer)
   }

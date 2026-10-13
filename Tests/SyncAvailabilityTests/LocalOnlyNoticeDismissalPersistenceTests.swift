@@ -92,6 +92,7 @@ struct SnapshotDismissalDecodingTests {
       .checking: "checking", .upToDate: "upToDate", .syncing: "syncing", .offline: "offline",
       .signedOut: "signedOut", .neverSignedIn: "neverSignedIn", .restricted: "restricted",
       .temporarilyUnavailable: "temporarilyUnavailable", .couldNotDetermine: "couldNotDetermine",
+      .localStoreUnavailable: "localStoreUnavailable", .deviceIdentityUnavailable: "deviceIdentityUnavailable",
     ]
     #expect(Set(pinned.keys) == Set(SyncStatusSummary.Message.allCases))
     for (message, raw) in pinned {

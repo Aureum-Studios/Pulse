@@ -9,8 +9,11 @@ import Foundation
 /// ``messages`` produce a notice; transient ones (offline, temporarily unavailable, couldn't
 /// determine) are left to the Settings row because sync resumes on its own.
 public struct LocalOnlyModeNotice: Sendable, Equatable {
-  /// The subset of status messages that put the app in local-only mode.
-  public static let messages: Set<SyncStatusSummary.Message> = [.neverSignedIn, .signedOut, .restricted]
+  /// The subset of status messages that put the app in local-only mode, including a session the
+  /// host disabled sync for (AUR-69).
+  public static let messages: Set<SyncStatusSummary.Message> = [
+    .neverSignedIn, .signedOut, .restricted, .localStoreUnavailable, .deviceIdentityUnavailable,
+  ]
 
   public let message: SyncStatusSummary.Message
 
