@@ -30,16 +30,14 @@ public enum OnboardingCopy {
     NSLocalizedString("onboarding.loading.title", value: "Loading your first feeds…", comment: "Shown while first feeds load")
   }
 
-  /// Determinate progress label / accessibility announcement.
-  public static func loadingProgress(succeeded: Int, attempted: Int, total: Int) -> String {
-    String(
-      format: NSLocalizedString(
-        "onboarding.loading.progress",
-        value: "Loaded %1$lld of %2$lld feeds",
-        comment: "Progress: feeds loaded successfully of total"
-      ),
-      succeeded, total
-    )
+  /// Determinate progress label: feeds tried so far of the total (matches the bar).
+  public static func loadingProgress(attempted: Int, total: Int) -> String {
+    ""
+  }
+
+  /// Separate failure count shown next to the progress label.
+  public static func loadingFailures(_ count: Int) -> String {
+    ""
   }
 
   public static var allFailedTitle: String {
@@ -118,6 +116,12 @@ public struct FirstFeedsProgress: Sendable, Equatable {
   }
 
   public var failed: Int { attempted - succeeded }
+
+  /// Label / accessibility text for determinate progress; nil when indeterminate.
+  public var detail: String? { nil }
+
+  /// Whether to post a VoiceOver announcement for this update.
+  public var shouldAnnounce: Bool { false }
 
   /// Share attempted, 0...1; nil when indeterminate. An empty load is 0, never "done".
   public var fraction: Double? {

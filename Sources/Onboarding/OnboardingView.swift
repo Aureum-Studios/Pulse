@@ -103,11 +103,7 @@ public struct OnboardingView: View {
 private struct ProgressSection: View {
   let progress: FirstFeedsProgress
 
-  private var detail: String? {
-    progress.total.map {
-      OnboardingCopy.loadingProgress(succeeded: progress.succeeded, attempted: progress.attempted, total: $0)
-    }
-  }
+  private var detail: String? { progress.detail }
 
   var body: some View {
     Group {

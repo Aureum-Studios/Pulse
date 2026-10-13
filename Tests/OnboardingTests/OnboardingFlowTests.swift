@@ -56,7 +56,8 @@ struct OnboardingCopyTests {
 
   @Test func loadingAndFailureCopyIsExact() {
     #expect(OnboardingCopy.loadingTitle == "Loading your first feeds…")
-    #expect(OnboardingCopy.loadingProgress(succeeded: 1, attempted: 2, total: 3) == "Loaded 1 of 3 feeds")
+    #expect(OnboardingCopy.loadingProgress(attempted: 2, total: 3) == "2 of 3 feeds")
+    #expect(OnboardingCopy.loadingFailures(1) == "1 couldn’t be added")
     #expect(OnboardingCopy.allFailedTitle == "Couldn’t load any feeds")
     #expect(OnboardingCopy.allFailedBody == "Check your connection or the address, then try again. You can also skip and add feeds later.")
     #expect(OnboardingCopy.retryTitle == "Try again")
@@ -97,6 +98,26 @@ struct FirstFeedsProgressTests {
 
   @Test func indeterminateHasNoFraction() {
     #expect(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil).fraction == nil)
+  }
+
+  @Test func detailShowsAttemptedOfTotalMatchingTheBar() {
+    let progress = FirstFeedsProgress(attempted: 2, succeeded: 2, total: 3)
+    #expect(progress.detail == "2 of 3 feeds")
+    #expect(progress.fraction == 2.0 / 3.0)
+  }
+
+  @Test func detailAddsSeparateFailureCount() {
+    #expect(FirstFeedsProgress(attempted: 3, succeeded: 1, total: 3).detail == "3 of 3 feeds · 2 couldn’t be added")
+  }
+
+  @Test func indeterminateHasNoDetail() {
+    #expect(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil).detail == nil)
+  }
+
+  @Test func announcesOnStartEveryFifthFeedAndCompletion() {
+    let announced = (0...12).filter { FirstFeedsProgress(attempted: $0, succeeded: $0, total: 12).shouldAnnounce }
+    #expect(announced == [0, 5, 10, 12])
+    #expect(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil).shouldAnnounce)
   }
 
   @Test func emptyLoadIsNotShownAsDone() {
@@ -293,5 +314,62 @@ struct OnboardingModelTests {
     withObservationTracking { _ = model.step } onChange: { changed.set() }
     model.skip()
     #expect(changed.value)
+  }
+
+  // r2: retry() is a no-op outside allFailed.
+
+  @Test func retryFromWelcomeDoesNothing() {
+    let model = OnboardingModel()
+    let changed = Flag()
+    withObservationTracking { _ = model.step; _ = model.lastProgress } onChange: { changed.set() }
+    model.retry()
+    #expect(model.step == .welcome)
+    #expect(!changed.value)
+  }
+
+  @Test func retryWhileLoadingDoesNothing() async {
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task { await model.runFirstLoad { await gate.wait() } }
+    await gate.untilWaiting()
+    model.retry()
+    #expect(model.step == .loading(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil)))
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func retryFromFinishedDoesNothing() async {
+    let model = OnboardingModel()
+    await model.runFirstLoad {}
+    model.retry()
+    #expect(model.step == .finished)
+    #expect(model.lastProgress == FirstFeedsProgress(attempted: 1, succeeded: 1, total: nil))
+  }
+
+  // r2: Task cancellation at each check point ends on welcome with no progress.
+
+  @Test func cancelledBeforeFirstSubscribeSubscribesNothing() async {
+    let model = OnboardingModel()
+    var subscribed: [URL] = []
+    withUnsafeCurrentTask { $0?.cancel() }
+    await model.loadFirstFeeds(twoFeeds) { subscribed.append($0) }
+    #expect(subscribed.isEmpty)
+    #expect(model.step == .welcome)
+    #expect(model.lastProgress == nil)
+  }
+
+  @Test func cancelledDuringLastSubscribeReturnsToWelcome() async {
+    let model = OnboardingModel()
+    await model.loadFirstFeeds([twoFeeds[0]]) { _ in withUnsafeCurrentTask { $0?.cancel() } }
+    #expect(model.step == .welcome)
+    #expect(model.lastProgress == nil)
+  }
+
+  @Test func cancelledDuringOpaqueWorkReturnsToWelcome() async {
+    let model = OnboardingModel()
+    await model.runFirstLoad { withUnsafeCurrentTask { $0?.cancel() } }
+    #expect(model.step == .welcome)
+    #expect(model.lastProgress == nil)
   }
 }
