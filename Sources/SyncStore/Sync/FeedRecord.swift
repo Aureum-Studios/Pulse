@@ -19,6 +19,9 @@ public struct FeedRecord: Codable, Sendable, Equatable {
   public private(set) var siteURL: LWWRegister<String?>
   public private(set) var iconURL: LWWRegister<String?>
   public private(set) var format: LWWRegister<StoredFeedFormat>
+  /// Per-feed mark-all-read watermark. Per-device entries merged as a CRDT, read as the max of plausible entries (see ``MaxRegister``); never one LWW value. Absent in
+  /// records written before AUR-68; those decode as `.empty`.
+  public private(set) var markAllReadBefore: MaxRegister
 
   /// Plain synced values of a local `Feed` (subscription state is tracked separately).
   public struct Values: Equatable, Sendable {
@@ -27,19 +30,24 @@ public struct FeedRecord: Codable, Sendable, Equatable {
     public var siteURL: String?
     public var iconURL: String?
     public var format: StoredFeedFormat
+    /// The **local** model's watermark (capture input). Record `values` leave it `nil`: read a
+    /// record's watermark with `effectiveValue(ceiling:)`, never unfiltered.
+    public var markAllReadBefore: Date?
 
     public init(
       title: String? = nil,
       customTitle: String? = nil,
       siteURL: String? = nil,
       iconURL: String? = nil,
-      format: StoredFeedFormat = .rss
+      format: StoredFeedFormat = .rss,
+      markAllReadBefore: Date? = nil
     ) {
       self.title = title
       self.customTitle = customTitle
       self.siteURL = siteURL
       self.iconURL = iconURL
       self.format = format
+      self.markAllReadBefore = markAllReadBefore
     }
   }
 
@@ -53,8 +61,46 @@ public struct FeedRecord: Codable, Sendable, Equatable {
       customTitle: .baseline(defaults.customTitle),
       siteURL: .baseline(defaults.siteURL),
       iconURL: .baseline(defaults.iconURL),
-      format: .baseline(defaults.format)
+      format: .baseline(defaults.format),
+      markAllReadBefore: .empty
     )
+  }
+
+  init(
+    feedURL: String,
+    isSubscribed: LWWRegister<Bool>,
+    title: LWWRegister<String?>,
+    customTitle: LWWRegister<String?>,
+    siteURL: LWWRegister<String?>,
+    iconURL: LWWRegister<String?>,
+    format: LWWRegister<StoredFeedFormat>,
+    markAllReadBefore: MaxRegister
+  ) {
+    self.feedURL = feedURL
+    self.isSubscribed = isSubscribed
+    self.title = title
+    self.customTitle = customTitle
+    self.siteURL = siteURL
+    self.iconURL = iconURL
+    self.format = format
+    self.markAllReadBefore = markAllReadBefore
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case feedURL, isSubscribed, title, customTitle, siteURL, iconURL, format, markAllReadBefore
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    feedURL = try container.value(.feedURL)
+    isSubscribed = try container.value(.isSubscribed)
+    title = try container.value(.title)
+    customTitle = try container.value(.customTitle)
+    siteURL = try container.value(.siteURL)
+    iconURL = try container.value(.iconURL)
+    format = try container.value(.format)
+    // Records from before AUR-68 have no watermark.
+    markAllReadBefore = try container.value(.markAllReadBefore, ifAbsent: MaxRegister.empty)
   }
 
   public var values: Values {
@@ -63,7 +109,9 @@ public struct FeedRecord: Codable, Sendable, Equatable {
       customTitle: customTitle.value,
       siteURL: siteURL.value,
       iconURL: iconURL.value,
-      format: format.value
+      format: format.value,
+      // Not the synced value: a reader needs `markAllReadBefore.effectiveValue(ceiling:)`.
+      markAllReadBefore: nil
     )
   }
 
@@ -75,16 +123,18 @@ public struct FeedRecord: Codable, Sendable, Equatable {
     result.siteURL = siteURL.merged(with: other.siteURL)
     result.iconURL = iconURL.merged(with: other.iconURL)
     result.format = format.merged(with: other.format)
+    result.markAllReadBefore = markAllReadBefore.merged(with: other.markAllReadBefore)
     return result
   }
 
-  func writing(_ local: Values, using stamper: SyncStamper) -> FeedRecord {
+  func writing(_ local: Values, using stamper: SyncStamper, watermarkCeiling: Date = .distantFuture) -> FeedRecord {
     var result = self
     result.title = title.writing(local.title, using: stamper)
     result.customTitle = customTitle.writing(local.customTitle, using: stamper)
     result.siteURL = siteURL.writing(local.siteURL, using: stamper)
     result.iconURL = iconURL.writing(local.iconURL, using: stamper)
     result.format = format.writing(local.format, using: stamper)
+    result.markAllReadBefore = markAllReadBefore.writing(local.markAllReadBefore, using: stamper, ceiling: watermarkCeiling)
     return result
   }
 

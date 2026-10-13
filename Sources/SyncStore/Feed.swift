@@ -85,4 +85,15 @@ public final class Feed {
     markAllReadBefore = next
     return next
   }
+
+  /// **The one exception to forward-only** (AUR-68 B2): a watermark above `ceiling`
+  /// (`MaxRegister.ceiling(now:)`) can't come from a correct clock, so it is replaced by `fallback`
+  /// (the record's effective value for this device, at most `ceiling`). Heals a device whose clock was fast once it
+  /// is corrected. Returns whether it reset.
+  @discardableResult
+  func resetImplausibleMarkAllRead(ceiling: Date, to fallback: Date?) -> Bool {
+    guard let current = markAllReadBefore, current > ceiling else { return false }
+    markAllReadBefore = fallback.map(ReadState.quantized)
+    return true
+  }
 }

@@ -54,6 +54,14 @@ public final class Settings {
     return next
   }
 
+  /// The one exception to forward-only; see ``Feed/resetImplausibleMarkAllRead(ceiling:to:)``.
+  @discardableResult
+  func resetImplausibleGlobalMarkAllRead(ceiling: Date, to fallback: Date?) -> Bool {
+    guard let current = globalMarkAllReadBefore, current > ceiling else { return false }
+    globalMarkAllReadBefore = fallback.map(ReadState.quantized)
+    return true
+  }
+
   public static let singletonID = "default"
   public static let defaultRefreshIntervalSeconds = 3600
   public static let defaultTextSize = 1.0

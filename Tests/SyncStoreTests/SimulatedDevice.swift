@@ -24,18 +24,26 @@ final class SimulatedDevice {
   let container: ModelContainer
   let context: ModelContext
   let engine: SyncEngine
+  private let skew: OSAllocatedUnfairLock<TimeInterval>
 
   /// - Parameter cloud: Usually the shared ``FakeSyncTransport``; the AUR-27 suite passes a per-device
   ///   ``DeviceLink`` in front of it to take one device offline or inject transport faults.
   init(_ deviceID: String, cloud: any SyncTransport, clock: TestClock, skew: TimeInterval = 0) throws {
+    let skew = OSAllocatedUnfairLock(initialState: skew)
+    self.skew = skew
     container = try SyncStoreSchema.makeModelContainer(inMemory: true)
     context = ModelContext(container)
     engine = SyncEngine(
       context: context,
       transport: cloud,
       deviceID: deviceID,
-      now: { clock.now.addingTimeInterval(skew) }
+      now: { clock.now.addingTimeInterval(skew.withLock { $0 }) }
     )
+  }
+
+  /// Changes this device's clock offset from the shared clock (e.g. to fix a fast clock).
+  func setSkew(_ seconds: TimeInterval) {
+    skew.withLock { $0 = seconds }
   }
 
   @discardableResult

@@ -38,6 +38,7 @@ public final class SyncEngine {
   let context: ModelContext
   private let transport: any SyncTransport
   private let capture: SyncChangeCapture
+  private let now: @Sendable () -> Date
   private var isSyncing = false
 
   /// - Parameters:
@@ -52,6 +53,7 @@ public final class SyncEngine {
   ) {
     self.context = context
     self.transport = transport
+    self.now = now
     self.capture = SyncChangeCapture(stamper: SyncStamper(deviceID: deviceID, now: now))
   }
 
@@ -62,7 +64,8 @@ public final class SyncEngine {
   public func captureLocalChanges() throws -> Int {
     let shadows = SyncShadowStore(context: context)
     let local = try LocalLibrarySnapshot.read(from: context)
-    let changes = capture.changedRecords(local: local, shadows: SyncShadowSet(try shadows.allRecords()))
+    let changes = capture.changedRecords(
+      local: local, shadows: SyncShadowSet(try shadows.allRecords()), watermarkCeiling: watermarkCeiling())
     for record in changes {
       try shadows.save(record, needsPush: true)
     }
@@ -85,7 +88,9 @@ public final class SyncEngine {
     try captureLocalChanges()
 
     let applied = try mergeAndApply(changes.records, shadows: shadows)
-    try LocalModelApplier(context: context).restoreMissingKeptItems(from: try shadows.itemStateRecords())
+    let applier = LocalModelApplier(context: context)
+    try applier.restoreMissingKeptItems(from: try shadows.itemStateRecords())
+    try applier.reconcileWatermarks(from: shadows, ceiling: watermarkCeiling())
     try shadows.setChangeToken(changes.token)
     try context.save()
     // Post-apply reconciliation: one folder per name (AUR-67).
@@ -101,6 +106,11 @@ public final class SyncEngine {
       try context.save()
     }
     return Report(fetched: changes.records.count, applied: applied, pushed: pending.count)
+  }
+
+  /// This device's `MaxRegister.ceiling(now:)`: the highest watermark it treats as plausible.
+  private func watermarkCeiling() -> Date {
+    MaxRegister.ceiling(now: now())
   }
 
   /// Merges remote records into the shadows and applies the ones that changed local state.

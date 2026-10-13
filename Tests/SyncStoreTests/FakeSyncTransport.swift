@@ -45,6 +45,12 @@ actor FakeSyncTransport: SyncTransport {
     }
   }
 
+  /// Stores raw bytes under `key`, bypassing encoding (simulates a record written by another build).
+  func injectRaw(_ data: Data, for key: SyncRecordKey) {
+    version += 1
+    stored[key] = Stored(data: data, version: version)
+  }
+
   func fetchChanges(since token: SyncChangeToken?) throws -> SyncChangeSet {
     guard isReachable else { throw Failure.unreachable }
     var after = 0

@@ -21,18 +21,21 @@ struct SyncChangeCapture {
   let stamper: SyncStamper
 
   /// Records whose captured version differs from their shadow — new versions to store and push.
-  func changedRecords(local: LocalLibrarySnapshot, shadows: SyncShadowSet) -> [SyncRecord] {
+  /// `watermarkCeiling` (`MaxRegister.ceiling(now:)`): a local watermark above it is never written,
+  /// and this device's own implausible entry is rewritten (see ``MaxRegister``).
+  func changedRecords(local: LocalLibrarySnapshot, shadows: SyncShadowSet, watermarkCeiling: Date) -> [SyncRecord] {
     var changes: [SyncRecord] = []
 
     if let localSettings = local.settings {
       let current = shadows.settings ?? .baseline()
-      let next = current.writing(localSettings, using: stamper)
+      let next = current.writing(localSettings, using: stamper, watermarkCeiling: watermarkCeiling)
       if next != current { changes.append(.settings(next)) }
     }
 
     for (feedURL, values) in local.feeds {
       let current = shadows.feeds[feedURL] ?? .baseline(feedURL: feedURL)
-      let next = current.writingSubscribed(true, using: stamper).writing(values, using: stamper)
+      let next = current.writingSubscribed(true, using: stamper)
+        .writing(values, using: stamper, watermarkCeiling: watermarkCeiling)
       if next != current { changes.append(.feed(next)) }
     }
     for (feedURL, shadow) in shadows.feeds where shadow.isSubscribed.value && local.feeds[feedURL] == nil {
