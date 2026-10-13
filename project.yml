@@ -23,6 +23,10 @@ targets:
         product: FeedFetching
       - package: PulsePackage
         product: SyncStore
+      - package: PulsePackage
+        product: SyncAvailability
+      - package: PulsePackage
+        product: SyncAvailabilityUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
@@ -34,6 +38,9 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
+        # CloudKit: add `SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PULSE_CLOUDKIT"` only
+        # together with the iCloud/CloudKit entitlement (CKContainer traps without it). Until then
+        # the app runs local-only (AUR-69, Apps/Pulse/SyncComposition.swift).
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         LD_RUNPATH_SEARCH_PATHS:
