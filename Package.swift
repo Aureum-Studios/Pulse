@@ -24,6 +24,10 @@ let package = Package(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
+        .library(
+            name: "StarterCatalog",
+            targets: ["StarterCatalog"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -58,6 +62,14 @@ let package = Package(
             dependencies: [],
             path: "Sources/SyncAvailability"
         ),
+        // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
+        // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
+        .target(
+            name: "StarterCatalog",
+            dependencies: [],
+            path: "Sources/StarterCatalog",
+            resources: [.process("Resources")]
+        ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
         .target(
@@ -88,6 +100,12 @@ let package = Package(
             name: "SyncAvailabilityTests",
             dependencies: ["SyncAvailability"],
             path: "Tests/SyncAvailabilityTests"
+        ),
+        .testTarget(
+            name: "StarterCatalogTests",
+            dependencies: ["StarterCatalog"],
+            path: "Tests/StarterCatalogTests",
+            resources: [.copy("Fixtures")]
         ),
         // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
