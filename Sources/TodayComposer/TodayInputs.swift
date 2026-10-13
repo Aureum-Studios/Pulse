@@ -93,9 +93,9 @@ public struct TodaySettings: Equatable, Sendable {
   public var maxCardsPerSection: Int?
   /// Cap on cards from one feed within a section. A feed's extra cards overflow, newest first, to
   /// the next later section of the same folder group (`.both`) or of the screen (`.time`/`.folder`);
-  /// the last such section keeps them, so this cap never hides content. `nil` = no cap; values
-  /// below 1 are treated as 1. Applied before ``maxCardsPerSection``.
-  public var maxCardsPerFeedPerSection: Int?
+  /// the last such section keeps them, so this cap never hides content. `nil` = no cap.
+  /// Applied before ``maxCardsPerSection``.
+  public var maxCardsPerFeedPerSection: PerFeedCap?
   /// Include already-read items (default: unread only).
   public var includeRead: Bool
 
@@ -103,7 +103,7 @@ public struct TodaySettings: Equatable, Sendable {
     sectioning: TodaySectioning = .time,
     window: TimeInterval = TodaySettings.defaultWindow,
     maxCardsPerSection: Int? = nil,
-    maxCardsPerFeedPerSection: Int? = nil,
+    maxCardsPerFeedPerSection: PerFeedCap? = nil,
     includeRead: Bool = false
   ) {
     self.maxCardsPerFeedPerSection = maxCardsPerFeedPerSection
@@ -119,4 +119,14 @@ public struct TodaySettings: Equatable, Sendable {
   }
 
   public static let defaultWindow: TimeInterval = 72 * 3600
+}
+
+/// A per-feed, per-section card limit; always at least 1. Invalid input is rejected (`nil`), never
+/// silently repaired, so callers decide how to handle it.
+public struct PerFeedCap: Equatable, Hashable, Sendable {
+  public let value: Int
+  public init?(_ value: Int) {
+    guard value >= 1 else { return nil }
+    self.value = value
+  }
 }

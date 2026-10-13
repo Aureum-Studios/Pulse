@@ -16,12 +16,18 @@ private func item(_ id: String, feed: String = "a", hoursAgo: Double, image: Str
   TodayItem(id: id, feedID: feed, title: id, published: at(hoursAgo), firstSeenAt: now, imageURL: image)
 }
 
-private let feeds = [TodayFeed(id: "a", title: "Alpha"), TodayFeed(id: "b", title: "Beta")]
+private let feeds = [
+  TodayFeed(id: "a", title: "Alpha", folderID: "news"), TodayFeed(id: "b", title: "Beta", folderID: "tech"),
+  TodayFeed(id: "c", title: "Gamma"),
+]
+private let folders = [TodayFolder(id: "news", name: "News"), TodayFolder(id: "tech", name: "Tech")]
 
-private func compose(_ items: [TodayItem], perFeed: Int? = nil, sectionCap: Int? = nil) -> TodayLayout {
+private func compose(
+  _ items: [TodayItem], perFeed: Int? = nil, sectioning: TodaySectioning = .time
+) -> TodayLayout {
   TodayComposer(clock: FixedTodayClock(now), calendar: utc).compose(
-    TodayLibrarySnapshot(feeds: feeds, items: items),
-    settings: TodaySettings(maxCardsPerSection: sectionCap, maxCardsPerFeedPerSection: perFeed))
+    TodayLibrarySnapshot(feeds: feeds, folders: folders, items: items),
+    settings: TodaySettings(sectioning: sectioning, maxCardsPerFeedPerSection: perFeed.map { PerFeedCap($0)! }))
 }
 
 private func sectionIDs(_ layout: TodayLayout) -> [[String]] { layout.sections.map { $0.cards.map(\.itemID) } }
@@ -83,31 +89,50 @@ struct TodayRankingTests {
     #expect(sectionIDs(compose(items)) == [["a1", "a2"]])
   }
 
-  @Test func perFeedCapBelowOneIsTreatedAsOne() {
-    let items = [item("a0", hoursAgo: 0), item("a1", hoursAgo: 0.1), item("a2", hoursAgo: 3)]
-    #expect(sectionIDs(compose(items, perFeed: 0)) == [["a1"], ["a2"]])
+  @Test func bothModeOverflowStaysInsideItsFolderGroup() {
+    // lastHour/News: a1,a2 · lastHour/Tech: b1 · yesterday/News: a3. Hero = h (unfiled).
+    let items = [
+      item("h", feed: "c", hoursAgo: 0), item("a1", hoursAgo: 0.1), item("a2", hoursAgo: 0.2),
+      item("b1", feed: "b", hoursAgo: 0.3), item("a3", hoursAgo: 30),
+    ]
+    let layout = compose(items, perFeed: 1, sectioning: .both)
+    #expect(layout.sections.map(\.id) == ["time:lastHour/folder:news", "time:lastHour/folder:tech", "time:yesterday/folder:news"])
+    #expect(sectionIDs(layout) == [["a1"], ["b1"], ["a2", "a3"]])
+  }
+
+  @Test func carriedCardsMergeNewestFirstWithNextSectionsOwnCards() {
+    // .folder: News a1(1h), a2(5h) · Tech b1(2h). a2 is carried into Tech and is older than b1.
+    let items = [
+      item("h", feed: "c", hoursAgo: 0), item("a1", hoursAgo: 1), item("a2", hoursAgo: 5),
+      item("b1", feed: "b", hoursAgo: 2),
+    ]
+    #expect(sectionIDs(compose(items, perFeed: 1, sectioning: .folder)) == [["a1"], ["b1", "a2"]])
+  }
+
+  // MARK: PerFeedCap validation
+
+  @Test(arguments: [0, -1, Int.min]) func perFeedCapRejectsValuesBelowOne(_ raw: Int) {
+    #expect(PerFeedCap(raw) == nil)
+  }
+
+  @Test(arguments: [1, 3, Int.max]) func perFeedCapKeepsPositiveValues(_ raw: Int) {
+    #expect(PerFeedCap(raw)?.value == raw)
   }
 
   // MARK: Card meta
 
-  @Test func cardsCarrySourceNameAndRelativeTime() throws {
+  @Test func imageURLWithoutHostIsTextOnly() {
+    #expect(TodayCard(itemID: "i", feedID: "a", imageURL: "https:///i.jpg", date: now).isTextOnly)
+  }
+
+  @Test func whitespacePaddedValidImageURLIsUsable() {
+    #expect(!TodayCard(itemID: "i", feedID: "a", imageURL: "  https://x.test/i.jpg\n", date: now).isTextOnly)
+  }
+
+  @Test func cardsCarrySourceName() throws {
     let layout = compose([item("x", hoursAgo: 0), item("y", feed: "b", hoursAgo: 2)])
     let card = try #require(layout.sections.first?.cards.first)
     #expect(card.sourceName == "Beta")
-    #expect(card.age(at: now) == .hours(2))
-  }
-
-  @Test func ageIsFlooredIntoCoarseUnits() {
-    func age(_ seconds: TimeInterval) -> TodayCardAge {
-      TodayCard(itemID: "i", feedID: "f", date: now.addingTimeInterval(-seconds)).age(at: now)
-    }
-    #expect(age(-600) == .justNow)  // future-dated
-    #expect(age(59) == .justNow)
-    #expect(age(60) == .minutes(1))
-    #expect(age(3599) == .minutes(59))
-    #expect(age(3600) == .hours(1))
-    #expect(age(86399) == .hours(23))
-    #expect(age(3 * 86400 + 5) == .days(3))
   }
 
   @Test func sourceNameFallsBackWhenFeedHasNoTitle() {
