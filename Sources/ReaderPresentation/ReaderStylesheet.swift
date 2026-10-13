@@ -1,36 +1,11 @@
 import Foundation
 
-/// Content text direction for the reader document (`<html dir>`).
-public enum TextDirection: String, Sendable, Equatable {
-  case leftToRight = "ltr"
-  case rightToLeft = "rtl"
-  case auto
-
-  /// Direction of the first strong character in the text content (tags ignored).
-  public static func detect(in html: String) -> TextDirection {
-    var inTag = false
-    for scalar in html.unicodeScalars {
-      if scalar == "<" { inTag = true; continue }
-      if scalar == ">" { inTag = false; continue }
-      if inTag { continue }
-      if isRTL(scalar) { return .rightToLeft }
-      if scalar.properties.isAlphabetic { return .leftToRight }
-    }
-    return .auto
-  }
-
-  static func isRTL(_ s: Unicode.Scalar) -> Bool {
-    switch s.value {
-    case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: true
-    default: false
-    }
-  }
-}
-
 /// Shared reader CSS: user text size × Dynamic Type, light/dark, and direction-aware layout.
 public struct ReaderStylesheet: Sendable, Equatable {
   public static let baseBodySize = 17.0
   public static let textSizeRange = 0.5...3.0
+  /// Dynamic Type multiplier bounds (xSmall … AX5 is roughly 0.8 … 3.1).
+  public static let dynamicTypeRange = 0.5...4.0
 
   /// `Settings.textSize` multiplier (1.0 = default).
   public var textSize: Double
@@ -43,8 +18,15 @@ public struct ReaderStylesheet: Sendable, Equatable {
   }
 
   public var baseFontSize: Double {
-    let size = min(max(textSize, Self.textSizeRange.lowerBound), Self.textSizeRange.upperBound)
-    return (Self.baseBodySize * size * max(dynamicTypeScale, 0.1) * 100).rounded() / 100
+    let size = Self.clamped(textSize, to: Self.textSizeRange)
+    let scale = Self.clamped(dynamicTypeScale, to: Self.dynamicTypeRange)
+    return (Self.baseBodySize * size * scale * 100).rounded() / 100
+  }
+
+  /// Non-finite values (NaN, ±infinity) fall back to 1.0; finite ones are clamped to `range`.
+  static func clamped(_ value: Double, to range: ClosedRange<Double>) -> Double {
+    guard value.isFinite else { return 1.0 }
+    return min(max(value, range.lowerBound), range.upperBound)
   }
 
   public var css: String {
@@ -75,48 +57,7 @@ public struct ReaderStylesheet: Sendable, Equatable {
   }
 
   static func format(_ value: Double) -> String {
-    value == value.rounded() ? String(Int(value)) : String(value)
-  }
-}
-
-/// Builds the full HTML document loaded into the reader web view.
-public enum ReaderDocument {
-  /// Scripts are disallowed by CSP as defence in depth (the web view also disables JavaScript).
-  public static let contentSecurityPolicy =
-    "default-src 'none'; img-src https: http: data:; media-src https: http:; style-src 'unsafe-inline'; script-src 'none'; form-action 'none'"
-
-  /// - Parameter body: Already-sanitized HTML (see ``HTMLSanitizer``).
-  public static func html(body: String, baseURL: URL?, direction: TextDirection, stylesheet: ReaderStylesheet) -> String {
-    let base = baseURL.map { "<base href=\"\(HTMLSanitizer.escapeAttribute($0.absoluteString))\">" } ?? ""
-    return """
-      <!DOCTYPE html>
-      <html dir="\(direction.rawValue)">
-      <head>
-      <meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy)">
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      \(base)
-      <style>\(stylesheet.css)</style>
-      </head>
-      <body>\(body)</body>
-      </html>
-      """
-  }
-}
-
-/// Where a tapped link in article content should open.
-public enum ReaderLinkPolicy {
-  public enum Route: Sendable, Equatable {
-    case inAppBrowser
-    case external
-    case ignore
-  }
-
-  public static func route(_ url: URL, preferInApp: Bool) -> Route {
-    switch url.scheme?.lowercased() {
-    case "http", "https": preferInApp ? .inAppBrowser : .external
-    case "mailto", "tel": .external
-    default: .ignore
-    }
+    guard value.isFinite else { return String(baseBodySize) }
+    return value == value.rounded() && abs(value) < 1e9 ? String(Int(value)) : String(value)
   }
 }

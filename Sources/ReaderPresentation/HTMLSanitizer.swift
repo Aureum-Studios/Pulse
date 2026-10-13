@@ -52,32 +52,6 @@ public enum HTMLSanitizer {
     "input", "link", "meta", "base", "embed", "param", "source", "track", "keygen", "option",
   ]
   static let lazySourceAttributes = ["data-src", "data-lazy-src", "data-original", "data-url"]
-  static let trackerHosts = [
-    "doubleclick.net", "google-analytics.com", "pixel.wp.com", "stats.wordpress.com",
-    "pixel.quantserve.com", "feeds.feedblitz.com", "pixel.mathtag.com",
-  ]
-
-  static func safeURL(_ raw: String, baseURL: URL?, schemes: Set<String>) -> URL? {
-    // Browsers ignore ASCII whitespace/control characters inside URLs (`java\tscript:`).
-    let cleaned = String(String.UnicodeScalarView(raw.unicodeScalars.filter { $0.value > 0x20 && $0.value != 0x7F }))
-    guard !cleaned.isEmpty, let url = URL(string: cleaned, relativeTo: baseURL)?.absoluteURL,
-      let scheme = url.scheme?.lowercased(), schemes.contains(scheme)
-    else { return nil }
-    return url
-  }
-
-  static func isTracker(_ url: URL, width: String?, height: String?) -> Bool {
-    if let w = width.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
-      let h = height.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), w <= 1, h <= 1
-    {
-      return true
-    }
-    let host = url.host?.lowercased() ?? ""
-    if trackerHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
-    if host.hasSuffix("feedburner.com"), url.path.contains("/~r/") || url.path.contains("/~ff/") { return true }
-    return false
-  }
-
   // MARK: - Tokenizer
 
   struct Parser {
@@ -185,38 +159,9 @@ public enum HTMLSanitizer {
       if HTMLSanitizer.droppedVoid.contains(name) { return }
       guard let allowed = HTMLSanitizer.allowedAttributes[name] else { return }  // unwrap
 
-      let attrs = Dictionary(attributes, uniquingKeysWith: { a, _ in a })
-      var kept: [(String, String)] = []
-      for key in allowed + HTMLSanitizer.globalAttributes {
-        guard var value = attrs[key] else { continue }
-        switch key {
-        case "href":
-          guard let url = HTMLSanitizer.safeURL(value, baseURL: baseURL, schemes: ["http", "https", "mailto", "tel"]) else { continue }
-          value = url.absoluteString
-        case "src":
-          continue  // handled below for img
-        case "dir":
-          guard ["ltr", "rtl", "auto"].contains(value.lowercased()) else { continue }
-          value = value.lowercased()
-        default: break
-        }
-        kept.append((key, value))
+      guard let kept = HTMLSanitizer.keptAttributes(for: name, allowed: allowed, attributes, baseURL: baseURL) else {
+        return  // e.g. an image with no safe source, or a tracker
       }
-
-      if name == "img" {
-        var candidates: [String] = []
-        if let src = attrs["src"], !src.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("data:") {
-          candidates.append(src)
-        }
-        candidates += HTMLSanitizer.lazySourceAttributes.compactMap { attrs[$0] }
-        let base = baseURL
-        guard let url = candidates.lazy.compactMap({ HTMLSanitizer.safeURL($0, baseURL: base, schemes: ["http", "https"]) }).first,
-          !HTMLSanitizer.isTracker(url, width: attrs["width"], height: attrs["height"])
-        else { return }
-        kept.insert(("src", url.absoluteString), at: 0)
-        kept += [("loading", "lazy"), ("decoding", "async")]
-      }
-
       output += "<" + name
       for (key, value) in kept { output += " \(key)=\"\(HTMLSanitizer.escapeAttribute(value))\"" }
       output += ">"

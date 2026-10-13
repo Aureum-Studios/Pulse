@@ -67,7 +67,7 @@ public struct ReaderWebView {
     #endif
   }
 
-  public func makeCoordinator() -> Coordinator { Coordinator() }
+  @MainActor public func makeCoordinator() -> Coordinator { Coordinator() }
 
   @MainActor func makeWebView(context: Context) -> WKWebView {
     let configuration = WKWebViewConfiguration()
@@ -88,30 +88,37 @@ public struct ReaderWebView {
     // `dynamicTypeSize` is read so SwiftUI re-renders when it changes.
     _ = dynamicTypeSize
     guard context.coordinator.loadedDocument != document else { return }
-    context.coordinator.loadedDocument = document
-    webView.loadHTMLString(document, baseURL: baseURL)
+    context.coordinator.load(document, baseURL: baseURL, in: webView)
   }
 
   @MainActor public final class Coordinator: NSObject, WKNavigationDelegate {
     var parent: ReaderWebView?
     var loadedDocument: String?
+    private var gate = ReaderNavigationGate()
+
+    /// Loads a reader document, registering it with the gate first so its own navigation
+    /// (including `about:blank` when `baseURL` is nil) is allowed.
+    func load(_ document: String, baseURL: URL?, in webView: WKWebView) {
+      loadedDocument = document
+      gate.willLoadDocument()
+      webView.loadHTMLString(document, baseURL: baseURL)
+    }
 
     public func webView(
       _ webView: WKWebView,
       decidePolicyFor navigationAction: WKNavigationAction,
       decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-      // Allow only the initial document load; every other navigation is a link handed off.
-      if navigationAction.navigationType == .other, navigationAction.targetFrame?.isMainFrame != false,
-        loadedDocument != nil, webView.url == nil || navigationAction.request.url == parent?.baseURL
-      {
+      let decision = gate.decide(
+        isLinkActivated: navigationAction.navigationType == .linkActivated,
+        isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true
+      )
+      guard decision != .allow else {
         decisionHandler(.allow)
         return
       }
       decisionHandler(.cancel)
-      guard navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
-        let parent
-      else { return }
+      guard decision == .handOff, let url = navigationAction.request.url, let parent else { return }
       let route = ReaderLinkPolicy.route(url, preferInApp: parent.preferInAppBrowser)
       if route != .ignore { parent.onOpenLink(url, route) }
     }
