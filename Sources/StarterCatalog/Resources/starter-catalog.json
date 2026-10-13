@@ -18,7 +18,10 @@
           "siteURL": "https://www.theverge.com",
           "summary": {
             "en": "Technology, science, and culture news.",
-            "es": "Noticias de tecnología, ciencia y cultura."
+            "es": "Noticias de tecnología, ciencia y cultura.",
+            "fr": "Actualités tech, science et culture.",
+            "de": "Nachrichten zu Technik, Wissenschaft und Kultur.",
+            "pt-BR": "Notícias de tecnologia, ciência e cultura."
           }
         },
         {
@@ -27,7 +30,10 @@
           "siteURL": "https://arstechnica.com",
           "summary": {
             "en": "In-depth tech news and analysis.",
-            "es": "Noticias y análisis tecnológicos en profundidad."
+            "es": "Noticias y análisis tecnológicos en profundidad.",
+            "fr": "Actualités et analyses tech approfondies.",
+            "de": "Ausführliche Tech-News und Analysen.",
+            "pt-BR": "Notícias e análises de tecnologia em profundidade."
           }
         },
         {
@@ -36,7 +42,10 @@
           "siteURL": "https://daringfireball.net",
           "summary": {
             "en": "John Gruber on Apple and technology.",
-            "es": "John Gruber sobre Apple y tecnología."
+            "es": "John Gruber sobre Apple y tecnología.",
+            "fr": "John Gruber sur Apple et la technologie.",
+            "de": "John Gruber über Apple und Technik.",
+            "pt-BR": "John Gruber sobre a Apple e tecnologia."
           }
         }
       ]
@@ -58,7 +67,10 @@
           "siteURL": "https://www.nasa.gov",
           "summary": {
             "en": "News releases from NASA.",
-            "es": "Comunicados de prensa de la NASA."
+            "es": "Comunicados de prensa de la NASA.",
+            "fr": "Communiqués de presse de la NASA.",
+            "de": "Pressemitteilungen der NASA.",
+            "pt-BR": "Comunicados de imprensa da NASA."
           }
         },
         {
@@ -67,7 +79,10 @@
           "siteURL": "https://www.quantamagazine.org",
           "summary": {
             "en": "Mathematics, physics, biology and computer science.",
-            "es": "Matemáticas, física, biología e informática."
+            "es": "Matemáticas, física, biología e informática.",
+            "fr": "Mathématiques, physique, biologie et informatique.",
+            "de": "Mathematik, Physik, Biologie und Informatik.",
+            "pt-BR": "Matemática, física, biologia e ciência da computação."
           }
         },
         {
@@ -76,7 +91,10 @@
           "siteURL": "https://arstechnica.com",
           "summary": {
             "en": "In-depth tech news and analysis.",
-            "es": "Noticias y análisis tecnológicos en profundidad."
+            "es": "Noticias y análisis tecnológicos en profundidad.",
+            "fr": "Actualités et analyses tech approfondies.",
+            "de": "Ausführliche Tech-News und Analysen.",
+            "pt-BR": "Notícias e análises de tecnologia em profundidade."
           }
         }
       ]
@@ -98,7 +116,10 @@
           "siteURL": "https://www.smashingmagazine.com",
           "summary": {
             "en": "Web design and development.",
-            "es": "Diseño y desarrollo web."
+            "es": "Diseño y desarrollo web.",
+            "fr": "Conception et développement web.",
+            "de": "Webdesign und -entwicklung.",
+            "pt-BR": "Design e desenvolvimento web."
           }
         },
         {
@@ -107,7 +128,10 @@
           "siteURL": "https://alistapart.com",
           "summary": {
             "en": "Design, development, and meaning of web content.",
-            "es": "Diseño, desarrollo y sentido del contenido web."
+            "es": "Diseño, desarrollo y sentido del contenido web.",
+            "fr": "Conception, développement et sens du contenu web.",
+            "de": "Design, Entwicklung und Bedeutung von Webinhalten.",
+            "pt-BR": "Design, desenvolvimento e significado do conteúdo web."
           }
         }
       ]
@@ -129,7 +153,10 @@
           "siteURL": "https://www.swift.org",
           "summary": {
             "en": "News from the Swift project.",
-            "es": "Novedades del proyecto Swift."
+            "es": "Novedades del proyecto Swift.",
+            "fr": "Actualités du projet Swift.",
+            "de": "Neuigkeiten aus dem Swift-Projekt.",
+            "pt-BR": "Novidades do projeto Swift."
           }
         },
         {
@@ -138,7 +165,10 @@
           "siteURL": "https://www.swiftbysundell.com",
           "summary": {
             "en": "Articles and tips on Swift development.",
-            "es": "Artículos y consejos sobre desarrollo en Swift."
+            "es": "Artículos y consejos sobre desarrollo en Swift.",
+            "fr": "Articles et astuces sur le développement Swift.",
+            "de": "Artikel und Tipps zur Swift-Entwicklung.",
+            "pt-BR": "Artigos e dicas sobre desenvolvimento em Swift."
           }
         },
         {
@@ -147,7 +177,10 @@
           "siteURL": "https://github.blog",
           "summary": {
             "en": "Updates and engineering stories from GitHub.",
-            "es": "Novedades e historias de ingeniería de GitHub."
+            "es": "Novedades e historias de ingeniería de GitHub.",
+            "fr": "Nouveautés et récits d'ingénierie de GitHub.",
+            "de": "Neuigkeiten und Engineering-Geschichten von GitHub.",
+            "pt-BR": "Novidades e histórias de engenharia do GitHub."
           }
         }
       ]
@@ -169,7 +202,10 @@
           "siteURL": "https://www.bbc.com/news/world",
           "summary": {
             "en": "International news from the BBC.",
-            "es": "Noticias internacionales de la BBC."
+            "es": "Noticias internacionales de la BBC.",
+            "fr": "Actualité internationale de la BBC.",
+            "de": "Internationale Nachrichten der BBC.",
+            "pt-BR": "Notícias internacionais da BBC."
           }
         },
         {
@@ -178,7 +214,10 @@
           "siteURL": "https://www.npr.org",
           "summary": {
             "en": "Top stories from NPR.",
-            "es": "Principales noticias de NPR."
+            "es": "Principales noticias de NPR.",
+            "fr": "Les principaux titres de NPR.",
+            "de": "Top-Meldungen von NPR.",
+            "pt-BR": "Principais notícias da NPR."
           }
         }
       ]

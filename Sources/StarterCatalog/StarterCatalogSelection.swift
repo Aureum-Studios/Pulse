@@ -6,7 +6,8 @@ public struct StarterCatalogSelection: Equatable, Sendable {
   public let catalog: StarterCatalog
   /// Selected category ids, kept in catalog order.
   public private(set) var selectedCategoryIDs: [StarterCategory.ID] = []
-  /// Individual feeds the user unticked while previewing (keyed by `StarterFeed.id`).
+  /// Individual feeds the user unticked while previewing (keyed by normalized `StarterFeed.id`).
+  /// Unticking is **global**: a feed listed in several categories is excluded from all of them.
   public private(set) var excludedFeedIDs: Set<StarterFeed.ID> = []
 
   public init(catalog: StarterCatalog) {

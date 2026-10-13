@@ -169,3 +169,123 @@ struct StarterCatalogSelectionTests {
     #expect(selection.feedsToSubscribe.map(\.title) == ["Beta One", "Shared"])
   }
 }
+
+// MARK: - Review r1 fixes
+
+private func oneCategory(feeds: String, name: String = #"{"en":"A"}"#, id: String = "a") -> Data {
+  catalogJSON(#"{"schemaVersion":1,"categories":[{"id":"\#(id)","name":\#(name),"feeds":[\#(feeds)]}]}"#)
+}
+
+struct StarterFeedIdentityTests {
+  @Test(arguments: [
+    ("https://Example.COM/feed", "https://example.com/feed"),  // host case
+    ("HTTPS://example.com/feed", "https://example.com/feed"),  // scheme case
+    ("https://example.com/feed/", "https://example.com/feed"),  // trailing slash
+    ("https://example.com/feed//", "https://example.com/feed"),
+    ("https://example.com/", "https://example.com"),
+    ("https://example.com:443/feed", "https://example.com/feed"),  // default port
+    ("http://example.com:80/feed", "http://example.com/feed"),
+    ("https://example.com:8443/feed", "https://example.com:8443/feed"),  // non-default port kept
+    ("https://example.com/feed#top", "https://example.com/feed"),  // fragment
+    ("https://example.com/Feed?x=1", "https://example.com/Feed?x=1"),  // path/query case kept
+  ])
+  func normalizesLikeFeedURLNormalizer(_ raw: String, _ expected: String) throws {
+    let feed = StarterFeed(feedURL: try #require(URL(string: raw)), title: "t")
+    #expect(feed.id == expected)
+  }
+
+  @Test
+  func selectionDedupesEquivalentURLsAcrossCategories() throws {
+    let catalog = try StarterCatalogDecoder.decode(catalogJSON(#"""
+      {"schemaVersion":1,"categories":[
+        {"id":"a","name":{"en":"A"},"feeds":[{"title":"X","feedURL":"https://Example.com:443/feed/#top"}]},
+        {"id":"b","name":{"en":"B"},"feeds":[{"title":"X","feedURL":"https://example.com/feed"}]}]}
+      """#))
+    var selection = StarterCatalogSelection(catalog: catalog)
+    selection.select("a")
+    selection.select("b")
+    #expect(selection.feedsToSubscribe.count == 1)
+    // Unticking is global across categories.
+    selection.setIncluded(false, feed: try #require(selection.preview("b").first))
+    #expect(selection.feedsToSubscribe.isEmpty)
+  }
+
+  @Test(arguments: [
+    #"{"title":"t","feedURL":"https://example.com/feed"},{"title":"u","feedURL":"https://EXAMPLE.com/feed/"}"#,
+    #"{"title":"t","feedURL":"https://example.com/feed"},{"title":"u","feedURL":"https://example.com:443/feed#x"}"#,
+  ])
+  func decoderRejectsEquivalentDuplicatesInOneCategory(_ feeds: String) {
+    #expect(throws: StarterCatalogError.self) { try StarterCatalogDecoder.decode(oneCategory(feeds: feeds)) }
+  }
+}
+
+struct LocalizedTextFallbackOrderTests {
+  @Test(arguments: [
+    ("pt_PT", "Brasil"),  // only pt-BR exists → same language beats English
+    ("pt", "Brasil"),
+    ("zh_Hant_TW", "Hant"),  // script honored
+    ("zh_Hant", "Hant"),
+    ("zh_Hans_CN", "Hans"),
+    ("ja_JP", "English"),
+  ])
+  func fallbackOrder(_ identifier: String, _ expected: String) {
+    let text = LocalizedText([
+      "en": "English", "pt-BR": "Brasil", "zh-Hant": "Hant", "zh-Hans-CN": "Hans", "zh-Hans": "Hans-alpha",
+    ])
+    #expect(text.resolved(for: Locale(identifier: identifier)) == expected)
+  }
+
+  @Test
+  func sameLanguageFallbackIsDeterministic() {
+    let text = LocalizedText(["en": "E", "pt-PT": "PT", "pt-BR": "BR", "pt-AO": "AO"])
+    #expect(text.resolved(for: Locale(identifier: "pt_MZ")) == "AO")
+    #expect(text.resolved(for: Locale(identifier: "pt_PT")) == "PT")
+  }
+
+  @Test
+  func scriptCandidatesPreferSameScriptOverOtherScript() {
+    let text = LocalizedText(["en": "E", "zh-Hans": "S", "zh-Hant-HK": "T-HK"])
+    #expect(text.resolved(for: Locale(identifier: "zh_Hant_TW")) == "T-HK")
+  }
+}
+
+struct StarterCatalogStrictValidationTests {
+  @Test(arguments: [
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f"}"#, id: "   "),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f"}"#, name: #"{"en":"  "}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f"}"#, name: #"{"en":"A","es":" "}"#),
+    oneCategory(feeds: #"{"title":"","feedURL":"https://x.example/f"}"#),
+    oneCategory(feeds: #"{"title":" \n","feedURL":"https://x.example/f"}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"http://x.example/f"}"#),  // https only
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","siteURL":"not a url"}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","siteURL":"ftp://x.example"}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","siteURL":"/relative"}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","siteURL":""}"#),
+    oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","summary":{"en":" "}}"#),
+  ])
+  func rejects(_ data: Data) {
+    #expect {
+      try StarterCatalogDecoder.decode(data)
+    } throws: { error in
+      if case .malformed = error as? StarterCatalogError { return true }
+      return false
+    }
+  }
+
+  @Test
+  func acceptsValidHTTPSiteURL() throws {
+    let catalog = try StarterCatalogDecoder.decode(
+      oneCategory(feeds: #"{"title":"t","feedURL":"https://x.example/f","siteURL":"http://x.example"}"#))
+    #expect(catalog.categories[0].feeds[0].siteURL == URL(string: "http://x.example"))
+  }
+
+  @Test
+  func bundledPackSummariesCoverAllCategoryLanguages() async throws {
+    let catalog = try await BundledStarterCatalogProvider().loadCatalog()
+    for feed in catalog.categories.flatMap(\.feeds) {
+      let summary = try #require(feed.summary)
+      #expect(Set(summary.translations.keys) == ["en", "es", "fr", "de", "pt-BR"])
+      #expect(feed.feedURL.scheme == "https")
+    }
+  }
+}

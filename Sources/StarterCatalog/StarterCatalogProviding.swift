@@ -6,13 +6,6 @@ public protocol StarterCatalogProviding: Sendable {
   func loadCatalog() async throws -> StarterCatalog
 }
 
-public enum StarterCatalogError: Error, Equatable, Sendable {
-  case resourceMissing(String)
-  case unsupportedSchemaVersion(Int)
-  case malformed(String)
-  case empty
-}
-
 /// Loads the static pack shipped in the package bundle (`Resources/starter-catalog.json`).
 public struct BundledStarterCatalogProvider: StarterCatalogProviding {
   public static let defaultResourceName = "starter-catalog"

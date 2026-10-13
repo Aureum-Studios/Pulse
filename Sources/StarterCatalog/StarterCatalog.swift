@@ -7,8 +7,8 @@ import Foundation
 /// `StarterCatalogProviding` and can reuse `StarterCatalogDecoder` (same wire format).
 public struct StarterCatalog: Equatable, Sendable {
   /// Wire-format version. Decoders reject versions they don't understand.
-  public var schemaVersion: Int
-  public var categories: [StarterCategory]
+  public let schemaVersion: Int
+  public let categories: [StarterCategory]
 
   public init(schemaVersion: Int = StarterCatalogDecoder.supportedSchemaVersion, categories: [StarterCategory]) {
     self.schemaVersion = schemaVersion
@@ -22,12 +22,12 @@ public struct StarterCatalog: Equatable, Sendable {
 
 public struct StarterCategory: Identifiable, Equatable, Sendable {
   /// Stable, non-localized identifier (e.g. `"technology"`).
-  public var id: String
+  public let id: String
   /// Localized display name; resolve with `name.resolved(for:)`.
-  public var name: LocalizedText
+  public let name: LocalizedText
   /// SF Symbol name for the category tile.
-  public var symbol: String?
-  public var feeds: [StarterFeed]
+  public let symbol: String?
+  public let feeds: [StarterFeed]
 
   public init(id: String, name: LocalizedText, symbol: String? = nil, feeds: [StarterFeed]) {
     self.id = id
@@ -43,16 +43,19 @@ public struct StarterCategory: Identifiable, Equatable, Sendable {
 }
 
 public struct StarterFeed: Identifiable, Hashable, Sendable {
-  /// Feed URL string; also the identity used to de-duplicate across categories.
-  public var id: String { feedURL.absoluteString }
-  public var feedURL: URL
-  public var siteURL: URL?
+  /// Normalized feed URL: the same identity rules as `FeedFetching.FeedURLNormalizer`
+  /// (lowercased scheme/host, no fragment, no default port, no trailing slash), so
+  /// `https://Example.com/feed/` and `https://example.com/feed` are the same feed.
+  public let id: String
+  public let feedURL: URL
+  public let siteURL: URL?
   /// Publisher name (proper noun, not localized).
-  public var title: String
+  public let title: String
   /// Optional localized one-line description for previews.
-  public var summary: LocalizedText?
+  public let summary: LocalizedText?
 
   public init(feedURL: URL, siteURL: URL? = nil, title: String, summary: LocalizedText? = nil) {
+    self.id = StarterFeedIdentity.normalize(feedURL)
     self.feedURL = feedURL
     self.siteURL = siteURL
     self.title = title
