@@ -140,3 +140,36 @@ struct TodayComposerR2Tests {
     #expect(card.style == .standard && card.isUnread)
   }
 }
+
+// AUR-28 r3: invalid windows fall back to the default window; cap of 0.
+struct TodayComposerR3Tests {
+  private let now = ISO8601DateFormatter().date(from: "2026-10-12T15:00:00Z")!
+
+  private func ids(window: TimeInterval) -> Set<String> {
+    let feeds = [TodayFeed(id: "f1")]
+    let items = [71.0, 73.0].map { h in
+      TodayItem(id: "\(Int(h))h", feedID: "f1", published: now - h * 3600, firstSeenAt: now - h * 3600)
+    }
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let layout = TodayComposer.compose(TodayLibrarySnapshot(feeds: feeds, items: items),
+                                       settings: TodaySettings(window: window), now: now, calendar: utc)
+    return Set(layout.allCards.map(\.itemID))
+  }
+
+  @Test func zeroWindowFallsBackToDefault() { #expect(ids(window: 0) == ["71h"]) }
+  @Test func negativeWindowFallsBackToDefault() { #expect(ids(window: -3600) == ["71h"]) }
+  @Test(arguments: [TimeInterval.nan, .infinity, -.infinity])
+  func nonFiniteWindowFallsBackToDefault(_ w: TimeInterval) { #expect(ids(window: w) == ["71h"]) }
+  @Test func validWindowIsUsedAsIs() { #expect(ids(window: 80 * 3600) == ["71h", "73h"]) }
+
+  @Test func zeroCapShowsNoCardsButReportsHiddenCount() {
+    let feeds = [TodayFeed(id: "f1")]
+    let items = (1...3).map { TodayItem(id: "i\($0)", feedID: "f1", published: now - Double($0) * 60, firstSeenAt: now - Double($0) * 60) }
+    let layout = TodayComposer.compose(TodayLibrarySnapshot(feeds: feeds, items: items),
+                                       settings: TodaySettings(maxCardsPerSection: 0), now: now, calendar: .current)
+    #expect(layout.hero?.itemID == "i1")
+    #expect(layout.sections.map(\.cards.count) == [0])
+    #expect(layout.sections.map(\.hiddenCount) == [2])
+  }
+}

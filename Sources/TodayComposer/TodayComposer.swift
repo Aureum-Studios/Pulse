@@ -5,8 +5,9 @@ import Foundation
 /// Rules:
 /// - **Effective date** = ``TodayItem/effectiveDate``: `min(published ?? updatedAt ?? firstSeenAt,
 ///   firstSeenAt)`, exactly SyncStore's `ReadState.coverageDate`.
-/// - Candidates: items of a known feed whose effective date is `>= now - settings.window`
-///   (inclusive), unread unless `includeRead`. Sorted newest first, ties by id ascending.
+/// - Candidates: items of a known feed whose effective date is `>= now - settings.effectiveWindow`
+///   (inclusive; an invalid window falls back to the default), unread unless `includeRead`.
+///   Sorted newest first, ties by id ascending.
 /// - **Hero** (``pickHero(_:)``): the newest candidate with a non-empty `imageURL`; if no candidate
 ///   has one, the newest candidate overall. Not repeated in sections.
 /// - Sections (empty sections omitted), ordered by ``TodaySectionOrdering``:
@@ -33,7 +34,7 @@ public struct TodayComposer: Sendable {
     guard !snapshot.feeds.isEmpty else { return .empty(.noFeeds, at: now) }
     let feeds = Dictionary(snapshot.feeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-    let inWindow = itemsInWindow(snapshot.items, feeds: feeds, cutoff: now.addingTimeInterval(-settings.window))
+    let inWindow = itemsInWindow(snapshot.items, feeds: feeds, cutoff: now.addingTimeInterval(-settings.effectiveWindow))
     guard !inWindow.isEmpty else { return .empty(.noItems, at: now) }
 
     let cards = inWindow
@@ -77,37 +78,6 @@ public struct TodayComposer: Sendable {
     var hero = rest.remove(at: index)
     hero.style = .hero
     return (hero, rest)
-  }
-}
-
-/// Groups non-hero cards into ordered, capped sections.
-struct SectionGrouper {
-  var sectioning: TodaySectioning
-  var bucketer: TodayTimeBucketer
-  var feeds: [String: TodayFeed]
-  var folders: [String: TodayFolder]
-
-  func sections(for cards: [TodayCard], cap: Int?) -> [TodaySection] {
-    // Dictionary(grouping:) keeps each group's cards in their (newest-first) input order.
-    Dictionary(grouping: cards, by: kind(for:))
-      .sorted { TodaySectionOrdering.precedes($0.key, $1.key) }
-      .map { kind, cards in
-        let limit = cap.map { max(0, $0) } ?? cards.count
-        return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCount: max(0, cards.count - limit))
-      }
-  }
-
-  func kind(for card: TodayCard) -> TodaySectionKind {
-    switch sectioning {
-    case .time: .time(bucketer.bucket(for: card.date))
-    case .folder: folderKind(for: card)
-    case .both: .timeAndFolder(bucketer.bucket(for: card.date), folderKind(for: card))
-    }
-  }
-
-  func folderKind(for card: TodayCard) -> TodaySectionKind {
-    guard let id = feeds[card.feedID]?.folderID, let folder = folders[id] else { return .unfiled }
-    return .folder(id: folder.id, name: folder.name)
   }
 }
 

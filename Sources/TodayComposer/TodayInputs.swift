@@ -84,9 +84,12 @@ public enum TodaySectioning: String, Codable, Sendable, CaseIterable {
 public struct TodaySettings: Equatable, Sendable {
   public var sectioning: TodaySectioning
   /// How far back Today looks, in seconds.
-  /// Must be > 0.
+  /// Zero, negative or non-finite values are treated as ``defaultWindow`` (see ``effectiveWindow``);
+  /// they never crash, since this may come from synced or persisted settings.
   public var window: TimeInterval
   /// Cap on cards per section; the rest is reported as ``TodaySection/hiddenCount``. `nil` = no cap.
+  /// Negative values clamp to 0. A cap of 0 keeps each section with no cards, reporting all of its
+  /// cards in `hiddenCount` (a "counts only" layout); the hero is unaffected.
   public var maxCardsPerSection: Int?
   /// Include already-read items (default: unread only).
   public var includeRead: Bool
@@ -97,11 +100,15 @@ public struct TodaySettings: Equatable, Sendable {
     maxCardsPerSection: Int? = nil,
     includeRead: Bool = false
   ) {
-    precondition(window > 0, "TodaySettings.window must be > 0")
     self.sectioning = sectioning
     self.window = window
     self.maxCardsPerSection = maxCardsPerSection
     self.includeRead = includeRead
+  }
+
+  /// ``window`` if it is finite and > 0, otherwise ``defaultWindow``. The composer uses only this.
+  public var effectiveWindow: TimeInterval {
+    window.isFinite && window > 0 ? window : Self.defaultWindow
   }
 
   public static let defaultWindow: TimeInterval = 72 * 3600
