@@ -33,6 +33,10 @@ let package = Package(
             targets: ["StarterCatalog"]
         ),
         .library(
+            name: "RefreshCoordinator",
+            targets: ["RefreshCoordinator"]
+        ),
+        .library(
             name: "TodayComposer",
             targets: ["TodayComposer"]
         ),
@@ -77,6 +81,14 @@ let package = Package(
             name: "FeedHealth",
             dependencies: [],
             path: "Sources/FeedHealth"
+        ),
+        // Refresh triggers + bounded, failure-isolated batch refresh (AUR-37). Depends only on
+        // FeedHealth; the fetch itself and the per-host limiter are injected, so it builds and
+        // tests on Linux. BGTaskScheduler / NSBackgroundActivityScheduler glue is `#if`-gated.
+        .target(
+            name: "RefreshCoordinator",
+            dependencies: ["FeedHealth"],
+            path: "Sources/RefreshCoordinator"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -123,6 +135,11 @@ let package = Package(
             name: "FeedHealthTests",
             dependencies: ["FeedHealth"],
             path: "Tests/FeedHealthTests"
+        ),
+        .testTarget(
+            name: "RefreshCoordinatorTests",
+            dependencies: ["RefreshCoordinator", "FeedHealth"],
+            path: "Tests/RefreshCoordinatorTests"
         ),
         .testTarget(
             name: "SyncAvailabilityTests",

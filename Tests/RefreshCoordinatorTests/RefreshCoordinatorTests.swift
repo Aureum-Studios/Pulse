@@ -1,0 +1,127 @@
+import FeedHealth
+import Foundation
+import Testing
+@testable import RefreshCoordinator
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func makeCoordinator(
+  _ refresher: FakeFeedRefresher,
+  feeds list: [RefreshFeed],
+  store: FakeHealthStore = FakeHealthStore(),
+  maxConcurrent: Int = 4,
+  permit: RefreshCoordinator.Permit? = nil,
+  now: Date = t0
+) -> RefreshCoordinator {
+  RefreshCoordinator(
+    feeds: { list },
+    refresher: refresher,
+    healthStore: store,
+    configuration: .init(maxConcurrentFeeds: maxConcurrent),
+    classify: { ($0 as? FakeError).map { _ in .timeout } ?? .other },
+    permit: permit,
+    now: { now }
+  )
+}
+
+struct RefreshCoordinatorTests {
+  @Test func oneFailingFeedDoesNotAbortTheBatch() async {
+    let r = FakeFeedRefresher(failing: ["b"])
+    let store = FakeHealthStore()
+    let c = makeCoordinator(r, feeds: feeds("a", "b", "c", "d"), store: store)
+    let report = await c.refresh(.launch)
+    #expect(Set(await r.calls) == ["a", "b", "c", "d"])
+    #expect(report.succeeded == ["a", "c", "d"])
+    #expect(report.failed.keys.sorted() == ["b"])
+    #expect(report.failed["b"] == .timeout)
+    #expect(store.health(for: "b").consecutiveFailures == 1)
+    #expect(store.health(for: "a").lastSuccessAt == t0)
+  }
+
+  @Test func neverExceedsMaxConcurrentFeeds() async {
+    let r = FakeFeedRefresher(gated: true)
+    let c = makeCoordinator(r, feeds: feeds("a", "b", "c", "d", "e", "f", "g"), maxConcurrent: 3)
+    let run = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await r.waitingCount == 3 })
+    // Give the scheduler a chance to (incorrectly) start more.
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await r.inFlight == 3)
+    await r.releaseAll()
+    let report = await run.value
+    #expect(report.succeeded.count == 7)
+    #expect(await r.maxInFlight == 3)
+  }
+
+  @Test func everyFeedRunsThroughTheInjectedPermit() async {
+    let seen = LockedBox<[URL]>([])
+    let r = FakeFeedRefresher()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), permit: { url, op in
+      seen.mutate { $0.append(url) }
+      await op()
+    })
+    _ = await c.refresh(.launch)
+    #expect(Set(seen.value.map(\.host!)) == ["a.example", "b.example"])
+  }
+
+  @Test func automaticTriggersSkipFeedsInBackoffButRetryNowDoesNot() async {
+    let store = FakeHealthStore()
+    var h = FeedHealth()
+    FeedHealthTracker().recordFailure(&h, .timeout, at: t0)  // next attempt t0 + 15 min
+    store.setHealth(h, for: "b")
+    let r = FakeFeedRefresher()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), store: store)
+
+    for trigger in [RefreshTrigger.launch, .pullToRefresh, .backgroundTask, .macTimer] {
+      let report = await c.refresh(trigger)
+      #expect(report.skippedForBackoff == ["b"], "\(trigger)")
+    }
+    #expect(!(await r.calls).contains("b"))
+
+    let retry = await c.refresh(.retryNow(feedID: "b"))
+    #expect(retry.succeeded == ["b"])
+    #expect(await r.calls.last == "b")
+    #expect(store.health(for: "b").isHealthy)
+  }
+
+  @Test func overlappingTriggersCoalesceIntoOneBatch() async {
+    let r = FakeFeedRefresher(gated: true)
+    let c = makeCoordinator(r, feeds: feeds("a", "b"))
+    let first = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 2 })
+    let second = Task { await c.refresh(.pullToRefresh) }
+    for _ in 0..<20 { await Task.yield() }
+    await r.releaseAll()
+    let (r1, r2) = await (first.value, second.value)
+    #expect(r1 == r2)
+    #expect(await r.calls.count == 2)
+  }
+
+  @Test func cancellationStopsUnstartedFeedsWithoutRecordingFailures() async {
+    let r = FakeFeedRefresher(gated: true)
+    let store = FakeHealthStore()
+    let c = makeCoordinator(r, feeds: feeds("a", "b", "c"), store: store, maxConcurrent: 1)
+    let run = Task { await c.refresh(.backgroundTask) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    run.cancel()
+    await r.releaseAll()
+    let report = await run.value
+    #expect(report.wasCancelled)
+    #expect(await r.calls == ["a"])
+    #expect(report.failed.isEmpty)
+    #expect(["a", "b", "c"].allSatisfy { store.health(for: $0).consecutiveFailures == 0 })
+  }
+
+  @Test func emptyLibraryIsANoOp() async {
+    let r = FakeFeedRefresher()
+    let report = await makeCoordinator(r, feeds: []).refresh(.launch)
+    #expect(report.succeeded.isEmpty && report.failed.isEmpty && !report.wasCancelled)
+  }
+}
+
+final class LockedBox<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var _value: T
+  init(_ v: T) { _value = v }
+  var value: T { lock.withLock { _value } }
+  func mutate(_ f: (inout T) -> Void) { lock.withLock { f(&_value) } }
+}

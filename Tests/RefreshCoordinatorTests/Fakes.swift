@@ -1,0 +1,68 @@
+import FeedHealth
+import Foundation
+@testable import RefreshCoordinator
+
+struct FakeError: Error, Equatable { let tag: String }
+
+/// Records calls and lets each feed succeed, fail, or block until released.
+actor FakeFeedRefresher: FeedRefreshing {
+  private(set) var calls: [String] = []
+  private(set) var inFlight = 0
+  private(set) var maxInFlight = 0
+  private var failing: Set<String> = []
+  private var gate: [CheckedContinuation<Void, Never>] = []
+  private var gated = false
+
+  init(failing: Set<String> = [], gated: Bool = false) {
+    self.failing = failing
+    self.gated = gated
+  }
+
+  func refresh(_ feed: RefreshFeed) async throws {
+    calls.append(feed.id)
+    inFlight += 1
+    maxInFlight = max(maxInFlight, inFlight)
+    defer { inFlight -= 1 }
+    if gated {
+      await withCheckedContinuation { gate.append($0) }
+    } else {
+      await Task.yield()
+    }
+    try Task.checkCancellation()
+    if failing.contains(feed.id) { throw FakeError(tag: feed.id) }
+  }
+
+  var waitingCount: Int { gate.count }
+
+  func releaseAll() {
+    gated = false
+    let g = gate
+    gate = []
+    g.forEach { $0.resume() }
+  }
+}
+
+final class FakeHealthStore: RefreshHealthStoring, @unchecked Sendable {
+  private let lock = NSLock()
+  private var records: [String: FeedHealth] = [:]
+  func health(for feedID: String) -> FeedHealth {
+    lock.withLock { records[feedID] ?? FeedHealth() }
+  }
+  func setHealth(_ health: FeedHealth, for feedID: String) {
+    lock.withLock { records[feedID] = health }
+  }
+}
+
+func feeds(_ ids: String...) -> [RefreshFeed] {
+  ids.map { RefreshFeed(id: $0, url: URL(string: "https://\($0).example/feed")!) }
+}
+
+/// Polls until `condition` holds (bounded) so tests don't depend on scheduling luck.
+func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
+  for _ in 0..<2000 {
+    if await condition() { return true }
+    await Task.yield()
+    try? await Task.sleep(nanoseconds: 1_000_000)
+  }
+  return false
+}

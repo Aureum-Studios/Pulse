@@ -1,0 +1,82 @@
+import FeedHealth
+import Foundation
+
+/// What asked for a refresh (stories 92–95). Automatic triggers respect FeedHealth backoff;
+/// `retryNow` (banner button) refreshes just that feed and ignores backoff.
+public enum RefreshTrigger: Sendable, Equatable {
+  case launch
+  case pullToRefresh
+  /// iOS/iPadOS `BGAppRefreshTask`, or macOS `NSBackgroundActivityScheduler`.
+  case backgroundTask
+  /// macOS in-app timer while a window is open.
+  case macTimer
+  case retryNow(feedID: String)
+}
+
+/// The minimum the coordinator needs to know about a subscribed feed.
+public struct RefreshFeed: Sendable, Equatable, Hashable {
+  public let id: String
+  public let url: URL
+  public init(id: String, url: URL) {
+    self.id = id
+    self.url = url
+  }
+}
+
+/// Fetches, parses and persists one feed. The app conforms this over `FeedFetchingClient` +
+/// SyncStore; tests use a fake. Throwing marks only this feed as failed.
+public protocol FeedRefreshing: Sendable {
+  func refresh(_ feed: RefreshFeed) async throws
+}
+
+/// Device-local FeedHealth persistence (health does not sync).
+public protocol RefreshHealthStoring: Sendable {
+  func health(for feedID: String) -> FeedHealth
+  func setHealth(_ health: FeedHealth, for feedID: String)
+}
+
+/// Thread-safe in-memory store; fine for previews and until persistence lands.
+public final class InMemoryRefreshHealthStore: RefreshHealthStoring, @unchecked Sendable {
+  private let lock = NSLock()
+  private var records: [String: FeedHealth] = [:]
+  public init() {}
+  public func health(for feedID: String) -> FeedHealth {
+    lock.withLock { records[feedID] ?? FeedHealth() }
+  }
+  public func setHealth(_ health: FeedHealth, for feedID: String) {
+    lock.withLock { records[feedID] = health }
+  }
+}
+
+/// Outcome of one batch. Failures are per feed; the batch itself never throws.
+public struct RefreshReport: Sendable, Equatable {
+  public var trigger: RefreshTrigger
+  public var succeeded: Set<String> = []
+  public var failed: [String: FeedFailureClass] = [:]
+  public var skippedForBackoff: Set<String> = []
+  /// Cancelled (e.g. background task expired) before every due feed finished.
+  public var wasCancelled = false
+
+  public init(trigger: RefreshTrigger) { self.trigger = trigger }
+}
+
+/// User-selectable refresh interval. It is only a *request* to the OS: on iOS it becomes
+/// `BGAppRefreshTaskRequest.earliestBeginDate` (the system decides when, if ever, to run);
+/// on macOS it drives the in-app timer and the background-activity scheduler's interval.
+public enum RefreshInterval: String, Sendable, CaseIterable, Codable {
+  case every15Minutes, every30Minutes, hourly, every4Hours, manualOnly
+
+  public var seconds: TimeInterval? {
+    switch self {
+    case .every15Minutes: 15 * 60
+    case .every30Minutes: 30 * 60
+    case .hourly: 60 * 60
+    case .every4Hours: 4 * 60 * 60
+    case .manualOnly: nil
+    }
+  }
+
+  public func earliestBeginDate(after now: Date) -> Date? {
+    seconds.map { now.addingTimeInterval($0) }
+  }
+}
