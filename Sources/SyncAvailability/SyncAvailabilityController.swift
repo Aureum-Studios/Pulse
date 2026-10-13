@@ -122,6 +122,9 @@ public final class SyncAvailabilityController {
     try await runPass().get()
   }
 
+  /// Callers currently waiting on the running pass (tests use it to join deterministically).
+  var joinedWaiterCount: Int { passWaiters.count }
+
   private func joinRunningPass() async -> PassResult {
     await withCheckedContinuation { passWaiters.append($0) }
   }
@@ -248,8 +251,14 @@ public final class SyncAvailabilityController {
 
   /// Runs a pass now, or asks the running pass to go round again.
   private func syncIfPossible() async {
-    if isSyncing, baseState().canSync {
-      needsAnotherPass = true
+    // Never enter runPass() while a pass runs, whatever canSync says (r4 B4): the running pass
+    // re-checks availability before each round, so here we only flag or refresh the state.
+    if isSyncing {
+      if baseState().canSync {
+        needsAnotherPass = true
+      } else {
+        recomputeState()
+      }
       return
     }
     await runPass()

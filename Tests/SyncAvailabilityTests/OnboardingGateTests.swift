@@ -117,7 +117,7 @@ struct OnboardingGateTests {
       do { try await phone.controller.confirmSyncRound(); return nil } catch { return error as? SyncFailureKind }
     }
     let gate = Task { await decide(phone) }
-    await Task.yield()
+    try await eventually { phone.controller.joinedWaiterCount == 2 }
     phone.engine.openGate()
     #expect(await confirm.value == .other("launch round failed"))
     #expect(await gate.value == .showOnboarding)
@@ -150,6 +150,62 @@ struct OnboardingGateTests {
     #expect(await confirm.value == .other("launch round failed"))
     await launch.value
     #expect(engine.rounds == 1)
+  }
+
+  /// r4 B3: round 1 of a pass succeeds, an edit asks for round 2, and round 2 fails. A confirm
+  /// that joined the pass must still succeed: a round was confirmed (success wins).
+  @Test
+  func joinedPassWhoseSecondRoundFails_stillConfirms() async throws {
+    await seedCloudWithFeed()
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    phone.engine.closeGate()
+    let launch = Task { await phone.controller.start() }
+    try await eventually { phone.engine.roundsReachingCloud == 1 }
+
+    let confirm = Task { () -> SyncFailureKind? in
+      do { try await phone.controller.confirmSyncRound(); return nil } catch { return error as? SyncFailureKind }
+    }
+    let gate = Task { await decide(phone) }
+    try await eventually { phone.controller.joinedWaiterCount == 2 }
+    await phone.write("Feed", "f2", "edit asks for round 2")
+    phone.engine.forcedFailure = .other("round 2 failed")  // checked when round 2 starts
+    phone.engine.openGate()
+
+    #expect(await confirm.value == nil)
+    #expect(await gate.value == .skipOnboarding)
+    await launch.value
+    #expect(phone.engine.rounds == 2)
+    #expect(phone.controller.lastFailure == .other("round 2 failed"))
+  }
+
+  /// r4 B4: sign-out while a pass is in flight, then an edit. Must not enter a second pass (no
+  /// precondition crash); the state reflects the sign-out, the edit is kept, and it is in the cloud
+  /// after sign-in.
+  @Test
+  func signOutMidPassThenEdit_doesNotCrash_andEditSyncsAfterSignIn() async throws {
+    let phone = FakeDevice(cloud: cloud, account: .available(accountID: "A"), clock: clock)
+    phone.engine.closeGate()
+    let launch = Task { await phone.controller.start() }
+    try await eventually { phone.engine.roundsReachingCloud == 1 }
+
+    await phone.account.set(.noAccount)
+    await phone.controller.refreshAccountStatus()
+    await phone.write("Feed", "f1", "edited while signed out")
+    await phone.controller.syncNow()
+    #expect(phone.controller.state == .signedOut)
+    #expect(phone.engine.roundsReachingCloud == 1)
+
+    phone.engine.openGate()
+    await launch.value
+    #expect(phone.controller.state == .signedOut)
+    #expect(phone.engine.roundsReachingCloud == 1)  // the pass did not run another round
+    #expect(phone.payload("Feed", "f1") == "edited while signed out")
+
+    await phone.account.set(.available(accountID: "A"))
+    await phone.controller.refreshAccountStatus()
+    #expect(phone.controller.state == .available)
+    #expect(phone.controller.pendingChangeCount == 0)
+    #expect(await cloud.records(for: "A")[RecordKey(type: "Feed", id: "f1")]?.payload == "edited while signed out")
   }
 }
 
