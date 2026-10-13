@@ -36,6 +36,10 @@ let package = Package(
             name: "TodayComposer",
             targets: ["TodayComposer"]
         ),
+        .library(
+            name: "ReaderPresentation",
+            targets: ["ReaderPresentation"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -99,6 +103,18 @@ let package = Package(
             name: "SyncStoreOPML",
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
+        ),
+        // Article HTML sanitizing + shared reader stylesheet (AUR-36). Pure Swift; the WebKit view
+        // is behind `#if canImport(WebKit)`, so sanitizer/stylesheet tests run on Linux too.
+        .target(
+            name: "ReaderPresentation",
+            dependencies: [],
+            path: "Sources/ReaderPresentation"
+        ),
+        .testTarget(
+            name: "ReaderPresentationTests",
+            dependencies: ["ReaderPresentation"],
+            path: "Tests/ReaderPresentationTests"
         ),
         .testTarget(
             name: "FeedFetchingTests",
