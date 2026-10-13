@@ -28,6 +28,10 @@ let package = Package(
             name: "StarterCatalog",
             targets: ["StarterCatalog"]
         ),
+        .library(
+            name: "TodayComposer",
+            targets: ["TodayComposer"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -70,6 +74,13 @@ let package = Package(
             path: "Sources/StarterCatalog",
             resources: [.process("Resources")]
         ),
+        // Pure-Swift Today layout composer (AUR-28): snapshot + settings + injected clock → layout.
+        // No I/O, no SwiftData/SwiftUI, so it builds and tests on Linux.
+        .target(
+            name: "TodayComposer",
+            dependencies: [],
+            path: "Sources/TodayComposer"
+        ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
         .target(
@@ -106,6 +117,18 @@ let package = Package(
             dependencies: ["StarterCatalog"],
             path: "Tests/StarterCatalogTests",
             resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "TodayComposerTests",
+            dependencies: ["TodayComposer"],
+            path: "Tests/TodayComposerTests"
+        ),
+        // Drift guards: TodayComposer's mirrored types (TodaySectioning, folder-name key, effective
+        // date) must match SyncStore's. Needs SwiftData, so it only builds on Apple platforms.
+        .testTarget(
+            name: "TodayComposerParityTests",
+            dependencies: ["TodayComposer", "SyncStore"],
+            path: "Tests/TodayComposerParityTests"
         ),
         // Drift guard: OPMLService's and StarterCatalog's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
