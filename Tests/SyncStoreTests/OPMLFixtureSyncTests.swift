@@ -167,11 +167,10 @@ struct OPMLFixtureSyncTests {
   // MARK: - Same file imported on two devices before they first sync
 
   /// Feeds are keyed by normalized URL, so they merge. Folders are keyed by a per-device UUID, so the
-  /// same folder names created offline on two devices stay separate folders after sync. Whether they
-  /// should merge by name is a product decision (AUR-67), recorded here as a known issue rather than
-  /// decided. Nothing is lost either way.
+  /// same folder names are created offline as separate folders; sync then merges them by name
+  /// (AUR-67: one folder per name, memberships unioned, nothing lost).
   @Test
-  func sameFileImportedOnTwoDevicesBeforeFirstSync_feedsMerge_foldersDuplicate() async throws {
+  func sameFileImportedOnTwoDevicesBeforeFirstSync_feedsAndFoldersMerge() async throws {
     let fixture = OPMLFixture.libraryNested
     let expected = try #require(fixture.expected)
     let world = SyncWorld()
@@ -191,10 +190,22 @@ struct OPMLFixtureSyncTests {
     }
     #expect(try await world.cloud.records(of: .feed).count == expected.feeds.count)
 
-    let folderNames = try devices[0].folders().map(\.name)
-    withKnownIssue("AUR-67: same-named folders created on two devices don't merge") {
-      #expect(folderNames.count == expected.folders.count)
+    for device in devices {
+      let folderNames = try device.folders().map(\.name)
+      #expect(folderNames.count == expected.folders.count, "one folder per name")
+      #expect(Set(folderNames) == expected.folders)
+      expect(try await device.opmlView(), matches: expected)
     }
+    let liveFolders = try await world.cloud.records(of: .folder).filter {
+      if case .folder(let folder) = $0 { return !folder.isDeleted.value }
+      return false
+    }
+    #expect(liveFolders.count == expected.folders.count, "the duplicates are tombstoned in the cloud")
+    // Idempotent: further rounds change nothing.
+    for device in devices {
+      #expect(try await device.sync().pushed == 0)
+    }
+    try world.expectConverged(devices)
     // An export from such a library still re-imports into one folder per name.
     let exported = try await devices[0].opmlService().exportOPML(now: fixedNow)
     let other = try SyncWorld().device("OTHER")
