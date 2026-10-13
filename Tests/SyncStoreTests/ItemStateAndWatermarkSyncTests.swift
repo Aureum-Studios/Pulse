@@ -6,16 +6,9 @@ import Testing
 /// AUR-27 — read / starred / saved / hidden state converging across devices (per-field LWW) and
 /// mark-all-read watermarks (AUR-23) across devices.
 ///
-/// **Known gaps, tracked in Linear:**
-/// - AUR-68: `Feed.markAllReadBefore` and `Settings.globalMarkAllReadBefore` are not part of
-///   `FeedRecord` / `SettingsRecord`, so a mark-all-read never leaves the device. The SPEC behaviour
-///   ("after mark-all-read, the feed reports zero unread and syncs a watermark") is written below as
-///   `withKnownIssue` tests. Once watermarks are in sync records (merged with `advanceMarkAllRead(to:)`
-///   / `advanceGlobalMarkAllRead(to:)`, a max-register, never LWW), Swift Testing reports "known issue
-///   was not recorded" and the wrappers get removed.
-///
-/// Each `withKnownIssue` block holds one expectation, so a partial fix shows up. Tests outside
-/// `withKnownIssue` pin behaviour that must hold both now and after the fixes.
+/// Watermarks (`Feed.markAllReadBefore`, `Settings.globalMarkAllReadBefore`) sync in
+/// `FeedRecord` / `SettingsRecord` as max-registers (AUR-68), applied locally only through
+/// `advanceMarkAllRead(to:)` / `advanceGlobalMarkAllRead(to:)`, never LWW.
 @MainActor
 struct ItemStateAndWatermarkSyncTests {
   private let feedURL = "https://example.com/feed.xml"
@@ -222,7 +215,7 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(readChangedAtOnB == world.clock.now)
   }
 
-  // MARK: - Watermarks across devices (SPEC) — known gap until AUR-68 puts them in sync records
+  // MARK: - Watermarks across devices (synced as max-registers, AUR-68)
 
   @Test
   func perFeedMarkAllReadOnOneDevice_zeroesThatFeedsUnreadOnAnother() async throws {
@@ -249,12 +242,8 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(try a.unreadCount(feed: feedURL) == 0)
     let watermarkOnB = try b.feed(feedURL)?.markAllReadBefore
     let unreadOnB = try b.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-68: Feed.markAllReadBefore is not in FeedRecord, so it never syncs") {
-      #expect(watermarkOnB == markedAt)
-    }
-    withKnownIssue("AUR-68: without the synced watermark, B still counts the feed's items as unread") {
-      #expect(unreadOnB == 0)
-    }
+    #expect(watermarkOnB == markedAt)
+    #expect(unreadOnB == 0)
     #expect(try b.unreadCount(feed: otherFeedURL) == 1, "other feeds are unaffected")
     #expect(try b.context.fetchCount(FetchDescriptor<ItemState>()) == 0, "never per-item rows")
   }
@@ -283,12 +272,8 @@ struct ItemStateAndWatermarkSyncTests {
 
     let globalOnB = try b.settings()?.globalMarkAllReadBefore
     let unreadOnB = try b.unreadCount()
-    withKnownIssue("AUR-68: Settings.globalMarkAllReadBefore is not in SettingsRecord, so it never syncs") {
-      #expect(globalOnB == markedAt)
-    }
-    withKnownIssue("AUR-68: without the synced global watermark, B still counts covered items as unread") {
-      #expect(unreadOnB == 1, "only the item dated after the watermark")
-    }
+    #expect(globalOnB == markedAt)
+    #expect(unreadOnB == 1, "only the item dated after the watermark")
     #expect(
       try Set(UnreadQueries.unreadItems(in: b.context).map(\.id)).contains("\(feedURL)|fresh"),
       "an item newer than any watermark is unread either way")
@@ -315,19 +300,15 @@ struct ItemStateAndWatermarkSyncTests {
     try a.context.save()
     try await world.syncAll([a, b])
 
-    // Forward guard: a remote value never moves B's watermark backward. Today these two can't fail,
-    // because no watermark ever reaches B (AUR-68). Once watermarks sync, they pin the max-register
-    // merge against an LWW regression. The local no-regress rule is covered by SyncStoreWatermarkTests.
+    // A remote lower value never moves B's watermark backward, even though A's write is later in
+    // real time (an LWW merge would regress here). The local no-regress rule is covered by
+    // SyncStoreWatermarkTests.
     #expect(try b.feed(feedURL)?.markAllReadBefore == newer)
     #expect(try b.settings()?.globalMarkAllReadBefore == newer)
     let feedWatermarkOnA = try a.feed(feedURL)?.markAllReadBefore
     let globalOnA = try a.settings()?.globalMarkAllReadBefore
-    withKnownIssue("AUR-68: the feed watermark doesn't sync, so A never learns B's newer one") {
-      #expect(feedWatermarkOnA == newer)
-    }
-    withKnownIssue("AUR-68: the global watermark doesn't sync, so A never learns B's newer one") {
-      #expect(globalOnA == newer)
-    }
+    #expect(feedWatermarkOnA == newer)
+    #expect(globalOnA == newer)
   }
 
   @Test
@@ -346,9 +327,7 @@ struct ItemStateAndWatermarkSyncTests {
     try a.context.save()
     try await world.syncAll(devices)
     let unreadOnBAfterMarkAllRead = try b.unreadCount(feed: feedURL)
-    withKnownIssue("AUR-68: B never receives A's watermark") {
-      #expect(unreadOnBAfterMarkAllRead == 0)
-    }
+    #expect(unreadOnBAfterMarkAllRead == 0)
 
     world.clock.advance()
     try b.editState(itemID).markRead(false, at: world.clock.now)
@@ -359,5 +338,82 @@ struct ItemStateAndWatermarkSyncTests {
     #expect(try b.unreadCount(feed: feedURL) == 1)
     let unreadOnA = try a.unreadCount(feed: feedURL)
     #expect(unreadOnA == 1)
+  }
+
+  // MARK: - Review r1 regressions (AUR-68)
+
+  /// B1: a feed re-created by a re-subscribe starts with no watermark locally; the synced value
+  /// must still reach it, so every device agrees.
+  @Test
+  func resubscribeOnAnotherDevice_restoresTheSyncedWatermarkEverywhere() async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    let (a, b) = (devices[0], devices[1])
+    try a.subscribe(feedURL)
+    try await world.syncAll(devices)
+    world.clock.advance()
+    let markedAt = world.clock.now
+    try #require(try a.feed(feedURL)).advanceMarkAllRead(to: markedAt)
+    try a.context.save()
+    try await world.syncAll(devices)
+    try FeedUnsubscription.unsubscribe(try #require(try a.feed(feedURL)), in: a.context)
+    try a.context.save()
+    try await world.syncAll(devices)
+
+    world.clock.advance()
+    try b.subscribe(feedURL)
+    try await world.syncAll(devices, rounds: 3)
+
+    #expect(try b.feed(feedURL)?.markAllReadBefore == markedAt)
+    #expect(try a.feed(feedURL)?.markAllReadBefore == markedAt)
+    for device in devices { #expect(try await device.sync().pushed == 0, "converged, no churn") }
+  }
+
+  /// O1: a watermark and an explicit unread inside the same millisecond resolve the same way on
+  /// every device (synced values carry whole milliseconds; the tie goes to the watermark).
+  @Test
+  func subMillisecondWatermarkAndUnread_resolveTheSameOnEveryDevice() async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    let (a, b) = (devices[0], devices[1])
+    let seen = world.clock.now
+    for device in devices {
+      try device.insertFetchedItem(itemID, in: try device.subscribe(feedURL), published: seen, firstSeenAt: seen)
+    }
+    try await world.syncAll(devices)
+    world.clock.advance(seconds: 60.0002)
+    try #require(try a.feed(feedURL)).advanceMarkAllRead(to: world.clock.now)
+    try a.context.save()
+    world.clock.advance(seconds: 0.0005)
+    try a.editState(itemID).markRead(false, at: world.clock.now)
+    try a.context.save()
+    try await world.syncAll(devices)
+
+    #expect(try a.unreadCount(feed: feedURL) == b.unreadCount(feed: feedURL))
+    #expect(try a.feed(feedURL)?.markAllReadBefore == b.feed(feedURL)?.markAllReadBefore)
+  }
+
+  /// B1 + B2: re-subscribing still restores a normal (past) watermark exactly, with the ceiling in place.
+  @Test
+  func resubscribeWithCeilingInPlace_stillRestoresAPastWatermarkExactly() async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    let (a, b) = (devices[0], devices[1])
+    try a.subscribe(feedURL)
+    try b.subscribe(feedURL)
+    try await world.syncAll(devices)
+    world.clock.advance()
+    let markedAt = world.clock.now
+    try #require(try b.feed(feedURL)).advanceMarkAllRead(to: markedAt)
+    try b.context.save()
+    try await world.syncAll(devices)
+    try FeedUnsubscription.unsubscribe(try #require(try b.feed(feedURL)), in: b.context)
+    try b.context.save()
+    try await world.syncAll(devices)
+    world.clock.advance(seconds: 3600)
+    try b.subscribe(feedURL)
+    try await world.syncAll(devices, rounds: 3)
+    #expect(try b.feed(feedURL)?.markAllReadBefore == markedAt)
+    #expect(try a.feed(feedURL)?.markAllReadBefore == markedAt)
   }
 }

@@ -53,11 +53,13 @@ public enum ReadState {
   }
 
   /// The latest watermark that covers `coverageDate` (`coverageDate <= watermark`), or `nil` if
-  /// none does.
+  /// none does. Compared at millisecond precision.
   static func coveringWatermark(coverageDate: Date, watermarks: ReadWatermarks) -> Date? {
-    [watermarks.feed, watermarks.global]
+    // Millisecond precision, like the watermarks themselves (see ``advanced(_:to:)``).
+    let coverage = quantized(coverageDate)
+    return [watermarks.feed, watermarks.global]
       .compactMap { $0 }
-      .filter { coverageDate <= $0 }
+      .filter { coverage <= $0 }
       .max()
   }
 
@@ -67,17 +69,28 @@ public enum ReadState {
     guard let watermark = coveringWatermark(coverageDate: coverageDate, watermarks: watermarks) else {
       return false
     }
-    if let changedAt = state?.readChangedAt, changedAt > watermark {
+    if let changedAt = state?.readChangedAt,
+      SyncStamp.milliseconds(of: changedAt) > SyncStamp.milliseconds(of: watermark)
+    {
       // An explicit mark-unread strictly after the watermark wins; on a tie the watermark wins.
+      // Compared at millisecond precision: synced `readChangedAt` (a stamp) and synced watermarks
+      // carry whole milliseconds, so every device must decide on the same granularity.
       return false
     }
     return true
   }
 
   /// Forward-only merge shared by both watermarks: `max(existing, date)`, or `date` if none.
+  /// `date` is floored to whole milliseconds so the local value equals the synced one.
   static func advanced(_ existing: Date?, to date: Date) -> Date {
+    let date = quantized(date)
     guard let existing else { return date }
     return max(existing, date)
+  }
+
+  /// A watermark floored to whole milliseconds (the precision sync stamps use).
+  static func quantized(_ date: Date) -> Date {
+    Date(timeIntervalSince1970: Double(SyncStamp.milliseconds(of: date)) / 1000)
   }
 }
 

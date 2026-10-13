@@ -31,7 +31,8 @@ struct LocalLibrarySnapshot: Sendable {
         refreshIntervalSeconds: settings.refreshIntervalSeconds,
         textSize: settings.textSize,
         showUnreadBadge: settings.showUnreadBadge,
-        todaySectioningMode: settings.todaySectioningMode
+        todaySectioningMode: settings.todaySectioningMode,
+        globalMarkAllReadBefore: settings.globalMarkAllReadBefore
       )
     }
 
@@ -41,7 +42,8 @@ struct LocalLibrarySnapshot: Sendable {
         customTitle: feed.customTitle,
         siteURL: feed.siteURL,
         iconURL: feed.iconURL,
-        format: feed.format
+        format: feed.format,
+        markAllReadBefore: feed.markAllReadBefore
       )
     }
 

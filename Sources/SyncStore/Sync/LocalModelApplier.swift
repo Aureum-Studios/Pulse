@@ -7,7 +7,6 @@ import SwiftData
 @MainActor
 struct LocalModelApplier {
   let context: ModelContext
-
   /// Applies `records` (merged versions that differ from what this device had).
   ///
   /// `membershipShadows` is every membership this device knows after merging: when a feed or
@@ -65,6 +64,7 @@ struct LocalModelApplier {
     settings.textSize = values.textSize
     settings.showUnreadBadge = values.showUnreadBadge
     settings.todaySectioningMode = values.todaySectioningMode
+    // Watermarks are applied by `reconcileWatermarks(from:ceiling:)`, which needs the reader's ceiling.
   }
 
   /// Returns true when the feed was created locally.
@@ -81,6 +81,7 @@ struct LocalModelApplier {
     feed.siteURL = values.siteURL
     feed.iconURL = values.iconURL
     feed.format = values.format
+    // Watermarks: see `reconcileWatermarks(from:ceiling:)`.
     guard existing == nil else { return false }
     context.insert(feed)
     return true
@@ -171,6 +172,44 @@ struct LocalModelApplier {
     for state in states where state.isKept {
       guard let reference = state.reference.value else { continue }
       try insertReferenceItemIfMissing(itemID: state.itemID, reference: reference)
+    }
+  }
+
+  /// Applies synced watermarks: every local watermark is lifted, in full, through `advance*`, to its
+  /// record's effective value for this device (max of entries `<= ceiling`,
+  /// `MaxRegister.ceiling(now:)`). Runs every round, so it also covers records that didn't change
+  /// (e.g. a feed re-created by a re-subscribe) and fast entries that became plausible as time passed.
+  ///
+  /// A local watermark above `ceiling` is reset to that effective value — the one documented
+  /// exception to forward-only (AUR-68 B2); capture has already rewritten this device's own entry
+  /// in the record as an ordinary newer write. Idempotent.
+  func reconcileWatermarks(from shadows: SyncShadowStore, ceiling: Date) throws {
+    var settingsRecord: SettingsRecord?
+    var feedRecords: [String: FeedRecord] = [:]
+    for record in try shadows.records(of: .settings) + shadows.records(of: .feed) {
+      switch record {
+      case .settings(let value): settingsRecord = value
+      case .feed(let value): feedRecords[value.feedURL] = value
+      default: throw SyncShadowError.kindMismatch(record.key)
+      }
+    }
+
+    let globalSynced = settingsRecord?.globalMarkAllReadBefore.effectiveValue(ceiling: ceiling)
+    let settings =
+      globalSynced != nil
+      ? try SyncStoreSchema.settings(in: context) : try SyncStoreSchema.existingSettings(in: context)
+    if let settings, !settings.resetImplausibleGlobalMarkAllRead(ceiling: ceiling, to: globalSynced),
+      let globalSynced, settings.globalMarkAllReadBefore.map({ $0 < globalSynced }) ?? true
+    {
+      settings.advanceGlobalMarkAllRead(to: globalSynced)
+    }
+
+    for feed in try context.fetch(FetchDescriptor<Feed>()) {
+      let record = feedRecords[feed.normalizedURL]
+      let synced = record?.markAllReadBefore.effectiveValue(ceiling: ceiling)
+      if feed.resetImplausibleMarkAllRead(ceiling: ceiling, to: synced) { continue }
+      guard let synced, feed.markAllReadBefore.map({ $0 < synced }) ?? true else { continue }
+      feed.advanceMarkAllRead(to: synced)
     }
   }
 
