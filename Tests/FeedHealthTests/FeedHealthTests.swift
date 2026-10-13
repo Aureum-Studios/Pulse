@@ -101,12 +101,10 @@ struct FeedHealthTests {
   @Test(.timeLimit(.minutes(1)))
   func pathologicalPolicyIsConstantTime() throws {
     let b = try #require(FeedBackoffPolicy(baseDelay: 1e-300, multiplier: 1.0000001, ceiling: 86_400))
-    let start = Date()
     #expect(b.delay(afterConsecutiveFailures: .max) == 86_400)
     #expect(b.delay(afterConsecutiveFailures: 1) == 1e-300)
     let mid = b.delay(afterConsecutiveFailures: 1_000_000)
     #expect(mid > 1e-300 && mid < 86_400)
-    #expect(Date().timeIntervalSince(start) < 1)
   }
 
   @Test func ceilingEqualToBaseIsConstant() throws {

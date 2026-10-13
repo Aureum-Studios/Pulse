@@ -72,17 +72,11 @@ public struct FeedBackoffPolicy: Sendable, Equatable {
 
   public static let `default` = FeedBackoffPolicy()!
 
-  /// Closed form, O(1) for any accepted policy: no per-step loop, no overflow, no NaN.
+  /// Closed form, O(1) for any accepted policy. No NaN: base > 0 and multiplier >= 1, so
+  /// pow is >= 1 (never 0 * inf); when pow overflows to +inf, min clamps it to the ceiling.
   public func delay(afterConsecutiveFailures failures: Int) -> TimeInterval {
     guard failures > 0, baseDelay > 0 else { return 0 }
-    guard multiplier > 1, ceiling > baseDelay else { return baseDelay }
-    // Number of doublings (multiplications) after which the ceiling is reached. Can be +inf
-    // when ceiling/base overflows; then the pow branch below clamps instead.
-    let stepsToCeiling = (log(ceiling / baseDelay) / log(multiplier)).rounded(.up)
-    let exponent = Double(failures - 1)
-    if exponent >= stepsToCeiling { return ceiling }
-    let raw = baseDelay * pow(multiplier, exponent)
-    return raw.isFinite ? min(raw, ceiling) : ceiling
+    return min(baseDelay * pow(multiplier, Double(failures - 1)), ceiling)
   }
 }
 
