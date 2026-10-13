@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Testing
+import OPMLService
 @testable import SyncStore
 
 /// AUR-67 — same-named folders created on separate devices merge on sync: exactly one folder per
@@ -65,36 +66,80 @@ struct FolderNameMergeSyncTests {
   }
 
   @Test
-  func differentNamesStaySeparate_andMergedFolderKeepsLaterEdits() async throws {
+  func caseAndSpacingVariantsMerge_survivorKeepsItsSpelling_andLaterEditsSync() async throws {
     let world = SyncWorld()
     let devices = try world.devices("A", "B")
     let (a, b) = (devices[0], devices[1])
-    let newsA = try a.makeFolder("News")
-    newsA.feeds.append(try a.subscribe(feedURL))
+    try makeFolder(id: "folder-a", "News", feed: feedURL, on: a)
     _ = try a.makeFolder("Blogs")
-    try a.context.save()
-    let newsB = try b.makeFolder("News")
-    newsB.feeds.append(try b.subscribe(otherFeedURL))
-    _ = try b.makeFolder("news")  // names match exactly, as OPML import does
-    try b.context.save()
-    try await world.syncAll(devices)
+    try makeFolder(id: "folder-b", "news", feed: otherFeedURL, on: b)
+    try makeFolder(id: "folder-c", "  NEWS\u{00A0} ", feed: thirdFeedURL, on: b)
+    try await world.syncAll(devices, rounds: 3)
 
     for device in devices {
-      #expect(try device.folders().map(\.name).sorted() == ["Blogs", "News", "news"])
+      #expect(try device.folders().map(\.name).sorted() == ["Blogs", "News"])
+      let news = try #require(try device.folder(id: "folder-a"))
+      #expect(Set(news.feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL, thirdFeedURL])
     }
 
     // An edit to the surviving folder afterwards syncs normally.
     world.clock.advance()
-    let survivor = try #require(try a.folders().first { $0.name == "News" })
-    #expect(Set(survivor.feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL])
+    let survivor = try #require(try a.folder(id: "folder-a"))
     survivor.feeds.removeAll { $0.normalizedURL == feedURL }
     try a.context.save()
     try a.engine.captureLocalChanges()
     try await world.syncAll(devices)
-    let onB = try #require(try b.folders().first { $0.name == "News" })
-    #expect(onB.feeds.map(\.normalizedURL) == [otherFeedURL])
-    #expect(try b.feeds().count == 2, "unfiling never unsubscribes")
+    let onB = try #require(try b.folder(id: "folder-a"))
+    #expect(Set(onB.feeds.map(\.normalizedURL)) == [otherFeedURL, thirdFeedURL])
+    #expect(try b.feeds().count == 3, "unfiling never unsubscribes")
     try world.expectConverged(devices)
+  }
+
+  @Test(arguments: ["Tech News", "tech news", "TECH NEWS", "  Tech   News ", "Tech\tNews", "tech\u{00A0}news"])
+  func nameVariantsMatchTheSameFolder(_ variant: String) async throws {
+    let world = SyncWorld()
+    let devices = try world.devices("A", "B")
+    try makeFolder(id: "folder-a", "Tech News", feed: feedURL, on: devices[0])
+    try makeFolder(id: "folder-b", variant, feed: otherFeedURL, on: devices[1])
+    try await world.syncAll(devices)
+    for device in devices {
+      #expect(try device.folders().map(\.id) == ["folder-a"])
+      #expect(try device.folders().map(\.name) == ["Tech News"])
+    }
+    try world.expectConverged(devices)
+  }
+
+  @Test(arguments: ["Tech News", "tech news", "  Tech   News ", "Tech\u{00A0}News\u{200B}", "\u{FEFF}TECH\nnews", "Café", "Other"])
+  func folderNameKeyMatchesOPMLImport(_ name: String) {
+    #expect(FolderNameKey.key(name) == OPMLFolderName.key(name))
+  }
+
+  // MARK: - Rename into a taken name (B3)
+
+  @Test
+  func renamingIntoAnExistingName_mergesOnTheNextSync_evenOnASingleDevice() async throws {
+    let world = SyncWorld()
+    let a = try world.device("A")
+    try makeFolder(id: "folder-a", "News", feed: feedURL, on: a)
+    try makeFolder(id: "folder-b", "Reading", feed: otherFeedURL, on: a)
+    try await a.sync()
+    #expect(try a.folders().count == 2)
+
+    world.clock.advance()
+    try #require(try a.folder(id: "folder-b")).name = "news "
+    try a.context.save()
+    try await a.sync()
+
+    let folders = try a.folders()
+    #expect(folders.map(\.id) == ["folder-a"])
+    #expect(folders.map(\.name) == ["News"], "the survivor keeps its name")
+    #expect(Set(try #require(folders.first).feeds.map(\.normalizedURL)) == [feedURL, otherFeedURL])
+    #expect(try await a.sync().pushed == 0, "idempotent")
+
+    // A device joining later sees the merged library.
+    let b = try world.device("B")
+    try await world.syncAll([a, b])
+    try world.expectConverged([a, b])
   }
 
   // MARK: - Survivor choice (B4)

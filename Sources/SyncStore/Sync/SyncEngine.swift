@@ -16,9 +16,11 @@ public enum SyncEngineError: Error, Equatable, Sendable {
 /// A sync round is: capture local edits → fetch remote changes → capture again (edits made while
 /// fetching) → merge each remote record into its shadow and apply the result locally → restore
 /// any kept (starred/saved) item that is missing locally from its synced reference → save
-/// (shadows + models + change token in one save) → merge same-named folders into one (AUR-67,
-/// ``FolderNameMerge``; the losers become forwarding tombstones via ``FolderRecord/mergedInto``) and
-/// capture what that and any redirected late edits changed → push everything the cloud may lack.
+/// (shadows + models + change token in one save) → post-apply ``FolderMergeStep`` (AUR-67): merge
+/// folders whose names match ignoring case and spacing into one, whether created on separate
+/// devices or by renaming a folder into a taken name (also on a single device); the losers become
+/// forwarding tombstones via ``FolderRecord/mergedInto``; capture what that and any redirected late
+/// edits changed → push everything the cloud may lack.
 /// Any failure leaves captured edits pending, so the next round resumes without loss; that is how
 /// working offline or signed out of iCloud degrades gracefully.
 @MainActor
@@ -86,7 +88,11 @@ public final class SyncEngine {
     try LocalModelApplier(context: context).restoreMissingKeptItems(from: try shadows.itemStateRecords())
     try shadows.setChangeToken(changes.token)
     try context.save()
-    try mergeSameNamedFolders(shadows: shadows)
+    // Post-apply reconciliation: one folder per name (AUR-67).
+    try FolderMergeStep(
+      context: context, shadows: shadows, stamper: capture.stamper,
+      captureLocalChanges: { try self.captureLocalChanges() }
+    ).run()
 
     let pending = try shadows.pendingRecords()
     if !pending.isEmpty {
@@ -95,23 +101,6 @@ public final class SyncEngine {
       try context.save()
     }
     return Report(fetched: changes.records.count, applied: applied, pushed: pending.count)
-  }
-
-  /// AUR-67: one folder per name. The merge is captured as ordinary edits (survivor memberships,
-  /// loser tombstones), each loser is then marked `mergedInto` its survivor, and the result is pushed
-  /// with the rest of the round. Also captures local changes made by redirected late edits.
-  private func mergeSameNamedFolders(shadows: SyncShadowStore) throws {
-    let forwards = try FolderNameMerge(context: context).run()
-    try captureLocalChanges()
-    guard !forwards.isEmpty else { return }
-    for (loserID, survivorID) in forwards.sorted(by: { $0.key < $1.key }) {
-      guard case .folder(let record)? = try shadows.record(for: SyncRecordKey(kind: .folder, id: loserID)) else {
-        continue
-      }
-      let forwarded = record.writingMergedInto(survivorID, using: capture.stamper)
-      if forwarded != record { try shadows.save(.folder(forwarded), needsPush: true) }
-    }
-    try context.save()
   }
 
   /// Merges remote records into the shadows and applies the ones that changed local state.

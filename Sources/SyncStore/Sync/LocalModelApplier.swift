@@ -110,7 +110,7 @@ struct LocalModelApplier {
   private func applyMergedAway(_ record: FolderRecord, forwards: [String: String]) throws {
     let survivor = try survivingFolder(for: record.folderID, forwards: forwards)
     if let existing = try folder(record.folderID) {
-      if let survivor { FolderNameMerge.moveFeeds(from: existing, to: survivor) }
+      if let survivor { FolderMergeStep.moveFeeds(from: existing, to: survivor) }
       context.delete(existing)
     }
     if let survivor, record.hasRenameAfterMerge {

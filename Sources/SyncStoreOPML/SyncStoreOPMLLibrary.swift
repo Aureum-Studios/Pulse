@@ -78,8 +78,8 @@ public final class SyncStoreOPMLLibrary: OPMLLibraryStore {
   @discardableResult
   public func ensureFolder(named name: String) async throws -> Bool {
     let folders = try context.fetch(FetchDescriptor<Folder>())
-    let key = OPMLFolderName.key(name)
-    if folders.contains(where: { OPMLFolderName.key($0.name) == key }) {
+    let key = FolderNameKey.key(name)
+    if folders.contains(where: { FolderNameKey.key($0.name) == key }) {
       return false
     }
     let nextSortOrder = (folders.map(\.sortOrder).max() ?? -1) + 1
@@ -116,8 +116,8 @@ public final class SyncStoreOPMLLibrary: OPMLLibraryStore {
   }
 
   private func existingFolder(named name: String) throws -> Folder? {
-    let key = OPMLFolderName.key(name)
-    return try sortedFolders().first { OPMLFolderName.key($0.name) == key }
+    let key = FolderNameKey.key(name)
+    return try sortedFolders().first { FolderNameKey.key($0.name) == key }
   }
 
   /// Folders in display order (sortOrder, then name for ties).
