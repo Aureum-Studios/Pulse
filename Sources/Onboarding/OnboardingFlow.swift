@@ -1,9 +1,11 @@
 import Foundation
 import Observation
 
-/// First-run copy (AUR-42). Each string has a stable key so the app's string catalog can
-/// translate it; the English value is the fallback. (`String(localized:)` isn't in Linux
-/// Foundation, so this uses `NSLocalizedString`, which is on both platforms.)
+/// First-run copy (AUR-42). Each string has a stable `onboarding.*` key looked up in
+/// `Bundle.main`, so the **app's** string catalog owns the translations; the English value is
+/// the fallback. (A package `Localizable.xcstrings` with `bundle: .module` isn't used because
+/// SwiftPM on Linux doesn't compile `.xcstrings`, and Linux `String(localized:)` has no
+/// `defaultValue:`; `NSLocalizedString` works on both platforms.)
 public enum OnboardingCopy {
   public static var welcomeTitle: String {
     NSLocalizedString("onboarding.welcome.title", value: "Welcome to Pulse", comment: "First-run welcome title")
@@ -32,12 +34,26 @@ public enum OnboardingCopy {
 
   /// Determinate progress label: feeds tried so far of the total (matches the bar).
   public static func loadingProgress(attempted: Int, total: Int) -> String {
-    ""
+    String(
+      format: NSLocalizedString(
+        "onboarding.loading.progress",
+        value: "%1$lld of %2$lld feeds",
+        comment: "Progress: feeds tried so far of total"
+      ),
+      attempted, total
+    )
   }
 
   /// Separate failure count shown next to the progress label.
   public static func loadingFailures(_ count: Int) -> String {
-    ""
+    String(
+      format: NSLocalizedString(
+        "onboarding.loading.failures",
+        value: "%lld couldn’t be added",
+        comment: "Progress: how many first feeds failed so far"
+      ),
+      count
+    )
   }
 
   public static var allFailedTitle: String {
@@ -118,10 +134,20 @@ public struct FirstFeedsProgress: Sendable, Equatable {
   public var failed: Int { attempted - succeeded }
 
   /// Label / accessibility text for determinate progress; nil when indeterminate.
-  public var detail: String? { nil }
+  public var detail: String? {
+    guard let total else { return nil }
+    let label = OnboardingCopy.loadingProgress(attempted: attempted, total: total)
+    return failed > 0 ? "\(label) · \(OnboardingCopy.loadingFailures(failed))" : label
+  }
 
   /// Whether to post a VoiceOver announcement for this update.
-  public var shouldAnnounce: Bool { false }
+  /// Start, every `announceEvery` feeds, and completion; not every tick of a large pack.
+  public var shouldAnnounce: Bool {
+    guard let total else { return true }
+    return attempted == 0 || attempted == total || attempted % Self.announceEvery == 0
+  }
+
+  public static let announceEvery = 5
 
   /// Share attempted, 0...1; nil when indeterminate. An empty load is 0, never "done".
   public var fraction: Double? {
@@ -229,8 +255,11 @@ public final class OnboardingModel {
   }
 
   /// Cancellation (Task cancelled, picker/import cancelled) is "go back", not failure.
+  /// `lastProgress` is already nil here: loads start only from `welcome`, and every way into
+  /// `welcome` (init, retry, cancel) leaves it nil.
+  /// If cancellation lands after the last subscribe succeeded, those feeds stay subscribed; a
+  /// retry re-subscribes them, which is safe because subscribe de-duplicates by feed identity.
   private func cancelLoad() -> Bool {
-    lastProgress = nil
     step = .welcome
     return true
   }

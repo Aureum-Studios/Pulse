@@ -23,8 +23,11 @@ public struct OnboardingView: View {
         .multilineTextAlignment(.center)
 
       switch model.step {
-      case .welcome, .finished:
+      case .welcome:
         choices
+      case .finished:
+        // The host dismisses onboarding on `.finished`; nothing to choose any more.
+        EmptyView()
       case .loading(let progress):
         ProgressSection(progress: progress)
       case .allFailed:
@@ -119,7 +122,8 @@ private struct ProgressSection: View {
     }
     .accessibilityElement(children: .combine)
     .accessibilityValue(Text(verbatim: detail ?? OnboardingCopy.loadingTitle))
-    .onChange(of: progress, initial: true) { _, _ in
+    .onChange(of: progress, initial: true) { _, new in
+      guard new.shouldAnnounce else { return }
       AccessibilityNotification.Announcement(detail ?? OnboardingCopy.loadingTitle).post()
     }
   }
