@@ -29,6 +29,10 @@ let package = Package(
             targets: ["SyncAvailability"]
         ),
         .library(
+            name: "StarterCatalog",
+            targets: ["StarterCatalog"]
+        ),
+        .library(
             name: "TodayComposer",
             targets: ["TodayComposer"]
         ),
@@ -74,6 +78,14 @@ let package = Package(
             dependencies: [],
             path: "Sources/FeedHealth"
         ),
+        // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
+        // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
+        .target(
+            name: "StarterCatalog",
+            dependencies: [],
+            path: "Sources/StarterCatalog",
+            resources: [.process("Resources")]
+        ),
         // Pure-Swift Today layout composer (AUR-28): snapshot + settings + injected clock → layout.
         // No I/O, no SwiftData/SwiftUI, so it builds and tests on Linux.
         .target(
@@ -118,6 +130,12 @@ let package = Package(
             path: "Tests/SyncAvailabilityTests"
         ),
         .testTarget(
+            name: "StarterCatalogTests",
+            dependencies: ["StarterCatalog"],
+            path: "Tests/StarterCatalogTests",
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
             name: "TodayComposerTests",
             dependencies: ["TodayComposer"],
             path: "Tests/TodayComposerTests"
@@ -129,11 +147,11 @@ let package = Package(
             dependencies: ["TodayComposer", "SyncStore"],
             path: "Tests/TodayComposerParityTests"
         ),
-        // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
+        // Drift guard: OPMLService's and StarterCatalog's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
         .testTarget(
             name: "OPMLServiceParityTests",
-            dependencies: ["OPMLService", "FeedFetching"],
+            dependencies: ["OPMLService", "StarterCatalog", "FeedFetching"],
             path: "Tests/OPMLServiceParityTests"
         ),
         // Apple platforms only (SwiftData).

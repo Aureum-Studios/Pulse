@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "categories": [
+    {
+      "id": "alpha",
+      "symbol": "a.circle",
+      "name": {
+        "en": "Alpha",
+        "es": "Alfa",
+        "pt-BR": "Alfa (Brasil)",
+        "pt": "Alfa (Portugal)"
+      },
+      "feeds": [
+        {
+          "title": "Shared",
+          "feedURL": "https://example.com/shared.xml",
+          "siteURL": "https://example.com",
+          "summary": {
+            "en": "Shared feed",
+            "es": "Fuente compartida"
+          }
+        },
+        {
+          "title": "Alpha One",
+          "feedURL": "https://alpha.example/feed"
+        }
+      ]
+    },
+    {
+      "id": "beta",
+      "name": {
+        "en": "Beta",
+        "de": "Beta (DE)"
+      },
+      "feeds": [
+        {
+          "title": "Beta One",
+          "feedURL": "https://beta.example/rss"
+        },
+        {
+          "title": "Shared",
+          "feedURL": "https://example.com/shared.xml"
+        }
+      ]
+    }
+  ]
+}
