@@ -1,18 +1,31 @@
-/// The list an article was opened from. Swipe next/prev in the reader stays inside it (AUR-34).
-public indirect enum ReaderNavigationSource: Hashable, Sendable {
-  case today
-  case feed(String)
-  case folder(String)
-  case starred
-  case readLater
-  /// A filtered view (e.g. unread only, search) over another source. `filter` is an opaque key.
-  case filtered(base: ReaderNavigationSource, filter: String)
-
-  /// The unfiltered source underneath any filters.
-  public var base: ReaderNavigationSource {
-    if case .filtered(let base, _) = self { return base.base }
-    return self
+/// Where an article was opened from. Swipe next/prev in the reader pages within it (AUR-34).
+///
+/// Flat by design: one list plus at most one filter, so the same view always compares equal.
+public struct ReaderPagingSource: Hashable, Sendable {
+  public enum List: Hashable, Sendable {
+    case today
+    case feed(id: String)
+    case folder(id: String)
+    case starred
+    case readLater
   }
+
+  public var list: List
+  /// Stable key of the filter applied on top of `list` (e.g. `"unread"`, or `"search:<query>"`),
+  /// or `nil` for the unfiltered list. It only distinguishes sources; the caller does the
+  /// filtering and passes the resulting IDs to ``ReaderPagingContext``.
+  public var filter: String?
+
+  public init(_ list: List, filter: String? = nil) {
+    self.list = list
+    self.filter = filter
+  }
+
+  public static let today = Self(.today)
+  public static let starred = Self(.starred)
+  public static let readLater = Self(.readLater)
+  public static func feed(_ id: String) -> Self { Self(.feed(id: id)) }
+  public static func folder(_ id: String) -> Self { Self(.folder(id: id)) }
 }
 
 /// An ordered snapshot of the source list plus the article currently shown in the reader.
@@ -21,9 +34,12 @@ public indirect enum ReaderNavigationSource: Hashable, Sendable {
 /// follow list order and skip filtered-out items. The snapshot does not change when the shown
 /// item stops matching the filter (e.g. it gets marked read under "Unread"); call
 /// ``refreshed(with:)`` to adopt a new list while keeping the reader on its current item.
+/// For Today, pass `TodayLayout.allCards.map(\.itemID)`: the hero and then the visible section
+/// cards in display order. Cards hidden by the per-section cap are not in `allCards`, so
+/// paging skips them.
 /// Values are immutable; navigation returns a new context, or `nil` at an edge.
-public struct ReaderNavigationContext<ID: Hashable & Sendable>: Hashable, Sendable {
-  public let source: ReaderNavigationSource
+public struct ReaderPagingContext<ID: Hashable & Sendable>: Hashable, Sendable {
+  public let source: ReaderPagingSource
   /// Source order, duplicates removed (first occurrence wins).
   public let orderedItemIDs: [ID]
   public let currentItemID: ID
@@ -32,13 +48,13 @@ public struct ReaderNavigationContext<ID: Hashable & Sendable>: Hashable, Sendab
   /// Where the current item would sit when detached: neighbours are `[gap-1]` and `[gap]`.
   private let gap: Int
 
-  public init?(source: ReaderNavigationSource, orderedItemIDs: [ID], openedItemID: ID) {
+  public init?(source: ReaderPagingSource, orderedItemIDs: [ID], openedItemID: ID) {
     let ids = Self.deduplicated(orderedItemIDs)
     guard let index = ids.firstIndex(of: openedItemID) else { return nil }
     self.init(source: source, ids: ids, current: openedItemID, position: index, gap: index)
   }
 
-  private init(source: ReaderNavigationSource, ids: [ID], current: ID, position: Int?, gap: Int) {
+  private init(source: ReaderPagingSource, ids: [ID], current: ID, position: Int?, gap: Int) {
     self.source = source
     self.orderedItemIDs = ids
     self.currentItemID = current
@@ -47,6 +63,9 @@ public struct ReaderNavigationContext<ID: Hashable & Sendable>: Hashable, Sendab
   }
 
   public var count: Int { orderedItemIDs.count }
+
+  /// True when the current item has left the list after ``refreshed(with:)``.
+  public var isDetached: Bool { position == nil }
 
   public var nextItemID: ID? {
     let index = position.map { $0 + 1 } ?? gap

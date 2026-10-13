@@ -113,7 +113,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ReaderPresentationTests",
-            dependencies: ["ReaderPresentation"],
+            dependencies: ["ReaderPresentation", "TodayComposer"],
             path: "Tests/ReaderPresentationTests"
         ),
         .testTarget(
