@@ -24,6 +24,11 @@ final class SyncComposition {
     #endif
   }
 
+  /// Placeholder for a session without a persisted device ID. Such a session is always
+  /// `.deviceIdentityUnavailable`, and a disabled controller never captures or syncs, so this value
+  /// is never written into stamps or synced registers.
+  static let inertDeviceID = "pulse.inert-device-id"
+
   init() {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
     let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
@@ -65,8 +70,7 @@ final class SyncComposition {
     let engine = SyncEngine(
       context: modelContainer.mainContext,
       transport: transport,
-      // Never used for stamping while `disabledReason` is set (the controller doesn't capture).
-      deviceID: deviceID ?? "unpersisted"
+      deviceID: deviceID ?? Self.inertDeviceID
     )
     // A temporary store's session state must not overwrite what the real store's sessions saved.
     let persistence: any SyncAvailabilityPersisting =
