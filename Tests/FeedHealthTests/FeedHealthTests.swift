@@ -77,12 +77,48 @@ struct FeedHealthTests {
     #expect(tracker.isDue(h, at: t0 + 1, userInitiated: true))
   }
 
-  @Test func clockMovingBackwardsDoesNotBlockRetriesBeyondTheBackoff() {
+  @Test func clockMovingBackwardsPastLastFailureMakesFeedDue() {
     var h = FeedHealth()
     tracker.recordFailure(&h, .timeout, at: t0)  // next attempt t0 + 60
-    #expect(!tracker.isDue(h, at: t0 - 0))
-    // Clock jumps back 3 hours: scheduled attempt is now 3h+ away, longer than the 60 s delay.
+    #expect(!tracker.isDue(h, at: t0))
+    #expect(!tracker.isDue(h, at: t0 + 59))
+    #expect(tracker.isDue(h, at: t0 - 0.001))
     #expect(tracker.isDue(h, at: t0 - 3 * 3600))
+  }
+
+  /// Review r2 N3: t + 900 crossing a power of two made next - now exceed 900 by rounding,
+  /// which the old float comparison misread as clock skew.
+  @Test func notDueRightAfterFailureAtRoundingSensitiveTimestamp() {
+    let ref = Date(timeIntervalSinceReferenceDate: 261278.27883650953)
+    let defaults = FeedHealthTracker()
+    var h = FeedHealth()
+    defaults.recordFailure(&h, .timeout, at: ref)
+    #expect(!defaults.isDue(h, at: ref))
+    #expect(defaults.isDue(h, at: ref + 900))
+  }
+
+  /// Review r2 N2: a tiny base with a multiplier just above 1 used to loop ~1e10 steps.
+  @Test(.timeLimit(.minutes(1)))
+  func pathologicalPolicyIsConstantTime() throws {
+    let b = try #require(FeedBackoffPolicy(baseDelay: 1e-300, multiplier: 1.0000001, ceiling: 86_400))
+    let start = Date()
+    #expect(b.delay(afterConsecutiveFailures: .max) == 86_400)
+    #expect(b.delay(afterConsecutiveFailures: 1) == 1e-300)
+    let mid = b.delay(afterConsecutiveFailures: 1_000_000)
+    #expect(mid > 1e-300 && mid < 86_400)
+    #expect(Date().timeIntervalSince(start) < 1)
+  }
+
+  @Test func ceilingEqualToBaseIsConstant() throws {
+    let b = try #require(FeedBackoffPolicy(baseDelay: 60, multiplier: 2, ceiling: 60))
+    #expect(b.delay(afterConsecutiveFailures: 1) == 60)
+    #expect(b.delay(afterConsecutiveFailures: .max) == 60)
+  }
+
+  @Test func subnormalBaseDoesNotProduceNaN() throws {
+    let b = try #require(FeedBackoffPolicy(baseDelay: 5e-324, multiplier: 2, ceiling: 86_400))
+    for n in [1, 2, 100, 2000, Int.max] { #expect(!b.delay(afterConsecutiveFailures: n).isNaN) }
+    #expect(b.delay(afterConsecutiveFailures: .max) == 86_400)
   }
 
   @Test func successResetsStreakAndBackoff() {
@@ -152,6 +188,11 @@ struct FeedHealthTests {
     let obj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FeedFailureClass.httpStatus(503))) as? [String: Any]
     #expect(obj?["kind"] as? String == "httpStatus")
     #expect(obj?["status"] as? Int == 503)
+  }
+
+  @Test func httpStatusWithoutStatusDecodesAsOther() throws {
+    let c = try JSONDecoder().decode(FeedFailureClass.self, from: Data(#"{"kind": "httpStatus"}"#.utf8))
+    #expect(c == .other)
   }
 
   @Test func unknownFailureClassDecodesAsOther() throws {

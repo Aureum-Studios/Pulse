@@ -72,17 +72,17 @@ public struct FeedBackoffPolicy: Sendable, Equatable {
 
   public static let `default` = FeedBackoffPolicy()!
 
+  /// Closed form, O(1) for any accepted policy: no per-step loop, no overflow, no NaN.
   public func delay(afterConsecutiveFailures failures: Int) -> TimeInterval {
     guard failures > 0, baseDelay > 0 else { return 0 }
-    // Multiply step by step and stop at the ceiling: no pow overflow, no 0 * inf = NaN.
-    var delay = baseDelay
-    var n = 1
-    while n < failures && delay < ceiling {
-      delay *= multiplier
-      n += 1
-      if multiplier == 1 { break }
-    }
-    return min(delay, ceiling)
+    guard multiplier > 1, ceiling > baseDelay else { return baseDelay }
+    // Number of doublings (multiplications) after which the ceiling is reached. Can be +inf
+    // when ceiling/base overflows; then the pow branch below clamps instead.
+    let stepsToCeiling = (log(ceiling / baseDelay) / log(multiplier)).rounded(.up)
+    let exponent = Double(failures - 1)
+    if exponent >= stepsToCeiling { return ceiling }
+    let raw = baseDelay * pow(multiplier, exponent)
+    return raw.isFinite ? min(raw, ceiling) : ceiling
   }
 }
 
@@ -152,7 +152,9 @@ extension FeedHealth: Codable {
 }
 
 /// Applies one ``FeedHealthPolicy`` to every record, so callers can't disagree on the
-/// threshold or backoff.
+/// threshold or backoff. The app should create a single tracker and share it (refresh
+/// scheduling, banner and Following tile all read through the same instance); records written
+/// under one policy and read under another are not reconciled.
 public struct FeedHealthTracker: Sendable, Equatable {
   public let policy: FeedHealthPolicy
 
@@ -178,14 +180,13 @@ public struct FeedHealthTracker: Sendable, Equatable {
   }
 
   /// Whether an automatic (launch / pull / background) refresh should fetch this feed now.
-  /// A user-initiated "Retry now" ignores backoff. If the clock moved backwards so that the
-  /// scheduled attempt is further away than the current backoff delay, the feed is due.
+  /// A user-initiated "Retry now" ignores backoff. If the clock moved backwards past the last
+  /// failure, the schedule can't be trusted, so the feed is due.
   public func isDue(_ health: FeedHealth, at now: Date, userInitiated: Bool = false) -> Bool {
     if userInitiated { return true }
     guard let next = health.nextAttemptAt else { return true }
-    if now >= next { return true }
-    let delay = policy.backoff.delay(afterConsecutiveFailures: health.consecutiveFailures)
-    return next.timeIntervalSince(now) > delay
+    if let last = health.lastFailureAt, now < last { return true }
+    return now >= next
   }
 
   public func showsBanner(_ health: FeedHealth) -> Bool {
