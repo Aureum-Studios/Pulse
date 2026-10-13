@@ -24,6 +24,11 @@ let package = Package(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
+        // SwiftUI presentation for SyncAvailability (AUR-69). Apple platforms only.
+        .library(
+            name: "SyncAvailabilityUI",
+            targets: ["SyncAvailabilityUI"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -57,6 +62,13 @@ let package = Package(
             name: "SyncAvailability",
             dependencies: [],
             path: "Sources/SyncAvailability"
+        ),
+        // SwiftUI views over SyncAvailability (AUR-69). Kept out of the domain target so
+        // SyncAvailability stays UI-free; sources are `#if canImport(SwiftUI)`.
+        .target(
+            name: "SyncAvailabilityUI",
+            dependencies: ["SyncAvailability"],
+            path: "Sources/SyncAvailabilityUI"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.

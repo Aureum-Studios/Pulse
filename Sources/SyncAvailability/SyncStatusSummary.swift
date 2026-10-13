@@ -10,6 +10,8 @@ public struct SyncStatusSummary: Sendable, Equatable {
   }
 
   /// Stable identifier for the message; the UI maps it to a localized string.
+  /// Raw values are persisted (`SyncAvailabilitySnapshot.dismissedLocalOnlyMessage`); renaming a
+  /// case needs a migration.
   public enum Message: String, Sendable, Equatable, CaseIterable, Codable {
     case checking
     case upToDate
