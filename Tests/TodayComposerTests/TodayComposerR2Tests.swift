@@ -114,7 +114,7 @@ struct TodayComposerR2Tests {
   }
 
   @Test func timeBucketsAreComparableInDisplayOrder() {
-    #expect(TodayTimeBucket.allCases.sorted() == [.lastHour, .earlierToday, .yesterday, .older])
+    #expect(TodayTimeBucket.allCases.sorted() == [.lastHour, .earlierToday, .yesterday, .thisWeek, .older])
   }
 
   // MARK: Hero

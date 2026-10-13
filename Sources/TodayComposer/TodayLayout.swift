@@ -51,6 +51,9 @@ public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable, Comparab
   case lastHour
   case earlierToday
   case yesterday
+  /// Earlier in the current calendar week (per the calendar's `firstWeekday`), excluding today
+  /// and yesterday, which take precedence.
+  case thisWeek
   case older
 
   private var rank: Int {
@@ -58,7 +61,8 @@ public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable, Comparab
     case .lastHour: 0
     case .earlierToday: 1
     case .yesterday: 2
-    case .older: 3
+    case .thisWeek: 3
+    case .older: 4
     }
   }
 

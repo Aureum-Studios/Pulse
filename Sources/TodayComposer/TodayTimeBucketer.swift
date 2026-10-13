@@ -16,6 +16,7 @@ struct TodayTimeBucketer {
        calendar.isDate(date, inSameDayAs: yesterday) {
       return .yesterday
     }
+    if calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) { return .thisWeek }
     return .older
   }
 }
