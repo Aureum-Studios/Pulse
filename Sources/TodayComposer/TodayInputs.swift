@@ -91,6 +91,12 @@ public struct TodaySettings: Equatable, Sendable {
   /// Negative values clamp to 0. A cap of 0 keeps each section with no cards, reporting all of its
   /// cards in `hiddenCount` (a "counts only" layout); the hero is unaffected.
   public var maxCardsPerSection: Int?
+  /// Cap on cards from one feed within a section. Extra cards overflow, newest first, to the next
+  /// later section in the same lane and never cross folders: `.time` → next later time bucket;
+  /// `.both` → next later time bucket of the same folder group; `.folder` → none, so they stay in
+  /// their folder's section. The last section of a lane keeps them, so this cap never hides
+  /// content. `nil` = no cap. Applied before ``maxCardsPerSection``.
+  public var maxCardsPerFeedPerSection: PerFeedCap?
   /// Include already-read items (default: unread only).
   public var includeRead: Bool
 
@@ -98,8 +104,10 @@ public struct TodaySettings: Equatable, Sendable {
     sectioning: TodaySectioning = .time,
     window: TimeInterval = TodaySettings.defaultWindow,
     maxCardsPerSection: Int? = nil,
+    maxCardsPerFeedPerSection: PerFeedCap? = nil,
     includeRead: Bool = false
   ) {
+    self.maxCardsPerFeedPerSection = maxCardsPerFeedPerSection
     self.sectioning = sectioning
     self.window = window
     self.maxCardsPerSection = maxCardsPerSection
@@ -112,4 +120,14 @@ public struct TodaySettings: Equatable, Sendable {
   }
 
   public static let defaultWindow: TimeInterval = 72 * 3600
+}
+
+/// A per-feed, per-section card limit; always at least 1. Invalid input is rejected (`nil`), never
+/// silently repaired, so callers decide how to handle it.
+public struct PerFeedCap: Equatable, Hashable, Sendable {
+  public let value: Int
+  public init?(_ value: Int) {
+    guard value >= 1 else { return nil }
+    self.value = value
+  }
 }

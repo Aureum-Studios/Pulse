@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// The composed Today screen: an optional hero, ordered sections of cards, and an empty-state
 /// signal. Carries no copy, colors or view types, so any presentation (SwiftUI, widget, Phase 2
@@ -133,5 +134,17 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
     self.firstSeenAt = firstSeenAt
     self.isUnread = isUnread
     self.style = style
+  }
+}
+
+extension TodayCard {
+  /// `true` when the card has no usable image (``WebURLPolicy/webURL(from:)``: trimmed http/https + host) and should render text-forward.
+  /// Text-only cards are an intentional style, not a missing-image placeholder.
+  public var isTextOnly: Bool { WebURLPolicy.webURL(from: imageURL) == nil }
+
+  /// Source (feed) name to show on the card; `nil` when the feed has no non-blank title.
+  public var sourceName: String? {
+    let name = feedTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return name.isEmpty ? nil : name
   }
 }

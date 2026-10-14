@@ -60,7 +60,7 @@ struct TodayWeekBoundaryTests {
 
   @Test func futureDatedItemComposesIntoLatestSection() {
     let now = d("2026-10-15T15:00:00Z")
-    let hero = TodayItem(id: "hero", feedID: "f1", published: now, firstSeenAt: now, imageURL: "i")
+    let hero = TodayItem(id: "hero", feedID: "f1", published: now, firstSeenAt: now, imageURL: "https://x.test/i.jpg")
     let future = d("2026-10-16T15:00:00Z")  // e.g. clock skew on firstSeenAt
     let skewed = TodayItem(id: "future", feedID: "f1", published: future, firstSeenAt: future)
     let layout = TodayComposer.compose(

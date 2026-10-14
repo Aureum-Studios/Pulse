@@ -141,11 +141,18 @@ let package = Package(
             path: "Sources/StarterCatalog",
             resources: [.process("Resources")]
         ),
+        // Shared "is this a web link" rule (http/https + non-empty host). Leaf module, pure
+        // Foundation, builds and tests on Linux.
+        .target(
+            name: "WebLink",
+            dependencies: [],
+            path: "Sources/WebLink"
+        ),
         // Pure-Swift Today layout composer (AUR-28): snapshot + settings + injected clock → layout.
         // No I/O, no SwiftData/SwiftUI, so it builds and tests on Linux.
         .target(
             name: "TodayComposer",
-            dependencies: [],
+            dependencies: ["WebLink"],
             path: "Sources/TodayComposer"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
@@ -160,7 +167,7 @@ let package = Package(
         // SafariServices/AppKit glue are behind `#if canImport`, so its tests run on Linux too.
         .target(
             name: "ReaderPresentation",
-            dependencies: [],
+            dependencies: ["WebLink"],
             path: "Sources/ReaderPresentation"
         ),
         // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
@@ -230,6 +237,11 @@ let package = Package(
             dependencies: ["StarterCatalog"],
             path: "Tests/StarterCatalogTests",
             resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "WebLinkTests",
+            dependencies: ["WebLink"],
+            path: "Tests/WebLinkTests"
         ),
         .testTarget(
             name: "TodayComposerTests",
