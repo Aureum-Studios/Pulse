@@ -13,26 +13,28 @@ import Foundation
 ///   - Cards no longer in the latest layout ("removed upstream": read, out of window, feed
 ///     removed) stay in place, are listed in ``heldItemIDs``, and are shown as read
 ///     (`isUnread == false`); other content is their last known value.
-///   - Each section's `hiddenCount` is the latest layout's value for that section id, or 0 if the
-///     section is gone upstream.
-/// - **New story** = an item that *arrived* after the last apply: its id is in a layout received
-///   since then and was never in any earlier received or applied layout this session, either as a
-///   visible card or as a capped id (``TodaySection/hiddenItemIDs``). Dates play no part, so
-///   backdated items and items from a newly added feed get the pill. Items revealed from under
-///   ``TodaySettings/maxCardsPerSection`` (they were in `hiddenItemIDs`) and items marked unread
-///   again after being seen are not new.
-///   Limitation: the session only knows ids the composer put in a layout. An item it never saw
-///   (e.g. read, or outside the window, for the whole session, then marked unread or brought into
-///   the window), or a capped item from a layout built without `hiddenItemIDs`, counts as new.
-/// - ``newStories`` lists those arrivals still in the latest layout and not displayed, in
-///   ``TodayLayout/orderedItemIDs`` order, for a gentle, non-modal "N new stories" affordance;
-///   `nil` = show nothing.
+///   - Each section's ``TodaySection/hiddenCards`` (and so `hiddenCount`) is the latest layout's
+///     for that section id, or empty if the section is gone upstream.
+/// - **New story** = an item that *arrived* after the last apply: its ``TodayCard/firstSeenAt``
+///   (the device-local time the item was first stored, never its publish date) is strictly after
+///   ``appliedAt``, the `generatedAt` of the layout last applied. Visible cards and capped
+///   ``TodaySection/hiddenCards`` both count. So backdated items and items from a newly added feed
+///   get the pill; items revealed from under the cap, re-unread, or back in the window do not
+///   (they arrived earlier). The session stores only that one cutoff, so its state does not grow,
+///   and the rule depends only on persisted item data, so it means the same after a relaunch.
+/// - ``newStories`` lists those arrivals that are in the latest layout and not displayed, in
+///   ``TodayLayout/orderedItemIDs`` order then capped cards, deduped, for a gentle, non-modal
+///   "N new stories" affordance; `nil` = show nothing.
+/// - Limitations: a card with `firstSeenAt == nil` is never announced. The cutoff is the
+///   composer's clock; on relaunch the first layout is applied immediately (empty-state path),
+///   so items that arrived while the app was closed don't raise the pill. A device clock that
+///   moved backwards can make an already-seen item look new, or hide a real arrival.
 /// - Reorder-only, removal-only, and cap-reveal updates are held silently: ``hasPendingChanges``
 ///   is true but ``newStories`` is `nil`. They apply on the next return to top.
-/// - The latest layout is applied (pending, held ids and arrivals cleared) when the user accepts
-///   (``acceptNewStories()``, e.g. taps the pill, then scroll to top) or returns to the top
-///   (``didReturnToTop()``). A layout received while at the top, or while ``displayed`` is an
-///   empty state, is applied immediately.
+/// - The latest layout is applied (pending and held ids cleared, cutoff moved to its
+///   `generatedAt`) when the user accepts (``acceptNewStories()``, e.g. taps the pill, then scroll
+///   to top) or returns to the top (``didReturnToTop()``). A layout received while at the top, or
+///   while ``displayed`` is an empty state, is applied immediately.
 /// - Reader paging from Today builds `ReaderPagingContext` (AUR-34) from
 ///   `session.displayed.orderedItemIDs` (never the raw composer output), and after any apply calls
 ///   `refreshed(with: session.displayed.orderedItemIDs)` so the reader follows the shown order.
@@ -41,14 +43,12 @@ public struct TodayScrollSession: Equatable, Sendable {
   public private(set) var displayed: TodayLayout
   /// Latest received layout not yet applied; `nil` when ``displayed`` is current.
   public private(set) var pending: TodayLayout?
-  /// Every item id (visible or capped) seen in a received or displayed layout this session.
-  private var seenIDs: Set<String>
-  /// Ids that arrived (see type docs) since the last apply.
-  private var arrivedIDs: Set<String> = []
+  /// Arrival cutoff: `generatedAt` of the last applied layout.
+  public private(set) var appliedAt: Date
 
   public init(initial: TodayLayout = TodayLayout(generatedAt: .distantPast, hero: nil, sections: [], emptyState: .noItems)) {
     self.displayed = initial
-    self.seenIDs = initial.knownItemIDs
+    self.appliedAt = initial.generatedAt
   }
 
   /// A received layout is waiting to be applied (it may carry no new stories).
@@ -60,11 +60,19 @@ public struct TodayScrollSession: Equatable, Sendable {
     return Set(displayed.orderedItemIDs).subtracting(pending.orderedItemIDs)
   }
 
-  /// Gentle affordance state; `nil` when nothing new arrived.
+  /// Gentle affordance state; `nil` when nothing arrived since the last apply.
   public var newStories: TodayNewStoriesAffordance? {
     guard let pending else { return nil }
+    // Not dead: with clock skew a displayed card can have firstSeenAt after the cutoff; it is
+    // already on screen, so it is not announced.
     let shown = Set(displayed.orderedItemIDs)
-    let new = pending.orderedItemIDs.filter { arrivedIDs.contains($0) && !shown.contains($0) }
+    var seen = Set<String>()
+    let new = (pending.allCards + pending.sections.flatMap(\.hiddenCards))
+      .filter { card in
+        guard let first = card.firstSeenAt, first > appliedAt, !shown.contains(card.itemID) else { return false }
+        return seen.insert(card.itemID).inserted
+      }
+      .map(\.itemID)
     return new.isEmpty ? nil : TodayNewStoriesAffordance(itemIDs: new)
   }
 
@@ -74,8 +82,6 @@ public struct TodayScrollSession: Equatable, Sendable {
       apply(layout)
       return
     }
-    arrivedIDs.formUnion(layout.orderedItemIDs.filter { !seenIDs.contains($0) })
-    seenIDs.formUnion(layout.knownItemIDs)
     pending = layout
     refreshInPlace(from: layout)
   }
@@ -89,8 +95,7 @@ public struct TodayScrollSession: Equatable, Sendable {
   private mutating func apply(_ layout: TodayLayout) {
     displayed = layout
     pending = nil
-    arrivedIDs = []
-    seenIDs.formUnion(layout.knownItemIDs)
+    appliedAt = layout.generatedAt
   }
 
   /// Updates displayed content without touching structure (ids, order, sections, style).
@@ -110,16 +115,14 @@ public struct TodayScrollSession: Equatable, Sendable {
     displayed.hero = displayed.hero.map(refreshed)
     for i in displayed.sections.indices {
       displayed.sections[i].cards = displayed.sections[i].cards.map(refreshed)
-      let upstream = latestSections[displayed.sections[i].id]
-      displayed.sections[i].hiddenCount = upstream?.hiddenCount ?? 0
-      displayed.sections[i].hiddenItemIDs = upstream?.hiddenItemIDs ?? []
+      displayed.sections[i].hiddenCards = latestSections[displayed.sections[i].id]?.hiddenCards ?? []
     }
   }
 }
 
 /// Data for a "N new stories" pill. Presentation (copy, styling, placement) is up to the UI.
 public struct TodayNewStoriesAffordance: Equatable, Sendable {
-  /// New item ids in the latest layout's display order (hero first), deduped.
+  /// New item ids in the latest layout's display order (hero first, then capped cards), deduped.
   public var itemIDs: [String]
   public var count: Int { itemIDs.count }
 

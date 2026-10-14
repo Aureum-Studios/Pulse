@@ -17,11 +17,6 @@ public struct TodayLayout: Equatable, Sendable {
 
   /// ``allCards`` item ids, duplicates removed (first occurrence wins). The one identity/order rule
   /// for Today: ``TodayScrollSession`` and Today reader paging (`ReaderPagingContext`) both use it.
-  /// Every id the composer put in this layout: ``orderedItemIDs`` plus capped ``TodaySection/hiddenItemIDs``.
-  public var knownItemIDs: Set<String> {
-    Set(orderedItemIDs).union(sections.flatMap(\.hiddenItemIDs))
-  }
-
   public var orderedItemIDs: [String] {
     var seen = Set<String>()
     return allCards.map(\.itemID).filter { seen.insert($0).inserted }
@@ -47,18 +42,17 @@ public enum TodayEmptyState: Equatable, Sendable {
 public struct TodaySection: Equatable, Sendable, Identifiable {
   public var kind: TodaySectionKind
   public var cards: [TodayCard]
-  /// Cards dropped by ``TodaySettings/maxCardsPerSection``.
-  public var hiddenCount: Int
-  /// Ids of the cards counted in ``hiddenCount``, in section order (newest first). Lets
-  /// ``TodayScrollSession`` tell a cap reveal from a true arrival. Empty when not provided.
-  public var hiddenItemIDs: [String]
+  /// Cards dropped by ``TodaySettings/maxCardsPerSection``, in section order (newest first).
+  /// Carried (not only counted) so ``TodayScrollSession`` can announce arrivals in the overflow.
+  public var hiddenCards: [TodayCard]
+  /// Number of cards dropped by the cap; always `hiddenCards.count`.
+  public var hiddenCount: Int { hiddenCards.count }
   public var id: String { kind.id }
 
-  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCount: Int = 0, hiddenItemIDs: [String] = []) {
+  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCards: [TodayCard] = []) {
     self.kind = kind
     self.cards = cards
-    self.hiddenCount = hiddenCount
-    self.hiddenItemIDs = hiddenItemIDs
+    self.hiddenCards = hiddenCards
   }
 }
 
@@ -116,13 +110,17 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
   public var imageURL: String?
   /// Effective display/sort date (see ``TodayComposer``).
   public var date: Date
+  /// When this device first stored the item (``TodayItem/firstSeenAt``, i.e. SyncStore
+  /// `Item.firstSeenAt`: the local insert time, set by the refresh pipeline or sync applier,
+  /// never the publish date). Drives ``TodayScrollSession/newStories``. `nil` = unknown, never new.
+  public var firstSeenAt: Date?
   public var isUnread: Bool
   public var style: TodayCardStyle
   public var id: String { itemID }
 
   public init(
     itemID: String, feedID: String, title: String? = nil, summary: String? = nil,
-    feedTitle: String? = nil, imageURL: String? = nil, date: Date, isUnread: Bool = true,
+    feedTitle: String? = nil, imageURL: String? = nil, date: Date, firstSeenAt: Date? = nil, isUnread: Bool = true,
     style: TodayCardStyle = .standard
   ) {
     self.itemID = itemID
@@ -132,6 +130,7 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
     self.feedTitle = feedTitle
     self.imageURL = imageURL
     self.date = date
+    self.firstSeenAt = firstSeenAt
     self.isUnread = isUnread
     self.style = style
   }
