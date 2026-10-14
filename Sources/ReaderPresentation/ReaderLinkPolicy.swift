@@ -9,8 +9,8 @@ public enum ReaderLinkPolicy {
   }
 
   public static func route(_ url: URL, preferInApp: Bool) -> Route {
-    switch url.scheme?.lowercased() {
-    case "http", "https": preferInApp ? .inAppBrowser : .external
+    if ReaderWebLink.isWebURL(url) { return preferInApp ? .inAppBrowser : .external }
+    return switch url.scheme?.lowercased() {
     case "mailto", "tel": .external
     default: .ignore
     }

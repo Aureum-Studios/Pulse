@@ -29,6 +29,17 @@ public protocol FeedRefreshing: Sendable {
   func refresh(_ feed: RefreshFeed) async throws
 }
 
+/// Runs once after refresh results are written (AUR-38): retention maintenance, the optional
+/// unread badge and the widget hand-off. Called once per finished batch (overlapping triggers
+/// share one call; the report carries the trigger that started the batch) and once per Retry
+/// Now fetch that the Retry Now itself started (one that joined the batch's in-flight fetch
+/// leaves it to the batch; a batch that later joins a Retry Now's fetch also runs it, so that feed
+/// can see the step twice). A cancelled refresh (e.g. an expiring background task) still calls
+/// it if at least one feed was written (`wasCancelled` is then true); one that wrote nothing doesn't. Local only: nothing here is a push.
+public protocol RefreshCompletionHandling: Sendable {
+  func refreshDidFinish(_ report: RefreshReport) async
+}
+
 /// Device-local FeedHealth persistence (health does not sync).
 public protocol RefreshHealthStoring: Sendable {
   func health(for feedID: String) -> FeedHealth
