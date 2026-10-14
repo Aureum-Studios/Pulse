@@ -28,5 +28,10 @@ struct PulseApp: App {
         if phase == .background { refresh.scheduleNextBackgroundRefresh() }
       }
     #endif
+    #if os(macOS)
+    Settings {
+      SettingsView(refresh: refresh)
+    }
+    #endif
   }
 }

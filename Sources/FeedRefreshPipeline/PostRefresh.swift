@@ -129,13 +129,18 @@ public struct SystemBadgeNotificationCenter: BadgeNotificationCenter {
 public struct PostRefreshDependencies: Sendable {
   public var badge: any UnreadBadgeSetting
   public var widgets: any WidgetBridging
+  /// When set, "last refreshed" is recorded after the step (AUR-41 Settings). Nil in package
+  /// tests by default; the app passes its UserDefaults-backed store explicitly.
+  public var lastRefresh: (any LastRefreshStoring)?
 
   public init(
     badge: any UnreadBadgeSetting = NoUnreadBadge(),
-    widgets: any WidgetBridging = NoWidgetBridge()
+    widgets: any WidgetBridging = NoWidgetBridge(),
+    lastRefresh: (any LastRefreshStoring)? = nil
   ) {
     self.badge = badge
     self.widgets = widgets
+    self.lastRefresh = lastRefresh
   }
 
   /// What the app uses: the system badge (needs an app bundle, so not for package tests). Each

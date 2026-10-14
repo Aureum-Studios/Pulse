@@ -55,6 +55,24 @@ struct PostRefreshTests {
     #expect(await widgets.handOffs == 1)
   }
 
+  /// AUR-41: with `lastRefresh` set, makeCoordinator runs the post-refresh step and the
+  /// last-refresh recorder.
+  @Test func makeCoordinatorRunsStepAndLastRefreshRecorder() async throws {
+    let container = try makeContainer()
+    let badge = RecordingBadge()
+    let store = InMemoryLastRefreshStore()
+    var deps = PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge())
+    deps.lastRefresh = store
+    let coordinator = FeedRefreshPipeline.makeCoordinator(
+      container: container,
+      transport: ScriptedTransport([{ _ in http(200, rss([("1", "One")])) }]),
+      now: { t0 },
+      postRefresh: deps)
+    _ = await coordinator.refresh(.launch)
+    #expect(await badge.updates.count == 1)
+    #expect(store.lastSuccessfulRefresh == t0)
+  }
+
   @Test func disabledBadgeSendsOff() async throws {
     let container = try makeContainer(showUnreadBadge: false)
     let badge = RecordingBadge()
