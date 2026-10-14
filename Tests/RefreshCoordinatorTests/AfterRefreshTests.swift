@@ -1,0 +1,75 @@
+import FeedHealth
+import Foundation
+import Testing
+@testable import RefreshCoordinator
+
+// AUR-38: once refresh results are written, the coordinator hands the report to one
+// post-refresh step (retention, badge, widget hand-off). Test seam: results reach that step.
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+/// Records every report it is handed.
+actor RecordingAfterRefresh: RefreshCompletionHandling {
+  private(set) var reports: [RefreshReport] = []
+  func refreshDidFinish(_ report: RefreshReport) async { reports.append(report) }
+}
+
+private func makeCoordinator(
+  _ refresher: FakeFeedRefresher, feeds list: [RefreshFeed], after: RecordingAfterRefresh
+) -> RefreshCoordinator {
+  RefreshCoordinator(
+    feeds: { list },
+    refresher: refresher,
+    healthStore: FakeHealthStore(),
+    classify: { _ in .timeout },
+    now: { t0 },
+    afterRefresh: after
+  )
+}
+
+struct AfterRefreshTests {
+  @Test func batchHandsItsReportToTheAfterRefreshStepOnce() async {
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(FakeFeedRefresher(failing: ["b"]), feeds: feeds("a", "b"), after: after)
+    _ = await c.refresh(.pullToRefresh)
+    let reports = await after.reports
+    #expect(reports.count == 1)
+    #expect(reports.first?.succeeded == ["a"])
+    #expect(reports.first?.failed.keys.sorted() == ["b"])
+  }
+
+  @Test func overlappingTriggersSharingOneBatchRunTheStepOnce() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a"), after: after)
+    let first = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let second = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    _ = await (first.value, second.value)
+    #expect(await after.reports.count == 1)
+  }
+
+  @Test func retryNowAlsoRunsTheStep() async {
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(FakeFeedRefresher(), feeds: feeds("a", "b"), after: after)
+    _ = await c.refresh(.retryNow(feedID: "b"))
+    let reports = await after.reports
+    #expect(reports.map(\.succeeded) == [["b"]])
+    #expect(reports.first?.trigger == .retryNow(feedID: "b"))
+  }
+
+  @Test func cancelledBatchSkipsTheStep() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a"), after: after)
+    let run = Task { await c.refresh(.backgroundTask) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    run.cancel()
+    #expect(await run.value.wasCancelled)
+    #expect(await eventually { await c.finishedFetchCount == 1 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.isEmpty)
+  }
+}

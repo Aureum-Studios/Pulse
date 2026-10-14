@@ -20,14 +20,19 @@ public enum FeedRefreshPipeline {
     return .other
   }
 
-  /// A coordinator over the real fetcher, SwiftData store and per-host limiter.
+  /// A coordinator over the real fetcher, SwiftData store and per-host limiter. After each
+  /// finished refresh it runs retention, updates the unread badge and hands off to widgets (AUR-38).
+  /// The app passes `SyncStorePostRefresh.systemBadge`; the default sets no badge, so package tests
+  /// never touch UNUserNotificationCenter (it requires an app bundle).
   public static func makeCoordinator(
     container: ModelContainer,
     transport: any HTTPTransport = URLSessionHTTPTransport(),
     healthStore: any RefreshHealthStoring = InMemoryRefreshHealthStore(),
     maxConcurrentPerHost: Int = 2,
     configuration: RefreshCoordinator.Configuration = .init(),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    badge: any UnreadBadgeSetting = NoUnreadBadge(),
+    widgets: any WidgetBridging = NoWidgetBridge()
   ) -> RefreshCoordinator {
     let library = FeedLibraryWriter(modelContainer: container)
     let refresher = SyncStoreFeedRefresher(
@@ -39,7 +44,8 @@ public enum FeedRefreshPipeline {
       configuration: configuration,
       classify: classify,
       permits: PerHostConcurrencyLimiter(maxConcurrentPerHost: maxConcurrentPerHost),
-      now: now
+      now: now,
+      afterRefresh: SyncStorePostRefresh(maintenance: library, badge: badge, widgets: widgets, now: now)
     )
   }
 }

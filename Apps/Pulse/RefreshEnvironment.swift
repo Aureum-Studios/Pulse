@@ -34,7 +34,8 @@ final class RefreshEnvironment {
       container = try! SyncStoreSchema.makeModelContainer(inMemory: true)
     }
     self.container = container
-    let coordinator = FeedRefreshPipeline.makeCoordinator(container: container)
+    let coordinator = FeedRefreshPipeline.makeCoordinator(
+      container: container, badge: SyncStorePostRefresh.systemBadge)
     self.coordinator = coordinator
 
     #if os(iOS)

@@ -49,6 +49,7 @@ public actor RefreshCoordinator {
   private let classify: @Sendable (any Error) -> FeedFailureClass
   private let permits: any RefreshPermitting
   private let now: @Sendable () -> Date
+  private let afterRefresh: (any RefreshCompletionHandling)?
   private let slots: FetchSlots
   private var batch: SharedWork<RefreshReport>?
   private var fetches: [String: SharedWork<FeedOutcome>] = [:]
@@ -67,7 +68,8 @@ public actor RefreshCoordinator {
     configuration: Configuration = Configuration(),
     classify: @escaping @Sendable (any Error) -> FeedFailureClass = { _ in .other },
     permits: any RefreshPermitting = UnlimitedRefreshPermits(),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    afterRefresh: (any RefreshCompletionHandling)? = nil
   ) {
     self.feeds = feeds
     self.refresher = refresher
@@ -76,6 +78,7 @@ public actor RefreshCoordinator {
     self.classify = classify
     self.permits = permits
     self.now = now
+    self.afterRefresh = afterRefresh
     self.slots = FetchSlots(configuration.maxConcurrentFeeds)
   }
 
@@ -106,6 +109,7 @@ public actor RefreshCoordinator {
       return report
     }
     report.record(id, await fetchOnce(feed))
+    await finish(report)
     return report
   }
 
@@ -128,7 +132,14 @@ public actor RefreshCoordinator {
         report.record(id, outcome)
       }
     }
+    await finish(report)
     return report
+  }
+
+  /// Post-refresh step (AUR-38), skipped once the batch was cancelled.
+  private func finish(_ report: RefreshReport) async {
+    guard let afterRefresh, !report.wasCancelled, !Task.isCancelled else { return }
+    await afterRefresh.refreshDidFinish(report)
   }
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
