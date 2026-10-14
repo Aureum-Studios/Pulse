@@ -69,16 +69,23 @@ struct PostRefreshTests {
 
   @Test func readItemsDoNotCountTowardTheBadge() async throws {
     let container = try makeContainer()
-    container.mainContext.insert(ItemState(itemID: "1", isRead: true, readChangedAt: t0))
-    try container.mainContext.save()
     let badge = RecordingBadge()
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container,
-      transport: ScriptedTransport([{ _ in http(200, rss([("1", "One"), ("2", "Two")])) }]),
+      transport: ScriptedTransport([
+        { _ in http(200, rss([("1", "One"), ("2", "Two")])) },
+        { _ in http(304) },
+      ]),
       now: { t0 },
       postRefresh: PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.launch)
-    #expect(await badge.updates == [.count(1)])
+    // Item ids are derived by FeedFetching, so mark whichever stored item exists first as read.
+    let context = ModelContext(container)
+    let first = try #require(try context.fetch(FetchDescriptor<Item>(sortBy: [SortDescriptor(\.id)])).first)
+    context.insert(ItemState(itemID: first.id, isRead: true, readChangedAt: t0))
+    try context.save()
+    _ = await coordinator.refresh(.pullToRefresh)
+    #expect(await badge.updates == [.count(2), .count(1)])
   }
 
   @Test func retentionRunsAfterRefresh() async throws {
