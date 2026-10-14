@@ -22,7 +22,7 @@ public enum FeedRefreshPipeline {
 
   /// A coordinator over the real fetcher, SwiftData store and per-host limiter. After each
   /// finished refresh it runs retention, updates the unread badge and hands off to widgets (AUR-38).
-  /// The app passes `PostRefreshDependencies.app`; the default sets no badge, so package tests
+  /// The app passes `PostRefreshDependencies.app()`; the default sets no badge, so package tests
   /// never touch UNUserNotificationCenter (it requires an app bundle).
   public static func makeCoordinator(
     container: ModelContainer,

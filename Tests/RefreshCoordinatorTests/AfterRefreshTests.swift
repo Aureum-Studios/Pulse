@@ -127,4 +127,28 @@ struct AfterRefreshTests {
     for _ in 0..<50 { await Task.yield() }
     #expect(await after.reports.isEmpty)
   }
+
+  /// Pins the `wasCancelled` half of the guard: an uncancelled batch that wrote nothing (every
+  /// feed failed or was in backoff) still runs the step, e.g. to clear the badge and run retention.
+  @Test func uncancelledBatchThatWroteNothingStillRunsTheStep() async {
+    let store = FakeHealthStore()
+    var health = FeedHealth()
+    FeedHealthTracker().recordFailure(&health, .timeout, at: t0)
+    store.setHealth(health, for: "c")  // just failed, so in backoff at t0
+    let after = RecordingAfterRefresh()
+    let c = RefreshCoordinator(
+      feeds: { feeds("a", "b", "c") },
+      refresher: FakeFeedRefresher(failing: ["a", "b"]),
+      healthStore: store,
+      classify: { _ in .timeout },
+      now: { t0 },
+      afterRefresh: after)
+    _ = await c.refresh(.macTimer)
+    let reports = await after.reports
+    #expect(reports.count == 1)
+    #expect(reports.first?.wasCancelled == false)
+    #expect(reports.first?.succeeded.isEmpty == true)
+    #expect(reports.first?.failed.keys.sorted() == ["a", "b"])
+    #expect(reports.first?.skippedForBackoff == ["c"])
+  }
 }

@@ -53,6 +53,9 @@ public protocol BadgeNotificationCenter: Sendable {
 public actor AuthorizingUnreadBadge: UnreadBadgeSetting {
   private let center: any BadgeNotificationCenter
   private var hasRequested = false
+  #if canImport(os)
+  private static let logger = Logger(subsystem: "studios.aureum.pulse", category: "badge")
+  #endif
 
   public init(center: any BadgeNotificationCenter) {
     self.center = center
@@ -79,17 +82,23 @@ public actor AuthorizingUnreadBadge: UnreadBadgeSetting {
       do {
         return try await center.requestBadgeAuthorization()
       } catch {
-        PostRefreshStep.log("Badge authorization request failed", error)
+        Self.log("Badge authorization request failed", error)
         return false
       }
     }
+  }
+
+  private static func log(_ message: String, _ error: any Error) {
+    #if canImport(os)
+    logger.error("\(message, privacy: .public): \(String(describing: error), privacy: .public)")
+    #endif
   }
 
   private func set(_ count: Int) async {
     do {
       try await center.setBadgeCount(count)
     } catch {
-      PostRefreshStep.log("Setting the unread badge failed", error)
+      Self.log("Setting the unread badge failed", error)
     }
   }
 }
@@ -129,8 +138,9 @@ public struct PostRefreshDependencies: Sendable {
     self.widgets = widgets
   }
 
-  /// What the app uses: the system badge (needs an app bundle, so not for package tests).
-  public static var app: PostRefreshDependencies {
+  /// What the app uses: the system badge (needs an app bundle, so not for package tests). Each
+  /// call builds a new `AuthorizingUnreadBadge`, i.e. a fresh once-per-instance permission gate.
+  public static func app() -> PostRefreshDependencies {
     #if canImport(UserNotifications)
     PostRefreshDependencies(badge: AuthorizingUnreadBadge(center: SystemBadgeNotificationCenter()))
     #else
@@ -173,7 +183,7 @@ public struct PostRefreshStep: RefreshCompletionHandling {
   private static let logger = Logger(subsystem: "studios.aureum.pulse", category: "refresh")
   #endif
 
-  static func log(_ message: String, _ error: any Error) {
+  private static func log(_ message: String, _ error: any Error) {
     #if canImport(os)
     logger.error("\(message, privacy: .public): \(String(describing: error), privacy: .public)")
     #endif

@@ -35,7 +35,7 @@ final class RefreshEnvironment {
     }
     self.container = container
     let coordinator = FeedRefreshPipeline.makeCoordinator(
-      container: container, postRefresh: .app)
+      container: container, postRefresh: .app())
     self.coordinator = coordinator
 
     #if os(iOS)
