@@ -18,6 +18,18 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: Apps/Pulse
+    # Merged with the generated Info.plist. iOS background refresh (AUR-37): the
+    # BGTaskScheduler identifier (RefreshTaskIdentifier.value) and the `fetch` background mode.
+    info:
+      path: Apps/PulseSupport/Info.plist
+      properties:
+        BGTaskSchedulerPermittedIdentifiers:
+          - studios.aureum.pulse.refresh
+        UIBackgroundModes:
+          - fetch
+        # XcodeGen otherwise hard-codes 1.0 / 1 here, overriding the build settings below.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     dependencies:
       - package: PulsePackage
         product: FeedFetching
@@ -27,6 +39,10 @@ targets:
         product: SyncAvailability
       - package: PulsePackage
         product: SyncAvailabilityUI
+      - package: PulsePackage
+        product: RefreshCoordinator
+      - package: PulsePackage
+        product: FeedRefreshPipeline
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

@@ -21,6 +21,10 @@ let package = Package(
             targets: ["OPMLService"]
         ),
         .library(
+            name: "FeedHealth",
+            targets: ["FeedHealth"]
+        ),
+        .library(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
@@ -28,6 +32,31 @@ let package = Package(
         .library(
             name: "SyncAvailabilityUI",
             targets: ["SyncAvailabilityUI"]
+        ),
+        .library(
+            name: "StarterCatalog",
+            targets: ["StarterCatalog"]
+        ),
+        .library(
+            name: "RefreshCoordinator",
+            targets: ["RefreshCoordinator"]
+        ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "FeedRefreshPipeline",
+            targets: ["FeedRefreshPipeline"]
+        ),
+        .library(
+            name: "TodayComposer",
+            targets: ["TodayComposer"]
+        ),
+        .library(
+            name: "ReaderPresentation",
+            targets: ["ReaderPresentation"]
+        ),
+        .library(
+            name: "Onboarding",
+            targets: ["Onboarding"]
         ),
         // Apple platforms only (SwiftData).
         .library(
@@ -42,6 +71,7 @@ let package = Package(
         .target(
             name: "FeedFetching",
             dependencies: [
+                "FeedHealth",
                 .product(name: "FeedKit", package: "FeedKit"),
             ],
             path: "Sources/FeedFetching"
@@ -70,6 +100,43 @@ let package = Package(
             dependencies: ["SyncAvailability"],
             path: "Sources/SyncAvailabilityUI"
         ),
+        // Pure-Swift per-feed failure history / backoff / banner threshold (AUR-40).
+        // No Apple-only imports, so it builds and tests on Linux too.
+        .target(
+            name: "FeedHealth",
+            dependencies: [],
+            path: "Sources/FeedHealth"
+        ),
+        // Refresh triggers + bounded, failure-isolated batch refresh (AUR-37). Depends only on
+        // FeedHealth; the fetch itself and the per-host limiter are injected, so it builds and
+        // tests on Linux. BGTaskScheduler / NSBackgroundActivityScheduler glue is `#if`-gated.
+        .target(
+            name: "RefreshCoordinator",
+            dependencies: ["FeedHealth"],
+            path: "Sources/RefreshCoordinator"
+        ),
+        // Production wiring of RefreshCoordinator (AUR-37): FeedFetching + SyncStore conformer,
+        // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "FeedRefreshPipeline",
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Sources/FeedRefreshPipeline"
+        ),
+        // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
+        // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
+        .target(
+            name: "StarterCatalog",
+            dependencies: [],
+            path: "Sources/StarterCatalog",
+            resources: [.process("Resources")]
+        ),
+        // Pure-Swift Today layout composer (AUR-28): snapshot + settings + injected clock → layout.
+        // No I/O, no SwiftData/SwiftUI, so it builds and tests on Linux.
+        .target(
+            name: "TodayComposer",
+            dependencies: [],
+            path: "Sources/TodayComposer"
+        ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
         .target(
@@ -77,9 +144,33 @@ let package = Package(
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
         ),
+        // Article HTML sanitizing + shared reader stylesheet (AUR-36). Pure Swift; the WebKit view
+        // is behind `#if canImport(WebKit)`, so sanitizer/stylesheet tests run on Linux too.
+        .target(
+            name: "ReaderPresentation",
+            dependencies: [],
+            path: "Sources/ReaderPresentation"
+        ),
+        // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
+        // Pure Swift model; the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "Onboarding",
+            dependencies: ["StarterCatalog"],
+            path: "Sources/Onboarding"
+        ),
+        .testTarget(
+            name: "OnboardingTests",
+            dependencies: ["Onboarding", "StarterCatalog"],
+            path: "Tests/OnboardingTests"
+        ),
+        .testTarget(
+            name: "ReaderPresentationTests",
+            dependencies: ["ReaderPresentation", "TodayComposer"],
+            path: "Tests/ReaderPresentationTests"
+        ),
         .testTarget(
             name: "FeedFetchingTests",
-            dependencies: ["FeedFetching"],
+            dependencies: ["FeedFetching", "FeedHealth"],
             path: "Tests/FeedFetchingTests",
             resources: [.copy("Fixtures")]
         ),
@@ -97,15 +188,49 @@ let package = Package(
             path: "Tests/OPMLServiceTests"
         ),
         .testTarget(
+            name: "FeedHealthTests",
+            dependencies: ["FeedHealth"],
+            path: "Tests/FeedHealthTests"
+        ),
+        .testTarget(
+            name: "RefreshCoordinatorTests",
+            dependencies: ["RefreshCoordinator", "FeedHealth"],
+            path: "Tests/RefreshCoordinatorTests"
+        ),
+        // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
+        .testTarget(
+            name: "FeedRefreshPipelineTests",
+            dependencies: ["FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Tests/FeedRefreshPipelineTests"
+        ),
+        .testTarget(
             name: "SyncAvailabilityTests",
             dependencies: ["SyncAvailability"],
             path: "Tests/SyncAvailabilityTests"
         ),
-        // Drift guard: OPMLService's feed identity must equal FeedFetching's FeedURLNormalizer.
+        .testTarget(
+            name: "StarterCatalogTests",
+            dependencies: ["StarterCatalog"],
+            path: "Tests/StarterCatalogTests",
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "TodayComposerTests",
+            dependencies: ["TodayComposer"],
+            path: "Tests/TodayComposerTests"
+        ),
+        // Drift guards: TodayComposer's mirrored types (TodaySectioning, folder-name key, effective
+        // date) must match SyncStore's. Needs SwiftData, so it only builds on Apple platforms.
+        .testTarget(
+            name: "TodayComposerParityTests",
+            dependencies: ["TodayComposer", "SyncStore"],
+            path: "Tests/TodayComposerParityTests"
+        ),
+        // Drift guard: OPMLService's and StarterCatalog's feed identity must equal FeedFetching's FeedURLNormalizer.
         // Needs FeedFetching (FeedKit/CryptoKit), so it only builds on Apple platforms.
         .testTarget(
             name: "OPMLServiceParityTests",
-            dependencies: ["OPMLService", "FeedFetching"],
+            dependencies: ["OPMLService", "StarterCatalog", "FeedFetching"],
             path: "Tests/OPMLServiceParityTests"
         ),
         // Apple platforms only (SwiftData).

@@ -11,8 +11,11 @@
 		0FDF1208B9B512D0B75ECFA5 /* SyncComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */; };
 		A1F0069000000000000000B1 /* StoreOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0069000000000000000F1 /* StoreOpener.swift */; };
 		40F0ECDC16168FCA0D718C42 /* PulseApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BB178D953D492E57DD53166 /* PulseApp.swift */; };
-		5024563D1C977796CEC6C4D2 /* SyncAvailabilityUI in Frameworks */ = {isa = PBXBuildFile; productRef = AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */; };
-		926156F0D2A1BA89FCB63479 /* SyncAvailability in Frameworks */ = {isa = PBXBuildFile; productRef = 708767D69911F6F51DABF724 /* SyncAvailability */; };
+		A921C295CA5667092E34306B /* SyncAvailabilityUI in Frameworks */ = {isa = PBXBuildFile; productRef = AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */; };
+		A7361D6CAE76AB02513C03DB /* SyncAvailability in Frameworks */ = {isa = PBXBuildFile; productRef = 708767D69911F6F51DABF724 /* SyncAvailability */; };
+		5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 70F52336322A4AE1C579607C /* FeedRefreshPipeline */; };
+		75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */; };
+		926156F0D2A1BA89FCB63479 /* RefreshCoordinator in Frameworks */ = {isa = PBXBuildFile; productRef = 1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */; };
 		C33C580657413C9B6470774D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1D0EF6B79E070837F20B1E /* ContentView.swift */; };
 		FF152BDE6343A10B8627BC3C /* FeedFetching in Frameworks */ = {isa = PBXBuildFile; productRef = 0B2385B68C1595FF0BF3136A /* FeedFetching */; };
 /* End PBXBuildFile section */
@@ -21,9 +24,10 @@
 		13FEF2D2118D74C3572DF349 /* Pulse.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Pulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncComposition.swift; sourceTree = "<group>"; };
 		A1F0069000000000000000F1 /* StoreOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreOpener.swift; sourceTree = "<group>"; };
+		3A582D61B3498AD706248EBE /* AUR-21 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "AUR-21"; path = .; sourceTree = SOURCE_ROOT; };
+		417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshEnvironment.swift; sourceTree = "<group>"; };
 		7BB178D953D492E57DD53166 /* PulseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseApp.swift; sourceTree = "<group>"; };
 		9A1D0EF6B79E070837F20B1E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		3A582D61B3498AD706248EBE /* AUR-21 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "AUR-21"; path = .; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -33,8 +37,10 @@
 			files = (
 				FF152BDE6343A10B8627BC3C /* FeedFetching in Frameworks */,
 				040A86C6285D90BF16F5B5AA /* SyncStore in Frameworks */,
-				926156F0D2A1BA89FCB63479 /* SyncAvailability in Frameworks */,
-				5024563D1C977796CEC6C4D2 /* SyncAvailabilityUI in Frameworks */,
+				A7361D6CAE76AB02513C03DB /* SyncAvailability in Frameworks */,
+				A921C295CA5667092E34306B /* SyncAvailabilityUI in Frameworks */,
+				926156F0D2A1BA89FCB63479 /* RefreshCoordinator in Frameworks */,
+				5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -56,6 +62,7 @@
 				7BB178D953D492E57DD53166 /* PulseApp.swift */,
 				6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */,
 				A1F0069000000000000000F1 /* StoreOpener.swift */,
+				417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */,
 			);
 			path = Pulse;
 			sourceTree = "<group>";
@@ -105,6 +112,8 @@
 				D7806BA847CB7C0D5556310E /* SyncStore */,
 				708767D69911F6F51DABF724 /* SyncAvailability */,
 				AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */,
+				1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */,
+				70F52336322A4AE1C579607C /* FeedRefreshPipeline */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -152,6 +161,7 @@
 				40F0ECDC16168FCA0D718C42 /* PulseApp.swift in Sources */,
 				0FDF1208B9B512D0B75ECFA5 /* SyncComposition.swift in Sources */,
 				A1F0069000000000000000B1 /* StoreOpener.swift in Sources */,
+				75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,6 +232,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/PulseSupport/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pulse;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -253,6 +264,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/PulseSupport/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pulse;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -383,6 +395,13 @@
 		AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SyncAvailabilityUI;
+		1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RefreshCoordinator;
+		};
+		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FeedRefreshPipeline;
 		};
 		D7806BA847CB7C0D5556310E /* SyncStore */ = {
 			isa = XCSwiftPackageProductDependency;

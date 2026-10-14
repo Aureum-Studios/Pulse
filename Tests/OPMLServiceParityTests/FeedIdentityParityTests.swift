@@ -2,9 +2,10 @@ import FeedFetching
 import Foundation
 import Testing
 @testable import OPMLService
+@testable import StarterCatalog
 
-/// Executable drift guard for the duplicated feed-identity rules: OPMLService keeps its own copy
-/// (`FeedURLIdentity`) to stay Foundation-only, so every URL in this corpus must normalize
+/// Executable drift guard for the duplicated feed-identity rules: OPMLService (`FeedURLIdentity`)
+/// and StarterCatalog (`StarterFeedIdentity`) each keep their own copy to stay Foundation-only, so every URL in this corpus must normalize
 /// identically through FeedFetching's `FeedURLNormalizer`. If this fails, update one side to match
 /// the other (or extract a shared identity module).
 ///
@@ -39,5 +40,12 @@ struct FeedIdentityParityTests {
   func opmlIdentityMatchesFeedFetchingNormalizer(_ raw: String) throws {
     let url = try #require(URL(string: raw))
     #expect(FeedURLIdentity.normalize(url) == FeedURLNormalizer.normalize(url))
+  }
+
+  @Test(arguments: corpus)
+  func starterCatalogIdentityMatchesFeedFetchingNormalizer(_ raw: String) throws {
+    let url = try #require(URL(string: raw))
+    #expect(StarterFeedIdentity.normalize(url) == FeedURLNormalizer.normalize(url))
+    #expect(StarterFeed(feedURL: url, title: "t").id == FeedURLNormalizer.normalize(url))
   }
 }
