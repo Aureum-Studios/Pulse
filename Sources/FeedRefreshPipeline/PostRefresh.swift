@@ -8,9 +8,10 @@ import UserNotifications
 import os
 #endif
 
-/// Sets the app icon's unread badge. Driven only by local refresh results; Pulse sends no push.
+/// Applies a post-refresh badge update to the app icon. Driven only by local refresh results;
+/// Pulse sends no push.
 public protocol UnreadBadgeSetting: Sendable {
-  func setUnreadBadge(_ count: Int) async
+  func apply(_ update: UnreadBadgeUpdate) async
 }
 
 /// The WidgetBridge hand-off point: called once refresh results are in SyncStore. Widgets read
@@ -28,20 +29,88 @@ public struct NoWidgetBridge: WidgetBridging {
 /// No badge (tests, previews, platforms without UserNotifications).
 public struct NoUnreadBadge: UnreadBadgeSetting {
   public init() {}
-  public func setUnreadBadge(_ count: Int) async {}
+  public func apply(_ update: UnreadBadgeUpdate) async {}
 }
 
-#if canImport(UserNotifications)
-/// `UNUserNotificationCenter.setBadgeCount` (iOS 17 / macOS 14). Best effort: without badge
-/// authorization the call fails and the badge simply stays as it was.
-public struct SystemUnreadBadge: UnreadBadgeSetting {
-  public init() {}
-  public func setUnreadBadge(_ count: Int) async {
+/// Badge permission as far as the badge is concerned.
+public enum BadgeAuthorization: Sendable, Equatable {
+  case notDetermined, denied, authorized
+}
+
+/// The slice of the notification center the badge needs. Injected so package tests never touch
+/// UserNotifications (it requires an app bundle).
+public protocol BadgeNotificationCenter: Sendable {
+  func badgeAuthorization() async -> BadgeAuthorization
+  /// Shows the system prompt for `.badge`; true when granted.
+  func requestBadgeAuthorization() async throws -> Bool
+  func setBadgeCount(_ count: Int) async throws
+}
+
+/// Sets the badge, asking for `.badge` permission lazily: the first time a count would be shown
+/// while the setting is on, and at most once per process. Denied (or a declined / failed prompt)
+/// means no prompt again and no badge. `.off` clears the badge only if already authorized, so
+/// turning the badge off never prompts. Failures are logged, never thrown.
+public actor AuthorizingUnreadBadge: UnreadBadgeSetting {
+  private let center: any BadgeNotificationCenter
+  private var hasRequested = false
+
+  public init(center: any BadgeNotificationCenter) {
+    self.center = center
+  }
+
+  public func apply(_ update: UnreadBadgeUpdate) async {
+    switch update {
+    case .off:
+      guard await center.badgeAuthorization() == .authorized else { return }
+      await set(0)
+    case .count(let n):
+      guard await authorize() else { return }
+      await set(n)
+    }
+  }
+
+  private func authorize() async -> Bool {
+    switch await center.badgeAuthorization() {
+    case .authorized: return true
+    case .denied: return false
+    case .notDetermined:
+      guard !hasRequested else { return false }
+      hasRequested = true
+      do {
+        return try await center.requestBadgeAuthorization()
+      } catch {
+        PostRefreshStep.log("Badge authorization request failed", error)
+        return false
+      }
+    }
+  }
+
+  private func set(_ count: Int) async {
     do {
-      try await UNUserNotificationCenter.current().setBadgeCount(count)
+      try await center.setBadgeCount(count)
     } catch {
       PostRefreshStep.log("Setting the unread badge failed", error)
     }
+  }
+}
+
+#if canImport(UserNotifications)
+/// `UNUserNotificationCenter` (badge APIs need iOS 17 / macOS 14, the package minimum).
+public struct SystemBadgeNotificationCenter: BadgeNotificationCenter {
+  public init() {}
+
+  public func badgeAuthorization() async -> BadgeAuthorization {
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    if settings.authorizationStatus == .notDetermined { return .notDetermined }
+    return settings.badgeSetting == .enabled ? .authorized : .denied
+  }
+
+  public func requestBadgeAuthorization() async throws -> Bool {
+    try await UNUserNotificationCenter.current().requestAuthorization(options: [.badge])
+  }
+
+  public func setBadgeCount(_ count: Int) async throws {
+    try await UNUserNotificationCenter.current().setBadgeCount(count)
   }
 }
 #endif
@@ -63,15 +132,15 @@ public struct PostRefreshDependencies: Sendable {
   /// What the app uses: the system badge (needs an app bundle, so not for package tests).
   public static var app: PostRefreshDependencies {
     #if canImport(UserNotifications)
-    PostRefreshDependencies(badge: SystemUnreadBadge())
+    PostRefreshDependencies(badge: AuthorizingUnreadBadge(center: SystemBadgeNotificationCenter()))
     #else
     PostRefreshDependencies()
     #endif
   }
 }
 
-/// AUR-38 post-refresh step: retention + badge count through SyncStore, then the badge (0 when
-/// the user turned it off, so a stale count is cleared) and the widget hand-off.
+/// AUR-38 post-refresh step: retention + badge count through SyncStore, then the badge update
+/// (`.off` clears a stale count) and the widget hand-off.
 public struct PostRefreshStep: RefreshCompletionHandling {
   private let maintenance: any PostRefreshMaintaining
   private let badge: any UnreadBadgeSetting
@@ -93,10 +162,7 @@ public struct PostRefreshStep: RefreshCompletionHandling {
   public func refreshDidFinish(_ report: RefreshReport) async {
     // A maintenance failure is logged and leaves the badge alone; written items still reach widgets.
     do {
-      switch try await maintenance.run(at: now()).badge {
-      case .off: await badge.setUnreadBadge(0)
-      case .count(let n): await badge.setUnreadBadge(n)
-      }
+      await badge.apply(try await maintenance.run(at: now()).badge)
     } catch {
       Self.log("Post-refresh maintenance failed", error)
     }

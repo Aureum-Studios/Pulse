@@ -139,9 +139,10 @@ public actor RefreshCoordinator {
     return report
   }
 
-  /// Post-refresh step (AUR-38), skipped when any fetch was cut off by cancellation.
+  /// Post-refresh step (AUR-38). A cancelled refresh still runs it once at least one feed was
+  /// written, so written items reach retention, the badge and widgets; one that wrote nothing skips.
   private func finish(_ report: RefreshReport) async {
-    guard let afterRefresh, !report.wasCancelled else { return }
+    guard let afterRefresh, !(report.wasCancelled && report.succeeded.isEmpty) else { return }
     await afterRefresh.refreshDidFinish(report)
   }
 

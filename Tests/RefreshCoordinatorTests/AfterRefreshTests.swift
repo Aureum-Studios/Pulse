@@ -82,8 +82,27 @@ struct AfterRefreshTests {
     #expect(await after.reports.map(\.trigger) == [.pullToRefresh])
   }
 
-  /// Pins the `wasCancelled` guard: the batch task is cancelled while a fetch is in flight.
-  @Test func cancelledBatchSkipsTheStep() async {
+  /// A batch cancelled after a feed was written still runs the step, so written items reach
+  /// retention, the badge and widgets.
+  @Test func cancelledBatchAfterAPartialWriteStillRunsTheStep() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after)
+    let run = Task { await c.refresh(.backgroundTask) }
+    #expect(await eventually { await r.waitingCount == 2 })
+    await r.releaseFirst()
+    #expect(await eventually { await c.finishedFetchCount == 1 })
+    run.cancel()
+    #expect(await run.value.wasCancelled)
+    #expect(await eventually { await after.reports.count == 1 })
+    let report = await after.reports.first
+    #expect(report?.succeeded.count == 1)
+    #expect(report?.wasCancelled == true)
+    #expect(report?.trigger == .backgroundTask)
+  }
+
+  /// Pins the guard: a cancelled batch that wrote nothing skips the step.
+  @Test func cancelledBatchThatWroteNothingSkipsTheStep() async {
     let r = FakeFeedRefresher(gated: true)
     let after = RecordingAfterRefresh()
     let c = makeCoordinator(r, feeds: feeds("a"), after: after)

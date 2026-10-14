@@ -11,8 +11,8 @@ import Testing
 // retention, sets the unread badge (only when enabled; local, no push) and hands off to widgets.
 
 actor RecordingBadge: UnreadBadgeSetting {
-  private(set) var counts: [Int] = []
-  func setUnreadBadge(_ count: Int) async { counts.append(count) }
+  private(set) var updates: [UnreadBadgeUpdate] = []
+  func apply(_ update: UnreadBadgeUpdate) async { updates.append(update) }
 }
 
 actor RecordingWidgetBridge: WidgetBridging {
@@ -51,11 +51,11 @@ struct PostRefreshTests {
     #expect(feed.etag == "\"v1\"")
     #expect(feed.lastModified == "Mon, 01 Jan 2026 00:00:00 GMT")
     #expect(try context.fetch(FetchDescriptor<Item>()).count == 2)
-    #expect(await badge.counts == [2])
+    #expect(await badge.updates == [.count(2)])
     #expect(await widgets.handOffs == 1)
   }
 
-  @Test func badgeRespectsReadStateAndIsClearedWhenDisabled() async throws {
+  @Test func disabledBadgeSendsOff() async throws {
     let container = try makeContainer(showUnreadBadge: false)
     let badge = RecordingBadge()
     let coordinator = FeedRefreshPipeline.makeCoordinator(
@@ -64,7 +64,7 @@ struct PostRefreshTests {
       now: { t0 },
       postRefresh: PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.pullToRefresh)
-    #expect(await badge.counts == [0])
+    #expect(await badge.updates == [.off])
   }
 
   @Test func readItemsDoNotCountTowardTheBadge() async throws {
@@ -78,7 +78,7 @@ struct PostRefreshTests {
       now: { t0 },
       postRefresh: PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.launch)
-    #expect(await badge.counts == [1])
+    #expect(await badge.updates == [.count(1)])
   }
 
   @Test func retentionRunsAfterRefresh() async throws {
@@ -128,7 +128,7 @@ struct PostRefreshTests {
     let step = PostRefreshStep(
       maintenance: FailingMaintenance(), badge: badge, widgets: widgets, now: { t0 })
     await step.refreshDidFinish(RefreshReport(trigger: .launch))
-    #expect(await badge.counts.isEmpty)
+    #expect(await badge.updates.isEmpty)
     #expect(await widgets.handOffs == 1)
   }
 
