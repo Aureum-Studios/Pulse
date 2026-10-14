@@ -11,7 +11,8 @@ import Foundation
 /// - **Hero** (``pickHero(_:)``): the newest candidate with a non-empty `imageURL`; if no candidate
 ///   has one, the newest candidate overall. Not repeated in sections.
 /// - Sections (empty sections omitted), ordered by ``TodaySectionOrdering``:
-///   - `.time`: last hour (strictly < 1h) / earlier today / yesterday / older, by calendar day.
+///   - `.time`: last hour (strictly < 1h) / earlier today / yesterday / this week (calendar week,
+///     honouring `calendar.firstWeekday`) / older, by calendar day.
 ///   - `.folder`: folders by normalised, locale-aware name then id; unfiled last.
 ///   - `.both`: time buckets, each split by folder in the same order.
 /// - Empty states: no feeds → `.noFeeds`; no in-window items → `.noItems`; all read → `.allCaughtUp`.
