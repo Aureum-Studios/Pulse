@@ -7,6 +7,16 @@ public enum SyncUnavailableReason: Sendable, Equatable {
   case couldNotDetermine
 }
 
+/// Why the host turned sync off for the whole session (AUR-69). Sync must not run, and edits must
+/// not be stamped, until the app restarts with the problem gone.
+public enum SyncDisabledReason: Sendable, Equatable {
+  /// The on-device library couldn't be opened; the session runs on a temporary store.
+  case localStoreUnavailable
+  /// No persisted device ID: syncing with a throwaway ID would add a new per-device entry to
+  /// synced registers on every launch.
+  case deviceIdentityUnavailable
+}
+
 /// Coarse sync availability. Every case is non-blocking: local reads and writes against the
 /// on-device store work identically in all of them. Only cloud sync is affected.
 public enum SyncAvailabilityState: Sendable, Equatable {
@@ -22,12 +32,14 @@ public enum SyncAvailabilityState: Sendable, Equatable {
   case signedOut
   /// iCloud signed in but cannot be used right now.
   case iCloudUnavailable(SyncUnavailableReason)
+  /// The host disabled sync for this session (see ``SyncDisabledReason``).
+  case disabled(SyncDisabledReason)
 
   /// True when a push/pull should be attempted.
   public var canSync: Bool {
     switch self {
     case .available, .resuming: return true
-    case .unknown, .offline, .signedOut, .iCloudUnavailable: return false
+    case .unknown, .offline, .signedOut, .iCloudUnavailable, .disabled: return false
     }
   }
 

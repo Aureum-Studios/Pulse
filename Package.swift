@@ -28,9 +28,27 @@ let package = Package(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
+        // SwiftUI presentation for SyncAvailability (AUR-69). Apple platforms only.
+        .library(
+            name: "SyncAvailabilityUI",
+            targets: ["SyncAvailabilityUI"]
+        ),
         .library(
             name: "StarterCatalog",
             targets: ["StarterCatalog"]
+        ),
+        .library(
+            name: "RefreshCoordinator",
+            targets: ["RefreshCoordinator"]
+        ),
+        .library(
+            name: "RefreshPresentation",
+            targets: ["RefreshPresentation"]
+        ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "FeedRefreshPipeline",
+            targets: ["FeedRefreshPipeline"]
         ),
         .library(
             name: "TodayComposer",
@@ -39,6 +57,10 @@ let package = Package(
         .library(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
+        ),
+        .library(
+            name: "Onboarding",
+            targets: ["Onboarding"]
         ),
         // Apple platforms only (SwiftData).
         .library(
@@ -75,12 +97,41 @@ let package = Package(
             dependencies: [],
             path: "Sources/SyncAvailability"
         ),
+        // SwiftUI views over SyncAvailability (AUR-69). Kept out of the domain target so
+        // SyncAvailability stays UI-free; sources are `#if canImport(SwiftUI)`.
+        .target(
+            name: "SyncAvailabilityUI",
+            dependencies: ["SyncAvailability"],
+            path: "Sources/SyncAvailabilityUI"
+        ),
         // Pure-Swift per-feed failure history / backoff / banner threshold (AUR-40).
         // No Apple-only imports, so it builds and tests on Linux too.
         .target(
             name: "FeedHealth",
             dependencies: [],
             path: "Sources/FeedHealth"
+        ),
+        // Refresh triggers + bounded, failure-isolated batch refresh (AUR-37). Depends only on
+        // FeedHealth; the fetch itself and the per-host limiter are injected, so it builds and
+        // tests on Linux. BGTaskScheduler / NSBackgroundActivityScheduler glue is `#if`-gated.
+        .target(
+            name: "RefreshCoordinator",
+            dependencies: ["FeedHealth"],
+            path: "Sources/RefreshCoordinator"
+        ),
+        // Settings → Refresh copy + relative "last refreshed" formatting (AUR-41). Pure Foundation
+        // (no SwiftUI), so it builds and tests on Linux.
+        .target(
+            name: "RefreshPresentation",
+            dependencies: ["RefreshCoordinator"],
+            path: "Sources/RefreshPresentation"
+        ),
+        // Production wiring of RefreshCoordinator (AUR-37): FeedFetching + SyncStore conformer,
+        // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "FeedRefreshPipeline",
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Sources/FeedRefreshPipeline"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -111,13 +162,26 @@ let package = Package(
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
         ),
-        // Article HTML sanitizing + shared reader stylesheet (AUR-36) and reader document building
-        // from a stored item with header metadata (AUR-33). Pure Swift; the WebKit view is behind
-        // `#if canImport(WebKit)`, so these tests run on Linux too.
+        // Reader presentation: HTML sanitizing + shared reader stylesheet (AUR-36), reader document
+        // building from a stored item with header metadata (AUR-33), reference-only re-fetch /
+        // fallback and Open Original (AUR-35). Pure Swift; the WebKit view and the
+        // SafariServices/AppKit glue are behind `#if canImport`, so its tests run on Linux too.
         .target(
             name: "ReaderPresentation",
             dependencies: ["WebLink"],
             path: "Sources/ReaderPresentation"
+        ),
+        // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
+        // Pure Swift model; the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "Onboarding",
+            dependencies: ["StarterCatalog"],
+            path: "Sources/Onboarding"
+        ),
+        .testTarget(
+            name: "OnboardingTests",
+            dependencies: ["Onboarding", "StarterCatalog"],
+            path: "Tests/OnboardingTests"
         ),
         .testTarget(
             name: "ReaderPresentationTests",
@@ -147,6 +211,22 @@ let package = Package(
             name: "FeedHealthTests",
             dependencies: ["FeedHealth"],
             path: "Tests/FeedHealthTests"
+        ),
+        .testTarget(
+            name: "RefreshCoordinatorTests",
+            dependencies: ["RefreshCoordinator", "FeedHealth"],
+            path: "Tests/RefreshCoordinatorTests"
+        ),
+        .testTarget(
+            name: "RefreshPresentationTests",
+            dependencies: ["RefreshPresentation", "RefreshCoordinator"],
+            path: "Tests/RefreshPresentationTests"
+        ),
+        // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
+        .testTarget(
+            name: "FeedRefreshPipelineTests",
+            dependencies: ["FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Tests/FeedRefreshPipelineTests"
         ),
         .testTarget(
             name: "SyncAvailabilityTests",

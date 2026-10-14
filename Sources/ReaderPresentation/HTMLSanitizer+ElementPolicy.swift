@@ -58,7 +58,8 @@ extension HTMLSanitizer {
     while let last = scalars.last, last.value <= 0x20 { scalars.removeLast() }
     let cleaned = String(String.UnicodeScalarView(scalars)).replacingOccurrences(of: " ", with: "%20")
     guard !cleaned.isEmpty, let url = URL(string: cleaned, relativeTo: baseURL)?.absoluteURL,
-      let scheme = url.scheme?.lowercased(), schemes.contains(scheme)
+      let scheme = url.scheme?.lowercased(), schemes.contains(scheme),
+      !imageSchemes.contains(scheme) || ReaderWebLink.isWebURL(url)  // http(s) must have a host
     else { return nil }
     return url
   }

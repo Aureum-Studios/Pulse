@@ -76,6 +76,7 @@ struct SyncAvailabilityStateTests {
     .unknown, .available, .resuming, .offline, .signedOut,
     .iCloudUnavailable(.restricted), .iCloudUnavailable(.temporarilyUnavailable),
     .iCloudUnavailable(.couldNotDetermine),
+    .disabled(.localStoreUnavailable), .disabled(.deviceIdentityUnavailable),
   ]
 
   @Test(arguments: allStates, [true, false])

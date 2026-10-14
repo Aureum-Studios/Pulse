@@ -91,10 +91,11 @@ public struct TodaySettings: Equatable, Sendable {
   /// Negative values clamp to 0. A cap of 0 keeps each section with no cards, reporting all of its
   /// cards in `hiddenCount` (a "counts only" layout); the hero is unaffected.
   public var maxCardsPerSection: Int?
-  /// Cap on cards from one feed within a section. A feed's extra cards overflow, newest first, to
-  /// the next later section of the same folder group (`.both`) or of the screen (`.time`/`.folder`);
-  /// the last such section keeps them, so this cap never hides content. `nil` = no cap.
-  /// Applied before ``maxCardsPerSection``.
+  /// Cap on cards from one feed within a section. Extra cards overflow, newest first, to the next
+  /// later section in the same lane and never cross folders: `.time` → next later time bucket;
+  /// `.both` → next later time bucket of the same folder group; `.folder` → none, so they stay in
+  /// their folder's section. The last section of a lane keeps them, so this cap never hides
+  /// content. `nil` = no cap. Applied before ``maxCardsPerSection``.
   public var maxCardsPerFeedPerSection: PerFeedCap?
   /// Include already-read items (default: unread only).
   public var includeRead: Bool

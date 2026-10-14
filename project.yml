@@ -18,11 +18,33 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: Apps/Pulse
+    # Merged with the generated Info.plist. iOS background refresh (AUR-37): the
+    # BGTaskScheduler identifier (RefreshTaskIdentifier.value) and the `fetch` background mode.
+    info:
+      path: Apps/PulseSupport/Info.plist
+      properties:
+        BGTaskSchedulerPermittedIdentifiers:
+          - studios.aureum.pulse.refresh
+        UIBackgroundModes:
+          - fetch
+        # XcodeGen otherwise hard-codes 1.0 / 1 here, overriding the build settings below.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     dependencies:
       - package: PulsePackage
         product: FeedFetching
       - package: PulsePackage
         product: SyncStore
+      - package: PulsePackage
+        product: SyncAvailability
+      - package: PulsePackage
+        product: SyncAvailabilityUI
+      - package: PulsePackage
+        product: RefreshCoordinator
+      - package: PulsePackage
+        product: FeedRefreshPipeline
+      - package: PulsePackage
+        product: RefreshPresentation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
@@ -34,6 +56,9 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
+        # CloudKit: add `SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PULSE_CLOUDKIT"` only
+        # together with the iCloud/CloudKit entitlement (CKContainer traps without it). Until then
+        # the app runs local-only (AUR-69, Apps/Pulse/SyncComposition.swift).
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         LD_RUNPATH_SEARCH_PATHS:

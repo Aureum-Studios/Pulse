@@ -16,6 +16,13 @@ public struct TodayLayout: Equatable, Sendable {
     (hero.map { [$0] } ?? []) + sections.flatMap(\.cards)
   }
 
+  /// ``allCards`` item ids, duplicates removed (first occurrence wins). The one identity/order rule
+  /// for Today: ``TodayScrollSession`` and Today reader paging (`ReaderPagingContext`) both use it.
+  public var orderedItemIDs: [String] {
+    var seen = Set<String>()
+    return allCards.map(\.itemID).filter { seen.insert($0).inserted }
+  }
+
   public init(generatedAt: Date, hero: TodayCard?, sections: [TodaySection], emptyState: TodayEmptyState? = nil) {
     self.generatedAt = generatedAt
     self.hero = hero
@@ -36,14 +43,17 @@ public enum TodayEmptyState: Equatable, Sendable {
 public struct TodaySection: Equatable, Sendable, Identifiable {
   public var kind: TodaySectionKind
   public var cards: [TodayCard]
-  /// Cards dropped by ``TodaySettings/maxCardsPerSection``.
-  public var hiddenCount: Int
+  /// Cards dropped by ``TodaySettings/maxCardsPerSection``, in section order (newest first).
+  /// Carried (not only counted) so ``TodayScrollSession`` can announce arrivals in the overflow.
+  public var hiddenCards: [TodayCard]
+  /// Number of cards dropped by the cap; always `hiddenCards.count`.
+  public var hiddenCount: Int { hiddenCards.count }
   public var id: String { kind.id }
 
-  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCount: Int = 0) {
+  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCards: [TodayCard] = []) {
     self.kind = kind
     self.cards = cards
-    self.hiddenCount = hiddenCount
+    self.hiddenCards = hiddenCards
   }
 }
 
@@ -52,6 +62,9 @@ public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable, Comparab
   case lastHour
   case earlierToday
   case yesterday
+  /// Earlier in the current calendar week (per the calendar's `firstWeekday`), excluding today
+  /// and yesterday, which take precedence.
+  case thisWeek
   case older
 
   private var rank: Int {
@@ -59,7 +72,8 @@ public enum TodayTimeBucket: String, Equatable, Sendable, CaseIterable, Comparab
     case .lastHour: 0
     case .earlierToday: 1
     case .yesterday: 2
-    case .older: 3
+    case .thisWeek: 3
+    case .older: 4
     }
   }
 
@@ -97,13 +111,17 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
   public var imageURL: String?
   /// Effective display/sort date (see ``TodayComposer``).
   public var date: Date
+  /// When this device first stored the item (``TodayItem/firstSeenAt``, i.e. SyncStore
+  /// `Item.firstSeenAt`: the local insert time, set by the refresh pipeline or sync applier,
+  /// never the publish date). Drives ``TodayScrollSession/newStories``. `nil` = unknown, never new.
+  public var firstSeenAt: Date?
   public var isUnread: Bool
   public var style: TodayCardStyle
   public var id: String { itemID }
 
   public init(
     itemID: String, feedID: String, title: String? = nil, summary: String? = nil,
-    feedTitle: String? = nil, imageURL: String? = nil, date: Date, isUnread: Bool = true,
+    feedTitle: String? = nil, imageURL: String? = nil, date: Date, firstSeenAt: Date? = nil, isUnread: Bool = true,
     style: TodayCardStyle = .standard
   ) {
     self.itemID = itemID
@@ -113,6 +131,7 @@ public struct TodayCard: Equatable, Sendable, Identifiable {
     self.feedTitle = feedTitle
     self.imageURL = imageURL
     self.date = date
+    self.firstSeenAt = firstSeenAt
     self.isUnread = isUnread
     self.style = style
   }

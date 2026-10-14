@@ -15,12 +15,12 @@ struct SectionGrouper {
     return applyPerFeedCap(perFeedCap, to: groups)
       .map { kind, cards in
         let limit = cap.map { max(0, $0) } ?? cards.count
-        return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCount: max(0, cards.count - limit))
+        return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCards: Array(cards.dropFirst(limit)))
       }
   }
 
   /// Keeps at most `perFeedCap` cards per feed in each section; the rest move to the next later
-  /// section in the same lane (folder group in `.both`, else the whole screen). The last section of
+  /// section in the same lane (see ``lane(of:)``). The last section of
   /// a lane keeps whatever is left, so no card is dropped.
   private func applyPerFeedCap(
     _ perFeedCap: PerFeedCap?, to groups: [(kind: TodaySectionKind, cards: [TodayCard])]
@@ -31,7 +31,8 @@ struct SectionGrouper {
     var lastIndex: [TodaySectionKind?: Int] = [:]
     for index in result.indices {
       let lane = lane(of: result[index].kind)
-      let pool = (carry[lane, default: []] + result[index].cards).sorted(by: TodayComposer.newestFirst)
+      // Already newest first: a lane's sections run newest to oldest, so carried cards precede.
+      let pool = carry[lane, default: []] + result[index].cards
       var perFeed: [String: Int] = [:]
       var kept: [TodayCard] = []
       var overflow: [TodayCard] = []
@@ -51,9 +52,14 @@ struct SectionGrouper {
     return result
   }
 
+  /// Overflow never crosses folders: `.both` lanes are folder groups, `.folder` sections are each
+  /// their own lane (so overflow stays put), `.time` is one lane for the whole screen.
   private func lane(of kind: TodaySectionKind) -> TodaySectionKind? {
-    if case .timeAndFolder(_, let folder) = kind { return folder }
-    return nil
+    switch kind {
+    case .timeAndFolder(_, let folder): folder
+    case .folder, .unfiled: kind
+    case .time: nil
+    }
   }
 
   func kind(for card: TodayCard) -> TodaySectionKind {

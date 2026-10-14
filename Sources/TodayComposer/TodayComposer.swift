@@ -11,7 +11,8 @@ import Foundation
 /// - **Hero** (``pickHero(_:)``): the newest candidate with a usable http(s) `imageURL`; if no
 ///   candidate has one, a text-forward hero on the newest candidate overall. Not repeated in sections.
 /// - Sections (empty sections omitted), ordered by ``TodaySectionOrdering``:
-///   - `.time`: last hour (strictly < 1h) / earlier today / yesterday / older, by calendar day.
+///   - `.time`: last hour (strictly < 1h) / earlier today / yesterday / this week (calendar week,
+///     honouring `calendar.firstWeekday`) / older, by calendar day.
 ///   - `.folder`: folders by normalised, locale-aware name then id; unfiled last.
 ///   - `.both`: time buckets, each split by folder in the same order.
 /// - Empty states: no feeds → `.noFeeds`; no in-window items → `.noItems`; all read → `.allCaughtUp`.
@@ -62,7 +63,7 @@ public struct TodayComposer: Sendable {
   static func card(for item: TodayItem, feed: TodayFeed?) -> TodayCard {
     TodayCard(
       itemID: item.id, feedID: item.feedID, title: item.title, summary: item.summary,
-      feedTitle: feed?.title, imageURL: item.imageURL, date: item.effectiveDate,
+      feedTitle: feed?.title, imageURL: item.imageURL, date: item.effectiveDate, firstSeenAt: item.firstSeenAt,
       isUnread: item.isUnread)
   }
 

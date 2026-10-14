@@ -18,7 +18,7 @@ private func item(_ id: String, feed: String = "a", hoursAgo: Double, image: Str
 
 private let feeds = [
   TodayFeed(id: "a", title: "Alpha", folderID: "news"), TodayFeed(id: "b", title: "Beta", folderID: "tech"),
-  TodayFeed(id: "c", title: "Gamma"),
+  TodayFeed(id: "c", title: "Gamma"), TodayFeed(id: "d", title: "Delta", folderID: "news"),
 ]
 private let folders = [TodayFolder(id: "news", name: "News"), TodayFolder(id: "tech", name: "Tech")]
 
@@ -100,13 +100,16 @@ struct TodayRankingTests {
     #expect(sectionIDs(layout) == [["a1"], ["b1"], ["a2", "a3"]])
   }
 
-  @Test func carriedCardsMergeNewestFirstWithNextSectionsOwnCards() {
-    // .folder: News a1(1h), a2(5h) · Tech b1(2h). a2 is carried into Tech and is older than b1.
+  @Test func folderModeOverflowStaysInItsOwnFolderNewestFirst() {
+    // .folder: News a1(1h), a2(2h), d1(3h) · Tech b1(4h). a2 overflows but has no later News section.
     let items = [
-      item("h", feed: "c", hoursAgo: 0), item("a1", hoursAgo: 1), item("a2", hoursAgo: 5),
-      item("b1", feed: "b", hoursAgo: 2),
+      item("h", feed: "c", hoursAgo: 0), item("a1", hoursAgo: 1), item("a2", hoursAgo: 2),
+      item("d1", feed: "d", hoursAgo: 3), item("b1", feed: "b", hoursAgo: 4),
     ]
-    #expect(sectionIDs(compose(items, perFeed: 1, sectioning: .folder)) == [["a1"], ["b1", "a2"]])
+    let layout = compose(items, perFeed: 1, sectioning: .folder)
+    #expect(layout.sections.map(\.id) == ["folder:news", "folder:tech"])
+    #expect(sectionIDs(layout) == [["a1", "a2", "d1"], ["b1"]])
+    #expect(layout.sections.map(\.hiddenCount) == [0, 0])
   }
 
   // MARK: PerFeedCap validation

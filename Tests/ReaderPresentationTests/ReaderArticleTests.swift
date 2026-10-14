@@ -126,6 +126,10 @@ struct ReaderArticleTests {
     #expect(ReaderHeaderRenderer.html(ReaderHeader(title: nil, author: nil, source: nil, publishDate: nil)) == "")
   }
 
+  @Test func blankSummaryWithoutContentGivesEmptyBody() {
+    #expect(build(item(contentHTML: nil, summary: "  \n")).html.contains("</header></body>"))
+  }
+
   @Test func blankContentFallsBackToSummary() {
     #expect(build(item(contentHTML: "  ", summary: "<p>Sum</p>")).html.contains("<p>Sum</p>"))
   }

@@ -1,5 +1,4 @@
 import Foundation
-import WebLink
 
 /// Plain snapshot of a stored `Item` + its `ItemState` + feed title. Kept free of SyncStore so this
 /// target stays pure Swift (Linux-testable); the app maps its SwiftData models into it.
@@ -103,7 +102,7 @@ public enum ReaderDocumentBuilder {
     let html = ReaderDocument.html(
       body: ReaderHeaderRenderer.html(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: dynamicTypeScale))
-    let hasWebLink = article.link.map(WebURLPolicy.isWebURL) ?? false
+    let hasWebLink = article.link.map(ReaderWebLink.isWebURL) ?? false
     let controls = ReaderControl.allCases.filter { hasWebLink || ($0 != .share && $0 != .openOriginal) }
     return ReaderRenderedDocument(html: html, header: header, controls: controls, marksReadOnOpen: !article.isRead,
       isStarred: article.isStarred, isSavedForLater: article.isSavedForLater)
