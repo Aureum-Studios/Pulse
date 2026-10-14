@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// Plain snapshot of a stored `Item` + its `ItemState` + feed title. Kept free of SyncStore so this
 /// target stays pure Swift (Linux-testable); the app maps its SwiftData models into it.
@@ -47,11 +48,29 @@ public enum ReaderControl: Sendable, Equatable, CaseIterable {
   public struct Titles: Sendable, Equatable {
     public var markRead: String
     public var markUnread: String
-    public init(markRead: String, markUnread: String) {
+    public var star: String
+    public var unstar: String
+    public var save: String
+    public var unsave: String
+    public init(markRead: String, markUnread: String, star: String, unstar: String, save: String, unsave: String) {
       self.markRead = markRead
       self.markUnread = markUnread
+      self.star = star
+      self.unstar = unstar
+      self.save = save
+      self.unsave = unsave
     }
-    public static let english = Titles(markRead: "Mark as Read", markUnread: "Mark as Unread")
+    public static let english = Titles(
+      markRead: "Mark as Read", markUnread: "Mark as Unread", star: "Star", unstar: "Unstar",
+      save: "Save for Later", unsave: "Remove from Saved for Later")
+  }
+
+  public static func starTitle(isStarred: Bool, titles: Titles = .english) -> String {
+    isStarred ? titles.unstar : titles.star
+  }
+
+  public static func saveTitle(isSavedForLater: Bool, titles: Titles = .english) -> String {
+    isSavedForLater ? titles.unsave : titles.save
   }
 
   public static func toggleReadTitle(isRead: Bool, titles: Titles = .english) -> String {
@@ -65,6 +84,9 @@ public struct ReaderRenderedDocument: Sendable, Equatable {
   public var controls: [ReaderControl]
   /// Opening an unread item marks it read; the caller applies `ItemState.markRead()`.
   public var marksReadOnOpen: Bool
+  /// Current Star / Save state, for the control's selected state and title.
+  public var isStarred: Bool
+  public var isSavedForLater: Bool
 }
 
 /// Builds the renderable reader document from a stored item and `Settings.textSize`.
@@ -81,8 +103,10 @@ public enum ReaderDocumentBuilder {
     let html = ReaderDocument.html(
       body: ReaderHeaderRenderer.html(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: dynamicTypeScale))
-    let controls = ReaderControl.allCases.filter { article.link != nil || ($0 != .share && $0 != .openOriginal) }
-    return ReaderRenderedDocument(html: html, header: header, controls: controls, marksReadOnOpen: !article.isRead)
+    let hasWebLink = article.link.map(WebURLPolicy.isWebURL) ?? false
+    let controls = ReaderControl.allCases.filter { hasWebLink || ($0 != .share && $0 != .openOriginal) }
+    return ReaderRenderedDocument(html: html, header: header, controls: controls, marksReadOnOpen: !article.isRead,
+      isStarred: article.isStarred, isSavedForLater: article.isSavedForLater)
   }
 
   static func formatDate(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {

@@ -116,7 +116,7 @@ let package = Package(
         // `#if canImport(WebKit)`, so these tests run on Linux too.
         .target(
             name: "ReaderPresentation",
-            dependencies: [],
+            dependencies: ["WebLink"],
             path: "Sources/ReaderPresentation"
         ),
         .testTarget(

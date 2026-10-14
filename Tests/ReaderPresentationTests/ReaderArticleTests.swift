@@ -10,12 +10,13 @@ struct ReaderArticleTests {
 
   func item(
     contentHTML: String? = "<p>Body</p>", summary: String? = nil,
-    author: String? = "Jane Doe", source: String? = "Example Blog", isRead: Bool = false
+    author: String? = "Jane Doe", source: String? = "Example Blog", isRead: Bool = false,
+    isStarred: Bool = false, isSaved: Bool = false
   ) -> ReaderArticle {
     ReaderArticle(
       title: "Hello <World>", author: author, sourceName: source, published: published,
       link: URL(string: "https://example.com/posts/1"), contentHTML: contentHTML, summary: summary,
-      isRead: isRead, isStarred: false, isSavedForLater: false)
+      isRead: isRead, isStarred: isStarred, isSavedForLater: isSaved)
   }
 
   func build(_ a: ReaderArticle, textSize: Double = 1.0) -> ReaderRenderedDocument {
@@ -69,10 +70,31 @@ struct ReaderArticleTests {
     #expect(ReaderControl.toggleReadTitle(isRead: false) == "Mark as Read")
   }
 
-  @Test func shareAndOpenOriginalNeedALink() {
+  @Test(arguments: [nil, "javascript:alert(1)", "file:///etc/passwd", "mailto:a@b.c", "http://:80/x"] as [String?])
+  func nonWebLinksHideShareAndOpenOriginal(_ link: String?) {
     var a = item()
-    a.link = nil
+    a.link = link.flatMap(URL.init(string:))
     #expect(build(a).controls == [.textSize, .star, .save, .toggleRead])
+  }
+
+  @Test func webLinkShowsShareAndOpenOriginal() {
+    var a = item()
+    a.link = URL(string: "HTTPS://example.com/a")
+    #expect(build(a).controls == [.textSize, .share, .openOriginal, .star, .save, .toggleRead])
+  }
+
+  @Test func starAndSaveStateComeFromItemState() {
+    let off = build(item())
+    #expect(!off.isStarred && !off.isSavedForLater)
+    let on = build(item(isStarred: true, isSaved: true))
+    #expect(on.isStarred && on.isSavedForLater)
+  }
+
+  @Test func starAndSaveTitlesFollowState() {
+    #expect(ReaderControl.starTitle(isStarred: false) == "Star")
+    #expect(ReaderControl.starTitle(isStarred: true) == "Unstar")
+    #expect(ReaderControl.saveTitle(isSavedForLater: false) == "Save for Later")
+    #expect(ReaderControl.saveTitle(isSavedForLater: true) == "Remove from Saved for Later")
   }
 
   @Test func textSizeStepsAreClampedForSettingsPersistence() {
@@ -115,9 +137,15 @@ struct ReaderArticleTests {
   }
 
   @Test func toggleReadTitlesAreLocalizable() {
-    let es = ReaderControl.Titles(markRead: "Marcar como leído", markUnread: "Marcar como no leído")
+    let es = ReaderControl.Titles(
+      markRead: "Marcar como leído", markUnread: "Marcar como no leído", star: "Destacar", unstar: "Quitar destacado",
+      save: "Guardar", unsave: "Quitar de guardados")
     #expect(ReaderControl.toggleReadTitle(isRead: false, titles: es) == "Marcar como leído")
     #expect(ReaderControl.toggleReadTitle(isRead: true, titles: es) == "Marcar como no leído")
+    #expect(ReaderControl.starTitle(isStarred: false, titles: es) == "Destacar")
+    #expect(ReaderControl.starTitle(isStarred: true, titles: es) == "Quitar destacado")
+    #expect(ReaderControl.saveTitle(isSavedForLater: false, titles: es) == "Guardar")
+    #expect(ReaderControl.saveTitle(isSavedForLater: true, titles: es) == "Quitar de guardados")
   }
 
   @Test func escapeTextEscapesMarkupButNotQuotes() {
