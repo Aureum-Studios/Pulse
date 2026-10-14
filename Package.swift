@@ -33,6 +33,15 @@ let package = Package(
             targets: ["StarterCatalog"]
         ),
         .library(
+            name: "RefreshCoordinator",
+            targets: ["RefreshCoordinator"]
+        ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "FeedRefreshPipeline",
+            targets: ["FeedRefreshPipeline"]
+        ),
+        .library(
             name: "TodayComposer",
             targets: ["TodayComposer"]
         ),
@@ -81,6 +90,21 @@ let package = Package(
             name: "FeedHealth",
             dependencies: [],
             path: "Sources/FeedHealth"
+        ),
+        // Refresh triggers + bounded, failure-isolated batch refresh (AUR-37). Depends only on
+        // FeedHealth; the fetch itself and the per-host limiter are injected, so it builds and
+        // tests on Linux. BGTaskScheduler / NSBackgroundActivityScheduler glue is `#if`-gated.
+        .target(
+            name: "RefreshCoordinator",
+            dependencies: ["FeedHealth"],
+            path: "Sources/RefreshCoordinator"
+        ),
+        // Production wiring of RefreshCoordinator (AUR-37): FeedFetching + SyncStore conformer,
+        // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "FeedRefreshPipeline",
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Sources/FeedRefreshPipeline"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -139,6 +163,17 @@ let package = Package(
             name: "FeedHealthTests",
             dependencies: ["FeedHealth"],
             path: "Tests/FeedHealthTests"
+        ),
+        .testTarget(
+            name: "RefreshCoordinatorTests",
+            dependencies: ["RefreshCoordinator", "FeedHealth"],
+            path: "Tests/RefreshCoordinatorTests"
+        ),
+        // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
+        .testTarget(
+            name: "FeedRefreshPipelineTests",
+            dependencies: ["FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            path: "Tests/FeedRefreshPipelineTests"
         ),
         .testTarget(
             name: "SyncAvailabilityTests",
