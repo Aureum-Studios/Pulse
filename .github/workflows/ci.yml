@@ -76,8 +76,15 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           xcodebuild -version
 
+      # Built from a copy without Pulse.xcodeproj: with both present, xcodebuild
+      # picks the app project and the package scheme isn't found.
       - name: Build ReaderPresentation (iOS Simulator)
         run: |
+          set -o pipefail
+          command -v xcbeautify
+          rsync -a --exclude Pulse.xcodeproj --exclude .git ./ "$RUNNER_TEMP/pkg/"
+          cd "$RUNNER_TEMP/pkg"
+          xcodebuild -list
           xcodebuild build \
             -scheme ReaderPresentation \
             -destination 'generic/platform=iOS Simulator' \
