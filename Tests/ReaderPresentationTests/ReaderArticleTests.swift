@@ -88,6 +88,10 @@ struct ReaderArticleTests {
     #expect(!off.isStarred && !off.isSavedForLater)
     let on = build(item(isStarred: true, isSaved: true))
     #expect(on.isStarred && on.isSavedForLater)
+    let starredOnly = build(item(isStarred: true, isSaved: false))
+    #expect(starredOnly.isStarred && !starredOnly.isSavedForLater)
+    let savedOnly = build(item(isStarred: false, isSaved: true))
+    #expect(!savedOnly.isStarred && savedOnly.isSavedForLater)
   }
 
   @Test func starAndSaveTitlesFollowState() {
@@ -110,6 +114,16 @@ struct ReaderArticleTests {
     #expect(ReaderStylesheet.adjustedTextSize(5.0, by: -1) == 2.9)
     #expect(ReaderStylesheet.adjustedTextSize(0.1, by: 1) == 0.6)
     #expect(ReaderStylesheet.adjustedTextSize(.nan, by: 1) == 1.1)
+  }
+
+  @Test func contentWinsOverSummary() {
+    let doc = build(item(contentHTML: "<p>Full</p>", summary: "<p>Sum</p>"))
+    #expect(doc.html.contains("<p>Full</p>"))
+    #expect(!doc.html.contains("<p>Sum</p>"))
+  }
+
+  @Test func allBlankHeaderRendersNothing() {
+    #expect(ReaderHeaderRenderer.html(ReaderHeader(title: nil, author: nil, source: nil, publishDate: nil)) == "")
   }
 
   @Test func blankContentFallsBackToSummary() {

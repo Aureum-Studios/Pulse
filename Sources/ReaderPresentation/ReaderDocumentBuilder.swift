@@ -98,7 +98,7 @@ public enum ReaderDocumentBuilder {
     let header = ReaderHeader(
       title: nonBlank(article.title), author: nonBlank(article.author), source: nonBlank(article.sourceName),
       publishDate: article.published.map { formatDate($0, timeZone: timeZone, locale: locale) })
-    let raw = nonBlank(article.contentHTML) ?? article.summary ?? ""
+    let raw = nonBlank(article.contentHTML) ?? nonBlank(article.summary) ?? ""
     let body = HTMLSanitizer.sanitize(raw, baseURL: article.link)
     let html = ReaderDocument.html(
       body: ReaderHeaderRenderer.html(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
@@ -110,11 +110,8 @@ public enum ReaderDocumentBuilder {
   }
 
   static func formatDate(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
-    let f = DateFormatter()
-    f.locale = locale
-    f.timeZone = timeZone
-    f.setLocalizedDateFormatFromTemplate("MMMdy")
-    return f.string(from: date)
+    // Date.FormatStyle is a Sendable value; Foundation caches the underlying formatter.
+    date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))
   }
 
   static func nonBlank(_ s: String?) -> String? {
