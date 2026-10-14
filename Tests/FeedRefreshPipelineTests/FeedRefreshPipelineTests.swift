@@ -10,11 +10,11 @@ import Testing
 // Apple platforms only (SwiftData). AUR-37 T1: the production FeedRefreshing path end to end,
 // FeedFetchingClient over a fake transport → SyncStore's FeedLibraryWriter (in-memory store).
 
-private let feedID = "https://a.example/feed"
-private let feedURL = URL(string: feedID)!
-private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+let feedID = "https://a.example/feed"
+let feedURL = URL(string: feedID)!
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-private func rss(_ items: [(guid: String, title: String)], channelTitle: String = "Channel A") -> Data {
+func rss(_ items: [(guid: String, title: String)], channelTitle: String = "Channel A") -> Data {
   let body = items.map {
     "<item><guid>\($0.guid)</guid><title>\($0.title)</title><link>https://a.example/\($0.guid)</link>"
       + "<description>Summary \($0.guid)</description></item>"
@@ -25,7 +25,7 @@ private func rss(_ items: [(guid: String, title: String)], channelTitle: String 
     """.utf8)
 }
 
-private func http(_ status: Int, _ body: Data = Data(), headers: [String: String] = [:]) -> HTTPTransportResponse {
+func http(_ status: Int, _ body: Data = Data(), headers: [String: String] = [:]) -> HTTPTransportResponse {
   var h = headers
   if status == 200 { h["Content-Type"] = "application/rss+xml" }
   return HTTPTransportResponse(
@@ -34,7 +34,7 @@ private func http(_ status: Int, _ body: Data = Data(), headers: [String: String
 }
 
 /// Answers each request with the next queued handler and records the requests.
-private final class ScriptedTransport: HTTPTransport, @unchecked Sendable {
+final class ScriptedTransport: HTTPTransport, @unchecked Sendable {
   private let lock = NSLock()
   private var script: [@Sendable (URLRequest) throws -> HTTPTransportResponse]
   private(set) var requests: [URLRequest] = []

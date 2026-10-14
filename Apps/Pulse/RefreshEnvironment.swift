@@ -28,7 +28,8 @@ final class RefreshEnvironment {
   /// refresh writes land in the store that sync reads.
   init(container: ModelContainer) {
     self.container = container
-    let coordinator = FeedRefreshPipeline.makeCoordinator(container: container)
+    let coordinator = FeedRefreshPipeline.makeCoordinator(
+      container: container, postRefresh: .app())
     self.coordinator = coordinator
 
     #if os(iOS)
