@@ -17,6 +17,11 @@ public struct TodayLayout: Equatable, Sendable {
 
   /// ``allCards`` item ids, duplicates removed (first occurrence wins). The one identity/order rule
   /// for Today: ``TodayScrollSession`` and Today reader paging (`ReaderPagingContext`) both use it.
+  /// Every id the composer put in this layout: ``orderedItemIDs`` plus capped ``TodaySection/hiddenItemIDs``.
+  public var knownItemIDs: Set<String> {
+    Set(orderedItemIDs).union(sections.flatMap(\.hiddenItemIDs))
+  }
+
   public var orderedItemIDs: [String] {
     var seen = Set<String>()
     return allCards.map(\.itemID).filter { seen.insert($0).inserted }
@@ -44,12 +49,16 @@ public struct TodaySection: Equatable, Sendable, Identifiable {
   public var cards: [TodayCard]
   /// Cards dropped by ``TodaySettings/maxCardsPerSection``.
   public var hiddenCount: Int
+  /// Ids of the cards counted in ``hiddenCount``, in section order (newest first). Lets
+  /// ``TodayScrollSession`` tell a cap reveal from a true arrival. Empty when not provided.
+  public var hiddenItemIDs: [String]
   public var id: String { kind.id }
 
-  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCount: Int = 0) {
+  public init(kind: TodaySectionKind, cards: [TodayCard], hiddenCount: Int = 0, hiddenItemIDs: [String] = []) {
     self.kind = kind
     self.cards = cards
     self.hiddenCount = hiddenCount
+    self.hiddenItemIDs = hiddenItemIDs
   }
 }
 

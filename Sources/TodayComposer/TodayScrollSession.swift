@@ -15,12 +15,18 @@ import Foundation
 ///     (`isUnread == false`); other content is their last known value.
 ///   - Each section's `hiddenCount` is the latest layout's value for that section id, or 0 if the
 ///     section is gone upstream.
-/// - **New story** = an item that *arrived* during the session: its id was never in any layout
-///   this session received or displayed, and it is newer than the newest card displayed at the
-///   last apply. Items revealed from under ``TodaySettings/maxCardsPerSection``, marked unread
-///   again, or re-entering the window are not new. ``newStories`` lists arrivals still in the
-///   latest layout and not displayed, in ``TodayLayout/orderedItemIDs`` order, for a gentle,
-///   non-modal "N new stories" affordance; `nil` = show nothing.
+/// - **New story** = an item that *arrived* after the last apply: its id is in a layout received
+///   since then and was never in any earlier received or applied layout this session, either as a
+///   visible card or as a capped id (``TodaySection/hiddenItemIDs``). Dates play no part, so
+///   backdated items and items from a newly added feed get the pill. Items revealed from under
+///   ``TodaySettings/maxCardsPerSection`` (they were in `hiddenItemIDs`) and items marked unread
+///   again after being seen are not new.
+///   Limitation: the session only knows ids the composer put in a layout. An item it never saw
+///   (e.g. read, or outside the window, for the whole session, then marked unread or brought into
+///   the window), or a capped item from a layout built without `hiddenItemIDs`, counts as new.
+/// - ``newStories`` lists those arrivals still in the latest layout and not displayed, in
+///   ``TodayLayout/orderedItemIDs`` order, for a gentle, non-modal "N new stories" affordance;
+///   `nil` = show nothing.
 /// - Reorder-only, removal-only, and cap-reveal updates are held silently: ``hasPendingChanges``
 ///   is true but ``newStories`` is `nil`. They apply on the next return to top.
 /// - The latest layout is applied (pending, held ids and arrivals cleared) when the user accepts
@@ -35,17 +41,14 @@ public struct TodayScrollSession: Equatable, Sendable {
   public private(set) var displayed: TodayLayout
   /// Latest received layout not yet applied; `nil` when ``displayed`` is current.
   public private(set) var pending: TodayLayout?
-  /// Every item id seen in a received or displayed layout this session.
+  /// Every item id (visible or capped) seen in a received or displayed layout this session.
   private var seenIDs: Set<String>
   /// Ids that arrived (see type docs) since the last apply.
   private var arrivedIDs: Set<String> = []
-  /// Newest card date at the last apply; arrivals must be newer.
-  private var watermark: Date?
 
   public init(initial: TodayLayout = TodayLayout(generatedAt: .distantPast, hero: nil, sections: [], emptyState: .noItems)) {
     self.displayed = initial
-    self.seenIDs = Set(initial.orderedItemIDs)
-    self.watermark = initial.allCards.map(\.date).max()
+    self.seenIDs = initial.knownItemIDs
   }
 
   /// A received layout is waiting to be applied (it may carry no new stories).
@@ -71,10 +74,8 @@ public struct TodayScrollSession: Equatable, Sendable {
       apply(layout)
       return
     }
-    for card in layout.allCards where !seenIDs.contains(card.itemID) {
-      if watermark.map({ card.date > $0 }) ?? true { arrivedIDs.insert(card.itemID) }
-    }
-    seenIDs.formUnion(layout.orderedItemIDs)
+    arrivedIDs.formUnion(layout.orderedItemIDs.filter { !seenIDs.contains($0) })
+    seenIDs.formUnion(layout.knownItemIDs)
     pending = layout
     refreshInPlace(from: layout)
   }
@@ -89,8 +90,7 @@ public struct TodayScrollSession: Equatable, Sendable {
     displayed = layout
     pending = nil
     arrivedIDs = []
-    seenIDs.formUnion(layout.orderedItemIDs)
-    watermark = layout.allCards.map(\.date).max()
+    seenIDs.formUnion(layout.knownItemIDs)
   }
 
   /// Updates displayed content without touching structure (ids, order, sections, style).
@@ -106,11 +106,13 @@ public struct TodayScrollSession: Equatable, Sendable {
       fresh.style = card.style
       return fresh
     }
-    let hidden = Dictionary(layout.sections.map { ($0.id, $0.hiddenCount) }, uniquingKeysWith: { a, _ in a })
+    let latestSections = Dictionary(layout.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     displayed.hero = displayed.hero.map(refreshed)
     for i in displayed.sections.indices {
       displayed.sections[i].cards = displayed.sections[i].cards.map(refreshed)
-      displayed.sections[i].hiddenCount = hidden[displayed.sections[i].id] ?? 0
+      let upstream = latestSections[displayed.sections[i].id]
+      displayed.sections[i].hiddenCount = upstream?.hiddenCount ?? 0
+      displayed.sections[i].hiddenItemIDs = upstream?.hiddenItemIDs ?? []
     }
   }
 }

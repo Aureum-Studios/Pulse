@@ -17,12 +17,15 @@ private func card(
 private func hero(_ id: String, minutesAgo: Double = 30) -> TodayCard { card(id, minutesAgo: minutesAgo, style: .hero) }
 
 private func layout(
-  hero h: TodayCard?, _ sections: [(TodaySectionKind, [TodayCard])], hidden: [Int] = [], at: Date = t0
+  hero h: TodayCard?, _ sections: [(TodaySectionKind, [TodayCard])], hidden: [Int] = [],
+  hiddenIDs: [[String]] = [], at: Date = t0
 ) -> TodayLayout {
   TodayLayout(
     generatedAt: at, hero: h,
     sections: sections.enumerated().map { i, s in
-      TodaySection(kind: s.0, cards: s.1, hiddenCount: i < hidden.count ? hidden[i] : 0)
+      TodaySection(
+        kind: s.0, cards: s.1, hiddenCount: i < hidden.count ? hidden[i] : 0,
+        hiddenItemIDs: i < hiddenIDs.count ? hiddenIDs[i] : [])
     })
 }
 
@@ -141,7 +144,7 @@ struct TodayScrollSessionTests {
   // MARK: Arrival semantics (B2)
 
   @Test func itemRevealedBySectionCapIsNotNew() {
-    let capped = layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("b")])], hidden: [1])
+    let capped = layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("b")])], hidden: [1], hiddenIDs: [["old"]])
     var s = TodayScrollSession(initial: capped)
     // "a" read -> older "old" surfaces from under the cap.
     s.receive(layout(hero: hero("h"), [(.time(.lastHour), [card("b"), card("old", minutesAgo: 90)])]), isAtTop: false)
@@ -295,13 +298,17 @@ struct TodayScrollSessionTests {
 
   // MARK: r2 mutation killers
 
-  @Test func watermarkMovesToNewestAppliedCard() {
+  @Test func itemSeenBeforeApplyIsNotNewAfterApply() {
     for viaAccept in [true, false] {
-      var s = TodayScrollSession(initial: initial)  // newest at -30 min
-      s.receive(refreshed, isAtTop: false)  // newest arrival at +5 min
+      var s = TodayScrollSession(initial: initial)
+      var withHidden = refreshed
+      withHidden.sections[1].hiddenItemIDs = ["capped"]
+      withHidden.sections[1].hiddenCount = 1
+      s.receive(withHidden, isAtTop: false)
       if viaAccept { s.acceptNewStories() } else { s.didReturnToTop() }
+      #expect(s.pending == nil)
       var next = refreshed
-      next.sections[1].cards.append(card("mid", minutesAgo: -1))  // newer than old mark, older than +5
+      next.sections[1].cards.append(card("capped", minutesAgo: 600))  // revealed later
       s.receive(next, isAtTop: false)
       #expect(s.newStories == nil)
       #expect(s.hasPendingChanges)
@@ -319,12 +326,54 @@ struct TodayScrollSessionTests {
     #expect(s.newStories == nil)
   }
 
-  @Test func unseenItemWithSameDateAsMarkIsNotNew() {
-    var s = TodayScrollSession(initial: initial)  // mark = -30 min
+  // Q-A: arrival, not date, decides. Backdated / new-feed items get the pill.
+  @Test func backdatedArrivalIsNew() {
+    var s = TodayScrollSession(initial: initial)
     var next = initial
-    next.sections[0].cards.insert(card("same", minutesAgo: 30), at: 0)
+    next.sections[1].cards.append(card("backdated", minutesAgo: 60 * 30))
     s.receive(next, isAtTop: false)
+    #expect(s.newStories?.itemIDs == ["backdated"])
+  }
+
+  @Test func unseenItemWithSameDateAsShownCardsIsNew() {
+    var s = TodayScrollSession(initial: initial)
+    var next = initial
+    next.sections[0].cards.append(card("same"))
+    s.receive(next, isAtTop: false)
+    #expect(s.newStories?.itemIDs == ["same"])
+  }
+
+  @Test func capRevealFromLaterReceivedLayoutIsNotNew() {
+    var s = TodayScrollSession(initial: initial)
+    var capped = initial
+    capped.sections[1].hiddenItemIDs = ["old"]
+    capped.sections[1].hiddenCount = 1
+    s.receive(capped, isAtTop: false)
+    var revealed = initial
+    revealed.sections[1].cards.append(card("old", minutesAgo: 600))
+    s.receive(revealed, isAtTop: false)
     #expect(s.newStories == nil)
+  }
+
+  /// Documented limitation: a layout built without `hiddenItemIDs` can't tell a cap reveal apart.
+  @Test func capRevealWithoutHiddenIDsCountsAsNew() {
+    let capped = layout(hero: hero("h"), [(.time(.lastHour), [card("a")])], hidden: [1])
+    var s = TodayScrollSession(initial: capped)
+    s.receive(layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("old", minutesAgo: 90)])]), isAtTop: false)
+    #expect(s.newStories?.itemIDs == ["old"])
+  }
+
+  @Test func composerReportsCappedItemIDs() {
+    let now = t0
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let items = (0..<4).map { TodayItem(id: "i\($0)", feedID: "f1", published: now.addingTimeInterval(Double(-$0 - 1) * 60), firstSeenAt: now) }
+    let l = TodayComposer.compose(
+      TodayLibrarySnapshot(feeds: [TodayFeed(id: "f1")], items: items),
+      settings: TodaySettings(maxCardsPerSection: 1), now: now, calendar: utc)
+    #expect(l.sections.first?.cards.map(\.itemID) == ["i1"])
+    #expect(l.sections.first?.hiddenItemIDs == ["i2", "i3"])
+    #expect(l.sections.first?.hiddenCount == 2)
   }
 
   @Test func heldSectionGoneUpstreamResetsNonZeroHiddenCount() {
