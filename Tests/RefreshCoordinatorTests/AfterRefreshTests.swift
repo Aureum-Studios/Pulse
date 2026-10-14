@@ -60,6 +60,29 @@ struct AfterRefreshTests {
     #expect(reports.first?.trigger == .retryNow(feedID: "b"))
   }
 
+  @Test func stepGetsTheTriggerThatStartedTheBatch() async {
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(FakeFeedRefresher(), feeds: feeds("a"), after: after)
+    _ = await c.refresh(.pullToRefresh)
+    #expect(await after.reports.map(\.trigger) == [.pullToRefresh])
+  }
+
+  @Test func retryNowJoiningTheBatchFetchRunsTheStepOnce() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a"), after: after)
+    let batch = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let retry = Task { await c.refresh(.retryNow(feedID: "a")) }
+    #expect(await eventually { await c.fetchWaiterCount("a") == 2 })
+    await r.releaseAll()
+    let (_, retried) = await (batch.value, retry.value)
+    #expect(retried.succeeded == ["a"])
+    #expect(await c.finishedFetchCount == 1)
+    #expect(await after.reports.map(\.trigger) == [.pullToRefresh])
+  }
+
+  /// Pins the `wasCancelled` guard: the batch task is cancelled while a fetch is in flight.
   @Test func cancelledBatchSkipsTheStep() async {
     let r = FakeFeedRefresher(gated: true)
     let after = RecordingAfterRefresh()
@@ -68,6 +91,19 @@ struct AfterRefreshTests {
     #expect(await eventually { await r.waitingCount == 1 })
     run.cancel()
     #expect(await run.value.wasCancelled)
+    #expect(await eventually { await c.finishedFetchCount == 1 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.isEmpty)
+  }
+
+  @Test func cancelledRetryNowSkipsTheStep() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a"), after: after)
+    let retry = Task { await c.refresh(.retryNow(feedID: "a")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    retry.cancel()
+    #expect(await retry.value.wasCancelled)
     #expect(await eventually { await c.finishedFetchCount == 1 })
     for _ in 0..<50 { await Task.yield() }
     #expect(await after.reports.isEmpty)

@@ -4,6 +4,9 @@ import SyncStore
 #if canImport(UserNotifications)
 import UserNotifications
 #endif
+#if canImport(os)
+import os
+#endif
 
 /// Sets the app icon's unread badge. Driven only by local refresh results; Pulse sends no push.
 public protocol UnreadBadgeSetting: Sendable {
@@ -34,14 +37,42 @@ public struct NoUnreadBadge: UnreadBadgeSetting {
 public struct SystemUnreadBadge: UnreadBadgeSetting {
   public init() {}
   public func setUnreadBadge(_ count: Int) async {
-    try? await UNUserNotificationCenter.current().setBadgeCount(count)
+    do {
+      try await UNUserNotificationCenter.current().setBadgeCount(count)
+    } catch {
+      PostRefreshStep.log("Setting the unread badge failed", error)
+    }
   }
 }
 #endif
 
+/// The badge and widget ends of the post-refresh step, grouped so `makeCoordinator` takes one
+/// parameter. Defaults set no badge and reload no widgets.
+public struct PostRefreshDependencies: Sendable {
+  public var badge: any UnreadBadgeSetting
+  public var widgets: any WidgetBridging
+
+  public init(
+    badge: any UnreadBadgeSetting = NoUnreadBadge(),
+    widgets: any WidgetBridging = NoWidgetBridge()
+  ) {
+    self.badge = badge
+    self.widgets = widgets
+  }
+
+  /// What the app uses: the system badge (needs an app bundle, so not for package tests).
+  public static var app: PostRefreshDependencies {
+    #if canImport(UserNotifications)
+    PostRefreshDependencies(badge: SystemUnreadBadge())
+    #else
+    PostRefreshDependencies()
+    #endif
+  }
+}
+
 /// AUR-38 post-refresh step: retention + badge count through SyncStore, then the badge (0 when
 /// the user turned it off, so a stale count is cleared) and the widget hand-off.
-public struct SyncStorePostRefresh: RefreshCompletionHandling {
+public struct PostRefreshStep: RefreshCompletionHandling {
   private let maintenance: any PostRefreshMaintaining
   private let badge: any UnreadBadgeSetting
   private let widgets: any WidgetBridging
@@ -60,19 +91,25 @@ public struct SyncStorePostRefresh: RefreshCompletionHandling {
   }
 
   public func refreshDidFinish(_ report: RefreshReport) async {
-    // A maintenance failure leaves the badge alone; written items still reach widgets.
-    if let result = try? await maintenance.runPostRefreshMaintenance(at: now()) {
-      await badge.setUnreadBadge(result.unreadBadgeCount ?? 0)
+    // A maintenance failure is logged and leaves the badge alone; written items still reach widgets.
+    do {
+      switch try await maintenance.run(at: now()).badge {
+      case .off: await badge.setUnreadBadge(0)
+      case .count(let n): await badge.setUnreadBadge(n)
+      }
+    } catch {
+      Self.log("Post-refresh maintenance failed", error)
     }
     await widgets.refreshDidWrite()
   }
 
-  /// The platform badge where one exists. Use from the app only (needs an app bundle).
-  public static var systemBadge: any UnreadBadgeSetting {
-    #if canImport(UserNotifications)
-    SystemUnreadBadge()
-    #else
-    NoUnreadBadge()
+  #if canImport(os)
+  private static let logger = Logger(subsystem: "studios.aureum.pulse", category: "refresh")
+  #endif
+
+  static func log(_ message: String, _ error: any Error) {
+    #if canImport(os)
+    logger.error("\(message, privacy: .public): \(String(describing: error), privacy: .public)")
     #endif
   }
 }

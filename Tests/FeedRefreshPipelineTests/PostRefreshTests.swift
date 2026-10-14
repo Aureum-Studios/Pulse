@@ -41,8 +41,7 @@ struct PostRefreshTests {
         http(200, rss([("1", "One"), ("2", "Two")]), headers: ["ETag": "\"v1\"", "Last-Modified": "Mon, 01 Jan 2026 00:00:00 GMT"])
       }]),
       now: { t0 },
-      badge: badge,
-      widgets: widgets)
+      postRefresh: PostRefreshDependencies(badge: badge, widgets: widgets))
 
     let report = await coordinator.refresh(.launch)
 
@@ -63,8 +62,7 @@ struct PostRefreshTests {
       container: container,
       transport: ScriptedTransport([{ _ in http(200, rss([("1", "One")])) }]),
       now: { t0 },
-      badge: badge,
-      widgets: RecordingWidgetBridge())
+      postRefresh: PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.pullToRefresh)
     #expect(await badge.counts == [0])
   }
@@ -78,8 +76,7 @@ struct PostRefreshTests {
       container: container,
       transport: ScriptedTransport([{ _ in http(200, rss([("1", "One"), ("2", "Two")])) }]),
       now: { t0 },
-      badge: badge,
-      widgets: RecordingWidgetBridge())
+      postRefresh: PostRefreshDependencies(badge: badge, widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.launch)
     #expect(await badge.counts == [1])
   }
@@ -95,8 +92,7 @@ struct PostRefreshTests {
       container: container,
       transport: ScriptedTransport([{ _ in http(304) }]),
       now: { t0 },
-      badge: RecordingBadge(),
-      widgets: RecordingWidgetBridge())
+      postRefresh: PostRefreshDependencies(badge: RecordingBadge(), widgets: RecordingWidgetBridge()))
     _ = await coordinator.refresh(.backgroundTask)
     let item = try #require(try ModelContext(container).fetch(
       FetchDescriptor<Item>(predicate: #Predicate { $0.id == "old" })).first)
@@ -104,10 +100,53 @@ struct PostRefreshTests {
     #expect(item.contentHTML == nil)
   }
 
-  @Test func maintenanceReportsDemotionsAndBadgeCount() async throws {
-    let container = try makeContainer(showUnreadBadge: true)
-    let writer = FeedLibraryWriter(modelContainer: container)
-    let result = try await writer.runPostRefreshMaintenance(at: t0)
-    #expect(result == PostRefreshMaintenanceResult(demotedItemIDs: [], unreadBadgeCount: 0))
+  @Test func starredItemSurvivesPostRefreshRetention() async throws {
+    let container = try makeContainer()
+    let feed = try #require(try container.mainContext.fetch(FetchDescriptor<Feed>()).first)
+    let old = t0.addingTimeInterval(-(ContentRetention.fullContentWindow + 86_400))
+    container.mainContext.insert(Item(
+      id: "starred", published: old, contentHTML: "<p>keep me</p>", firstSeenAt: old, feed: feed))
+    container.mainContext.insert(Item(
+      id: "plain", published: old, contentHTML: "<p>old body</p>", firstSeenAt: old, feed: feed))
+    container.mainContext.insert(ItemState(itemID: "starred", isStarred: true, starredChangedAt: old))
+    try container.mainContext.save()
+    let coordinator = FeedRefreshPipeline.makeCoordinator(
+      container: container,
+      transport: ScriptedTransport([{ _ in http(304) }]),
+      now: { t0 },
+      postRefresh: PostRefreshDependencies(badge: RecordingBadge(), widgets: RecordingWidgetBridge()))
+    _ = await coordinator.refresh(.launch)
+    let items = try ModelContext(container).fetch(FetchDescriptor<Item>(sortBy: [SortDescriptor(\.id)]))
+    #expect(items.map(\.id) == ["plain", "starred"])
+    #expect(items[0].retentionStatus == .referenceOnly && items[0].contentHTML == nil)
+    #expect(items[1].retentionStatus == .full && items[1].contentHTML == "<p>keep me</p>")
   }
+
+  @Test func maintenanceFailureSkipsBadgeButStillHandsOffToWidgets() async {
+    let badge = RecordingBadge()
+    let widgets = RecordingWidgetBridge()
+    let step = PostRefreshStep(
+      maintenance: FailingMaintenance(), badge: badge, widgets: widgets, now: { t0 })
+    await step.refreshDidFinish(RefreshReport(trigger: .launch))
+    #expect(await badge.counts.isEmpty)
+    #expect(await widgets.handOffs == 1)
+  }
+
+  @Test func maintenanceCountsUnreadWhenBadgeEnabled() async throws {
+    let container = try makeContainer(showUnreadBadge: true)
+    let result = try await PostRefreshMaintenance(modelContainer: container).run(at: t0)
+    #expect(result == PostRefreshMaintenanceResult(demotedItemIDs: [], badge: .count(0)))
+  }
+
+  @Test func maintenanceReportsBadgeOffWhenDisabled() async throws {
+    let container = try makeContainer(showUnreadBadge: false)
+    let result = try await PostRefreshMaintenance(modelContainer: container).run(at: t0)
+    #expect(result.badge == .off)
+  }
+}
+
+private struct MaintenanceFailed: Error {}
+
+private struct FailingMaintenance: PostRefreshMaintaining {
+  func run(at now: Date) async throws -> PostRefreshMaintenanceResult { throw MaintenanceFailed() }
 }

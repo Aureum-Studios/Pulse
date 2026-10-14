@@ -90,7 +90,7 @@ public actor RefreshCoordinator {
       return await retry(id)
     }
     // Pick and join with no suspension in between (R1): joining is atomic on this actor.
-    let (shared, ticket) = joinOrStart(&batch) { [self] _ in await self.runBatch() }
+    let (shared, ticket, _) = joinOrStart(&batch) { [self] _ in await self.runBatch(trigger) }
     guard var report = await shared.value(ticket) else {
       var cancelled = RefreshReport(trigger: trigger)
       cancelled.wasCancelled = true
@@ -108,13 +108,16 @@ public actor RefreshCoordinator {
       report.skippedForBackoff = [id]
       return report
     }
-    report.record(id, await fetchOnce(feed))
-    await finish(report)
+    let (outcome, started) = await fetchOnce(feed)
+    report.record(id, outcome)
+    // A Retry Now that joined another fetch (e.g. the batch's) leaves the step to its owner.
+    if started { await finish(report) }
     return report
   }
 
-  private func runBatch() async -> RefreshReport {
-    var report = RefreshReport(trigger: .launch)
+  /// `trigger` is the one that started the batch; joiners re-stamp their own copy in `refresh`.
+  private func runBatch(_ trigger: RefreshTrigger) async -> RefreshReport {
+    var report = RefreshReport(trigger: trigger)
     let at = now()
     var due: [RefreshFeed] = []
     for feed in await feeds() {
@@ -126,7 +129,7 @@ public actor RefreshCoordinator {
     }
     await withTaskGroup(of: (String, FeedOutcome).self) { group in
       for feed in due {
-        group.addTask { [self] in (feed.id, await self.fetchOnce(feed)) }
+        group.addTask { [self] in (feed.id, await self.fetchOnce(feed).outcome) }
       }
       for await (id, outcome) in group {
         report.record(id, outcome)
@@ -136,20 +139,21 @@ public actor RefreshCoordinator {
     return report
   }
 
-  /// Post-refresh step (AUR-38), skipped once the batch was cancelled.
+  /// Post-refresh step (AUR-38), skipped when any fetch was cut off by cancellation.
   private func finish(_ report: RefreshReport) async {
-    guard let afterRefresh, !report.wasCancelled, !Task.isCancelled else { return }
+    guard let afterRefresh, !report.wasCancelled else { return }
     await afterRefresh.refreshDidFinish(report)
   }
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
-  private func fetchOnce(_ feed: RefreshFeed) async -> FeedOutcome {
-    let (shared, ticket) = joinOrStart(&fetches[feed.id]) { [self] identity in
+  /// `started` is false when this call joined a fetch someone else started.
+  private func fetchOnce(_ feed: RefreshFeed) async -> (outcome: FeedOutcome, started: Bool) {
+    let (shared, ticket, started) = joinOrStart(&fetches[feed.id]) { [self] identity in
       let outcome = await self.performFetch(feed)
       await self.finishFetch(feed.id, outcome, identity)
       return outcome
     }
-    return await shared.value(ticket) ?? .cancelled
+    return (await shared.value(ticket) ?? .cancelled, started)
   }
 
   /// Joins `slot`'s work if it's still joinable, else starts new work there and joins that.
@@ -157,15 +161,15 @@ public actor RefreshCoordinator {
   private func joinOrStart<V: Sendable>(
     _ slot: inout SharedWork<V>?,
     _ operation: @escaping @Sendable (SharedWork<V>.Identity) async -> V
-  ) -> (SharedWork<V>, SharedWork<V>.Ticket) {
+  ) -> (SharedWork<V>, SharedWork<V>.Ticket, started: Bool) {
     if let running = slot, !running.isFinished, let ticket = running.join() {
-      return (running, ticket)
+      return (running, ticket, false)
     }
     let identity = SharedWork<V>.Identity()
     let work = SharedWork<V>(identity: identity) { await operation(identity) }
     slot = work
     // Fresh work has no members yet, so it can't be cancelled before this join.
-    return (work, work.join()!)
+    return (work, work.join()!, true)
   }
 
   private nonisolated func performFetch(_ feed: RefreshFeed) async -> FeedOutcome {
