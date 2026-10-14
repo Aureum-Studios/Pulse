@@ -156,7 +156,7 @@ let package = Package(
         // SafariServices/AppKit glue are behind `#if canImport`, so its tests run on Linux too.
         .target(
             name: "ReaderPresentation",
-            dependencies: [],
+            dependencies: ["WebLink"],
             path: "Sources/ReaderPresentation"
         ),
         // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
