@@ -175,7 +175,7 @@ struct ReaderPagingContextTests {
       generatedAt: now,
       hero: card("hero"),
       sections: [
-        TodaySection(kind: .time(.lastHour), cards: [card("h1"), card("h2")], hiddenCount: 1),
+        TodaySection(kind: .time(.lastHour), cards: [card("h1"), card("h2")], hiddenCards: [card("h3")]),
         TodaySection(kind: .time(.yesterday), cards: [card("y1")]),
       ]
     )

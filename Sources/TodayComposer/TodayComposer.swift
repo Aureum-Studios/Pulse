@@ -62,7 +62,7 @@ public struct TodayComposer: Sendable {
   static func card(for item: TodayItem, feed: TodayFeed?) -> TodayCard {
     TodayCard(
       itemID: item.id, feedID: item.feedID, title: item.title, summary: item.summary,
-      feedTitle: feed?.title, imageURL: item.imageURL, date: item.effectiveDate,
+      feedTitle: feed?.title, imageURL: item.imageURL, date: item.effectiveDate, firstSeenAt: item.firstSeenAt,
       isUnread: item.isUnread)
   }
 

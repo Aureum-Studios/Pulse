@@ -13,7 +13,7 @@ struct SectionGrouper {
       .sorted { TodaySectionOrdering.precedes($0.key, $1.key) }
       .map { kind, cards in
         let limit = cap.map { max(0, $0) } ?? cards.count
-        return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCount: max(0, cards.count - limit))
+        return TodaySection(kind: kind, cards: Array(cards.prefix(limit)), hiddenCards: Array(cards.dropFirst(limit)))
       }
   }
 
