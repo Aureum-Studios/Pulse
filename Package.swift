@@ -49,6 +49,10 @@ let package = Package(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
         ),
+        .library(
+            name: "Onboarding",
+            targets: ["Onboarding"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -134,6 +138,18 @@ let package = Package(
             name: "ReaderPresentation",
             dependencies: [],
             path: "Sources/ReaderPresentation"
+        ),
+        // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
+        // Pure Swift model; the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "Onboarding",
+            dependencies: ["StarterCatalog"],
+            path: "Sources/Onboarding"
+        ),
+        .testTarget(
+            name: "OnboardingTests",
+            dependencies: ["Onboarding", "StarterCatalog"],
+            path: "Tests/OnboardingTests"
         ),
         .testTarget(
             name: "ReaderPresentationTests",
