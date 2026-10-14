@@ -37,6 +37,7 @@ private let cases: [WeekBoundaryCase] = [
   .init(name: "month end: Sun Sep 27 is older", now: "2026-10-03T15:00:00Z", item: "2026-09-27T10:00:00Z", expected: .older),
   // (c) Same week number one year earlier.
   .init(name: "same week number last year is older", now: "2026-10-15T15:00:00Z", item: "2025-10-14T15:00:00Z", expected: .older),
+  .init(name: "same year-end week number last year is older", now: "2027-01-02T15:00:00Z", item: "2025-12-30T10:00:00Z", expected: .older),
   // (d) DST: US fall-back Sun 2026-11-01; Sunday-first New York week starts Sun Nov 1 00:00 EDT.
   .init(name: "DST: Sun Nov 1 00:30 EDT is this week", now: "2026-11-04T17:00:00Z", tz: "America/New_York", firstWeekday: 1, item: "2026-11-01T04:30:00Z", expected: .thisWeek),
   .init(name: "DST: Sat Oct 31 23:30 EDT is older", now: "2026-11-04T17:00:00Z", tz: "America/New_York", firstWeekday: 1, item: "2026-11-01T03:30:00Z", expected: .older),
