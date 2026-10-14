@@ -23,6 +23,16 @@ public struct ReaderStylesheet: Sendable, Equatable {
     return (Self.baseBodySize * size * scale * 100).rounded() / 100
   }
 
+  /// One text-size control tap.
+  public static let textSizeStep = 0.1
+
+  /// New `Settings.textSize` after `steps` taps (±): clamped to ``textSizeRange`` and snapped to
+  /// the 0.1 grid, so repeated steps never drift and the persisted value stays tidy.
+  public static func adjustedTextSize(_ current: Double, by steps: Int) -> Double {
+    let next = clamped(current, to: textSizeRange) + Double(steps) * textSizeStep
+    return (clamped(next, to: textSizeRange) * 10).rounded() / 10
+  }
+
   /// Non-finite values (NaN, ±infinity) fall back to 1.0; finite ones are clamped to `range`.
   static func clamped(_ value: Double, to range: ClosedRange<Double>) -> Double {
     guard value.isFinite else { return 1.0 }

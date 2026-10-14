@@ -76,9 +76,51 @@ struct ReaderArticleTests {
   }
 
   @Test func textSizeStepsAreClampedForSettingsPersistence() {
-    #expect(ReaderDocumentBuilder.adjustedTextSize(1.0, by: 1) == 1.1)
-    #expect(ReaderDocumentBuilder.adjustedTextSize(1.0, by: -1) == 0.9)
-    #expect(ReaderDocumentBuilder.adjustedTextSize(3.0, by: 1) == 3.0)
-    #expect(ReaderDocumentBuilder.adjustedTextSize(0.5, by: -1) == 0.5)
+    #expect(ReaderStylesheet.adjustedTextSize(1.0, by: 1) == 1.1)
+    #expect(ReaderStylesheet.adjustedTextSize(1.0, by: -1) == 0.9)
+    #expect(ReaderStylesheet.adjustedTextSize(0.7, by: 1) == 0.8)
+    #expect(ReaderStylesheet.adjustedTextSize(3.0, by: 1) == 3.0)
+    #expect(ReaderStylesheet.adjustedTextSize(0.5, by: -1) == 0.5)
+  }
+
+  @Test func offGridAndOutOfRangeTextSizesSnapAndClamp() {
+    #expect(ReaderStylesheet.adjustedTextSize(1.23, by: 1) == 1.3)
+    #expect(ReaderStylesheet.adjustedTextSize(5.0, by: -1) == 2.9)
+    #expect(ReaderStylesheet.adjustedTextSize(0.1, by: 1) == 0.6)
+    #expect(ReaderStylesheet.adjustedTextSize(.nan, by: 1) == 1.1)
+  }
+
+  @Test func blankContentFallsBackToSummary() {
+    #expect(build(item(contentHTML: "  ", summary: "<p>Sum</p>")).html.contains("<p>Sum</p>"))
+  }
+
+  @Test func blankSourceIsDropped() {
+    let doc = build(item(source: " \n"))
+    #expect(doc.header.source == nil)
+    #expect(doc.html.contains(#"<p class="reader-meta">Jane Doe · Oct 9, 2025</p>"#))
+  }
+
+  @Test func publishDateUsesGivenTimeZone() {
+    var a = item()
+    a.published = Date(timeIntervalSince1970: 1_760_061_600)  // 2025-10-10T02:00Z = Oct 9 22:00 New York
+    let ny = TimeZone(identifier: "America/New_York")!
+    #expect(build(a).header.publishDate == "Oct 10, 2025")
+    #expect(ReaderDocumentBuilder.build(article: a, textSize: 1, timeZone: ny, locale: enUS).header.publishDate == "Oct 9, 2025")
+  }
+
+  @Test func headerRendererOwnsHeaderMarkup() {
+    let h = ReaderHeader(title: "A & B", author: nil, source: "S", publishDate: nil)
+    #expect(ReaderHeaderRenderer.html(h)
+      == #"<header class="reader-header"><h1 class="reader-title">A &amp; B</h1><p class="reader-meta">S</p></header>"#)
+  }
+
+  @Test func toggleReadTitlesAreLocalizable() {
+    let es = ReaderControl.Titles(markRead: "Marcar como leído", markUnread: "Marcar como no leído")
+    #expect(ReaderControl.toggleReadTitle(isRead: false, titles: es) == "Marcar como leído")
+    #expect(ReaderControl.toggleReadTitle(isRead: true, titles: es) == "Marcar como no leído")
+  }
+
+  @Test func escapeTextEscapesMarkupButNotQuotes() {
+    #expect(HTMLSanitizer.escapeText(#"<a href="x">&"#) == #"&lt;a href="x"&gt;&amp;"#)
   }
 }

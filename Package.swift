@@ -111,8 +111,9 @@ let package = Package(
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
         ),
-        // Article HTML sanitizing + shared reader stylesheet (AUR-36). Pure Swift; the WebKit view
-        // is behind `#if canImport(WebKit)`, so sanitizer/stylesheet tests run on Linux too.
+        // Article HTML sanitizing + shared reader stylesheet (AUR-36) and reader document building
+        // from a stored item with header metadata (AUR-33). Pure Swift; the WebKit view is behind
+        // `#if canImport(WebKit)`, so these tests run on Linux too.
         .target(
             name: "ReaderPresentation",
             dependencies: [],

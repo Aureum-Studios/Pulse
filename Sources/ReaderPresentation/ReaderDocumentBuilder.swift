@@ -43,8 +43,19 @@ public struct ReaderHeader: Sendable, Equatable {
 public enum ReaderControl: Sendable, Equatable, CaseIterable {
   case textSize, share, openOriginal, star, save, toggleRead
 
-  public static func toggleReadTitle(isRead: Bool) -> String {
-    isRead ? "Mark as Unread" : "Mark as Read"
+  /// Localization hook: the app passes its localized strings; `.english` is the fallback.
+  public struct Titles: Sendable, Equatable {
+    public var markRead: String
+    public var markUnread: String
+    public init(markRead: String, markUnread: String) {
+      self.markRead = markRead
+      self.markUnread = markUnread
+    }
+    public static let english = Titles(markRead: "Mark as Read", markUnread: "Mark as Unread")
+  }
+
+  public static func toggleReadTitle(isRead: Bool, titles: Titles = .english) -> String {
+    isRead ? titles.markUnread : titles.markRead
   }
 }
 
@@ -58,8 +69,6 @@ public struct ReaderRenderedDocument: Sendable, Equatable {
 
 /// Builds the renderable reader document from a stored item and `Settings.textSize`.
 public enum ReaderDocumentBuilder {
-  public static let textSizeStep = 0.1
-
   public static func build(
     article: ReaderArticle, textSize: Double, dynamicTypeScale: Double = 1.0,
     timeZone: TimeZone = .current, locale: Locale = .current
@@ -70,24 +79,10 @@ public enum ReaderDocumentBuilder {
     let raw = nonBlank(article.contentHTML) ?? article.summary ?? ""
     let body = HTMLSanitizer.sanitize(raw, baseURL: article.link)
     let html = ReaderDocument.html(
-      body: headerHTML(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
+      body: ReaderHeaderRenderer.html(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: dynamicTypeScale))
     let controls = ReaderControl.allCases.filter { article.link != nil || ($0 != .share && $0 != .openOriginal) }
     return ReaderRenderedDocument(html: html, header: header, controls: controls, marksReadOnOpen: !article.isRead)
-  }
-
-  /// New `Settings.textSize` after `steps` taps (±), clamped to the stylesheet range.
-  public static func adjustedTextSize(_ current: Double, by steps: Int) -> Double {
-    let next = ReaderStylesheet.clamped(current, to: ReaderStylesheet.textSizeRange) + Double(steps) * textSizeStep
-    return (ReaderStylesheet.clamped(next, to: ReaderStylesheet.textSizeRange) * 10).rounded() / 10
-  }
-
-  static func headerHTML(_ h: ReaderHeader) -> String {
-    let meta = [h.author, h.source, h.publishDate].compactMap { $0.map(HTMLSanitizer.escapeAttribute) }
-    var out = "<header class=\"reader-header\">"
-    if let title = h.title { out += "<h1 class=\"reader-title\">\(HTMLSanitizer.escapeAttribute(title))</h1>" }
-    if !meta.isEmpty { out += "<p class=\"reader-meta\">\(meta.joined(separator: " · "))</p>" }
-    return out + "</header>"
   }
 
   static func formatDate(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
