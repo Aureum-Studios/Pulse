@@ -28,6 +28,11 @@ let package = Package(
             name: "SyncAvailability",
             targets: ["SyncAvailability"]
         ),
+        // SwiftUI presentation for SyncAvailability (AUR-69). Apple platforms only.
+        .library(
+            name: "SyncAvailabilityUI",
+            targets: ["SyncAvailabilityUI"]
+        ),
         .library(
             name: "StarterCatalog",
             targets: ["StarterCatalog"]
@@ -87,6 +92,13 @@ let package = Package(
             name: "SyncAvailability",
             dependencies: [],
             path: "Sources/SyncAvailability"
+        ),
+        // SwiftUI views over SyncAvailability (AUR-69). Kept out of the domain target so
+        // SyncAvailability stays UI-free; sources are `#if canImport(SwiftUI)`.
+        .target(
+            name: "SyncAvailabilityUI",
+            dependencies: ["SyncAvailability"],
+            path: "Sources/SyncAvailabilityUI"
         ),
         // Pure-Swift per-feed failure history / backoff / banner threshold (AUR-40).
         // No Apple-only imports, so it builds and tests on Linux too.

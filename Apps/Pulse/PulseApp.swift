@@ -1,20 +1,32 @@
 import SwiftData
 import SwiftUI
+import SyncAvailabilityUI
 
 @main
 struct PulseApp: App {
-    @State private var refresh = RefreshEnvironment()
-    @Environment(\.scenePhase) private var scenePhase
+  // One store for the whole app: sync (AUR-69) opens it, refresh (AUR-37) reuses it.
+  @State private var sync: SyncComposition
+  @State private var refresh: RefreshEnvironment
+  @Environment(\.scenePhase) private var scenePhase
 
-    var body: some Scene {
-        WindowGroup {
-            ContentView(refresh: refresh)
-        }
-        .modelContainer(refresh.container)
-        #if os(iOS)
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { refresh.scheduleNextBackgroundRefresh() }
-        }
-        #endif
+  init() {
+    let sync = SyncComposition()
+    _sync = State(initialValue: sync)
+    _refresh = State(initialValue: RefreshEnvironment(container: sync.modelContainer))
+  }
+
+  var body: some Scene {
+    WindowGroup {
+      ContentView(refresh: refresh)
+        .localOnlyNotice(sync.controller)
+        // Every window (several on macOS) activates; SyncLifecycle runs the work once.
+        .onAppear { sync.lifecycle.activate() }
     }
+    .modelContainer(sync.modelContainer)
+    #if os(iOS)
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .background { refresh.scheduleNextBackgroundRefresh() }
+      }
+    #endif
+  }
 }

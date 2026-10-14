@@ -40,20 +40,23 @@ public final class SyncAvailabilityController {
     return notice.message == dismissedLocalOnlyMessage ? nil : notice
   }
 
-  /// Reason the user last dismissed the local-only notice for (in memory only). A different
-  /// reason shows the notice again; signing in to iCloud clears it.
+  /// Reason the user last dismissed the local-only notice for, persisted across launches
+  /// (AUR-69). A different reason shows the notice again; signing in to iCloud clears it.
   public private(set) var dismissedLocalOnlyMessage: SyncStatusSummary.Message?
 
   /// Hide the current local-only notice until its reason changes or the user signs in.
   public func dismissLocalOnlyNotice() {
     guard let notice = localOnlyNotice else { return }
     dismissedLocalOnlyMessage = notice.message
+    persist()
   }
 
   @ObservationIgnored private let accountStatusProvider: any CloudAccountStatusProviding
   @ObservationIgnored private let engine: any SyncRoundRunning
   @ObservationIgnored private let persistence: any SyncAvailabilityPersisting
   @ObservationIgnored private let now: @Sendable () -> Date
+  /// Set by the host when sync must stay off for this session (AUR-69).
+  public let disabledReason: SyncDisabledReason?
 
   /// The engine reported the network unreachable although the reachability monitor did not.
   /// Cleared by the next reachability update or ``syncNow()``.
@@ -73,8 +76,10 @@ public final class SyncAvailabilityController {
     engine: any SyncRoundRunning,
     persistence: any SyncAvailabilityPersisting = InMemorySyncAvailabilityPersistence(),
     isNetworkReachable: Bool = true,
+    disabledReason: SyncDisabledReason? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.disabledReason = disabledReason
     self.accountStatusProvider = accountStatusProvider
     self.engine = engine
     self.persistence = persistence
@@ -84,6 +89,7 @@ public final class SyncAvailabilityController {
     self.lastKnownAccountID = snapshot.lastKnownAccountID
     self.hasEverHadAccount = snapshot.hasEverHadAccount
     self.lastSuccessfulSync = snapshot.lastSuccessfulSync
+    self.dismissedLocalOnlyMessage = snapshot.dismissedLocalOnlyMessage
   }
 
   // MARK: - Inputs
@@ -143,6 +149,9 @@ public final class SyncAvailabilityController {
   /// Call after saving local edits. Captures them in the engine (local-only, always works) and
   /// syncs now if possible; otherwise they stay pending until sync resumes.
   public func localChangesDidOccur() async {
+    // A disabled session must not stamp edits (e.g. with a throwaway device ID); the next
+    // healthy launch captures them from the store.
+    guard disabledReason == nil else { return }
     do {
       try engine.captureLocalChanges()
     } catch {
@@ -238,6 +247,7 @@ public final class SyncAvailabilityController {
   // MARK: - Sync loop
 
   private func baseState() -> SyncAvailabilityState {
+    if let disabledReason { return .disabled(disabledReason) }
     guard let accountStatus else { return .unknown }
     return SyncAvailabilityState.evaluate(
       account: accountStatus,
@@ -342,7 +352,8 @@ public final class SyncAvailabilityController {
       SyncAvailabilitySnapshot(
         lastKnownAccountID: lastKnownAccountID,
         hasEverHadAccount: hasEverHadAccount,
-        lastSuccessfulSync: lastSuccessfulSync
+        lastSuccessfulSync: lastSuccessfulSync,
+        dismissedLocalOnlyMessage: dismissedLocalOnlyMessage
       )
     )
   }

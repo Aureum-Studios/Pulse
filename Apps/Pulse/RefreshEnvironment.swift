@@ -24,15 +24,9 @@ final class RefreshEnvironment {
   private let backgroundActivity: MacBackgroundActivityRefresh
   #endif
 
-  init() {
-    let container: ModelContainer
-    do {
-      container = try SyncStoreSchema.makeModelContainer()
-    } catch {
-      Self.log.fault("Persistent store unavailable, running in memory: \(String(describing: error), privacy: .public)")
-      // swiftlint:disable:next force_try
-      container = try! SyncStoreSchema.makeModelContainer(inMemory: true)
-    }
+  /// `container` is the app's single store, opened by `SyncComposition` (`StoreOpener`), so
+  /// refresh writes land in the store that sync reads.
+  init(container: ModelContainer) {
     self.container = container
     let coordinator = FeedRefreshPipeline.makeCoordinator(container: container)
     self.coordinator = coordinator
