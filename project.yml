@@ -43,6 +43,8 @@ targets:
         product: RefreshCoordinator
       - package: PulsePackage
         product: FeedRefreshPipeline
+      - package: PulsePackage
+        product: RefreshPresentation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

@@ -34,6 +34,14 @@ public enum FeedRefreshPipeline {
     postRefresh: PostRefreshDependencies = PostRefreshDependencies()
   ) -> RefreshCoordinator {
     let library = FeedLibraryWriter(modelContainer: container)
+    let step = PostRefreshStep(
+      maintenance: PostRefreshMaintenance(modelContainer: container),
+      badge: postRefresh.badge, widgets: postRefresh.widgets, now: now)
+    // AUR-41: the last-refresh recorder runs after the step when the caller supplies a store.
+    let afterRefresh: any RefreshCompletionHandling =
+      postRefresh.lastRefresh.map {
+        RefreshCompletionSequence([step, LastRefreshRecorder(store: $0, now: now)])
+      } ?? step
     let refresher = SyncStoreFeedRefresher(
       client: FeedFetchingClient(transport: transport), library: library, now: now)
     return RefreshCoordinator(
@@ -44,9 +52,7 @@ public enum FeedRefreshPipeline {
       classify: classify,
       permits: PerHostConcurrencyLimiter(maxConcurrentPerHost: maxConcurrentPerHost),
       now: now,
-      afterRefresh: PostRefreshStep(
-        maintenance: PostRefreshMaintenance(modelContainer: container),
-        badge: postRefresh.badge, widgets: postRefresh.widgets, now: now)
+      afterRefresh: afterRefresh
     )
   }
 }

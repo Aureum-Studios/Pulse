@@ -14,9 +14,11 @@
 		A921C295CA5667092E34306B /* SyncAvailabilityUI in Frameworks */ = {isa = PBXBuildFile; productRef = AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */; };
 		A7361D6CAE76AB02513C03DB /* SyncAvailability in Frameworks */ = {isa = PBXBuildFile; productRef = 708767D69911F6F51DABF724 /* SyncAvailability */; };
 		5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 70F52336322A4AE1C579607C /* FeedRefreshPipeline */; };
+		69CB165197E173B96333A3CA /* RefreshPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 41767AD295CC2442F95D28A6 /* RefreshPresentation */; };
 		75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */; };
 		926156F0D2A1BA89FCB63479 /* RefreshCoordinator in Frameworks */ = {isa = PBXBuildFile; productRef = 1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */; };
 		C33C580657413C9B6470774D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1D0EF6B79E070837F20B1E /* ContentView.swift */; };
+		C4B67D5764F20028890CA92D /* RefreshSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */; };
 		FF152BDE6343A10B8627BC3C /* FeedFetching in Frameworks */ = {isa = PBXBuildFile; productRef = 0B2385B68C1595FF0BF3136A /* FeedFetching */; };
 /* End PBXBuildFile section */
 
@@ -28,6 +30,7 @@
 		417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshEnvironment.swift; sourceTree = "<group>"; };
 		7BB178D953D492E57DD53166 /* PulseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseApp.swift; sourceTree = "<group>"; };
 		9A1D0EF6B79E070837F20B1E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshSettingsSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -41,6 +44,7 @@
 				A921C295CA5667092E34306B /* SyncAvailabilityUI in Frameworks */,
 				926156F0D2A1BA89FCB63479 /* RefreshCoordinator in Frameworks */,
 				5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */,
+				69CB165197E173B96333A3CA /* RefreshPresentation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -63,6 +67,7 @@
 				6EB78991BF83A4ADF06DDD40 /* SyncComposition.swift */,
 				A1F0069000000000000000F1 /* StoreOpener.swift */,
 				417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */,
+				F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */,
 			);
 			path = Pulse;
 			sourceTree = "<group>";
@@ -114,6 +119,7 @@
 				AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */,
 				1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */,
 				70F52336322A4AE1C579607C /* FeedRefreshPipeline */,
+				41767AD295CC2442F95D28A6 /* RefreshPresentation */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -162,6 +168,7 @@
 				0FDF1208B9B512D0B75ECFA5 /* SyncComposition.swift in Sources */,
 				A1F0069000000000000000B1 /* StoreOpener.swift in Sources */,
 				75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */,
+				C4B67D5764F20028890CA92D /* RefreshSettingsSection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -399,6 +406,10 @@
 		1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RefreshCoordinator;
+		};
+		41767AD295CC2442F95D28A6 /* RefreshPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RefreshPresentation;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;

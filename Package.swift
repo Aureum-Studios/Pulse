@@ -41,6 +41,10 @@ let package = Package(
             name: "RefreshCoordinator",
             targets: ["RefreshCoordinator"]
         ),
+        .library(
+            name: "RefreshPresentation",
+            targets: ["RefreshPresentation"]
+        ),
         // Apple platforms only (SwiftData, FeedKit).
         .library(
             name: "FeedRefreshPipeline",
@@ -114,6 +118,13 @@ let package = Package(
             name: "RefreshCoordinator",
             dependencies: ["FeedHealth"],
             path: "Sources/RefreshCoordinator"
+        ),
+        // Settings → Refresh copy + relative "last refreshed" formatting (AUR-41). Pure Foundation
+        // (no SwiftUI), so it builds and tests on Linux.
+        .target(
+            name: "RefreshPresentation",
+            dependencies: ["RefreshCoordinator"],
+            path: "Sources/RefreshPresentation"
         ),
         // Production wiring of RefreshCoordinator (AUR-37): FeedFetching + SyncStore conformer,
         // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
@@ -197,6 +208,11 @@ let package = Package(
             name: "RefreshCoordinatorTests",
             dependencies: ["RefreshCoordinator", "FeedHealth"],
             path: "Tests/RefreshCoordinatorTests"
+        ),
+        .testTarget(
+            name: "RefreshPresentationTests",
+            dependencies: ["RefreshPresentation", "RefreshCoordinator"],
+            path: "Tests/RefreshPresentationTests"
         ),
         // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
         .testTarget(

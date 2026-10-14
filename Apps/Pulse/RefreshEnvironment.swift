@@ -17,6 +17,8 @@ final class RefreshEnvironment {
 
   let container: ModelContainer
   let coordinator: RefreshCoordinator
+  /// Last successful feed refresh, shown in Settings (AUR-41). Persisted in UserDefaults.
+  let lastRefreshStore: any LastRefreshStoring
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
@@ -28,8 +30,13 @@ final class RefreshEnvironment {
   /// refresh writes land in the store that sync reads.
   init(container: ModelContainer) {
     self.container = container
+    // Explicit app-level choice: last-refresh time lives in the standard defaults (AUR-41).
+    let lastRefreshStore = UserDefaultsLastRefreshStore(defaults: .standard)
+    self.lastRefreshStore = lastRefreshStore
+    var postRefresh = PostRefreshDependencies.app()
+    postRefresh.lastRefresh = lastRefreshStore
     let coordinator = FeedRefreshPipeline.makeCoordinator(
-      container: container, postRefresh: .app())
+      container: container, postRefresh: postRefresh)
     self.coordinator = coordinator
 
     #if os(iOS)
@@ -57,6 +64,19 @@ final class RefreshEnvironment {
   /// The user's choice; a request to the OS, not a guarantee.
   nonisolated static var interval: RefreshInterval {
     UserDefaults.standard.string(forKey: intervalKey).flatMap(RefreshInterval.init(rawValue:)) ?? .hourly
+  }
+
+  /// Settings' interval picker (AUR-41) calls this after its `@AppStorage(intervalKey)` binding
+  /// (the single writer of the key) stored the new value. Re-requests background refresh right
+  /// away (iOS: replaces the pending BGAppRefreshTask request, or cancels it for manual-only;
+  /// macOS: restarts the background activity). The macOS window timer restarts via
+  /// `.task(id:)` in `ContentView`.
+  func intervalDidChange(to interval: RefreshInterval) {
+    #if os(iOS)
+    scheduleNextBackgroundRefresh()
+    #elseif os(macOS)
+    backgroundActivity.start(interval: interval)
+    #endif
   }
 
   #if os(iOS)
