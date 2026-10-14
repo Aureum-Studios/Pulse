@@ -395,6 +395,7 @@
 		AD56FFC6ACA49E3581113FFB /* SyncAvailabilityUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SyncAvailabilityUI;
+		};
 		1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RefreshCoordinator;
