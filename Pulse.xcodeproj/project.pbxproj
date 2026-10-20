@@ -15,6 +15,7 @@
 		A7361D6CAE76AB02513C03DB /* SyncAvailability in Frameworks */ = {isa = PBXBuildFile; productRef = 708767D69911F6F51DABF724 /* SyncAvailability */; };
 		5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 70F52336322A4AE1C579607C /* FeedRefreshPipeline */; };
 		69CB165197E173B96333A3CA /* RefreshPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 41767AD295CC2442F95D28A6 /* RefreshPresentation */; };
+		A1F0072000000000000000B1 /* LibraryLoading in Frameworks */ = {isa = PBXBuildFile; productRef = A1F0072000000000000000D1 /* LibraryLoading */; };
 		75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */; };
 		926156F0D2A1BA89FCB63479 /* RefreshCoordinator in Frameworks */ = {isa = PBXBuildFile; productRef = 1C5FAF1ACE3BF645983284CF /* RefreshCoordinator */; };
 		C33C580657413C9B6470774D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1D0EF6B79E070837F20B1E /* ContentView.swift */; };
@@ -60,6 +61,7 @@
 				A70F0000000000000000B003 /* Onboarding in Frameworks */,
 				A70F0000000000000000B004 /* OnboardingLibrary in Frameworks */,
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
+				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -159,6 +161,7 @@
 				A70F0000000000000000D003 /* Onboarding */,
 				A70F0000000000000000D004 /* OnboardingLibrary */,
 				A70F0000000000000000D005 /* StarterCatalog */,
+				A1F0072000000000000000D1 /* LibraryLoading */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -564,6 +567,10 @@
 		41767AD295CC2442F95D28A6 /* RefreshPresentation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RefreshPresentation;
+		};
+		A1F0072000000000000000D1 /* LibraryLoading */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LibraryLoading;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;

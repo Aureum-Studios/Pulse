@@ -29,12 +29,13 @@ final class SyncComposition {
   /// is never written into stamps or synced registers.
   static let inertDeviceID = "pulse.inert-device-id"
 
-  init() {
+  /// Throws when the library store can't be opened; the app then shows the data-load error
+  /// screen (AUR-72) rather than a session on a temporary store.
+  init() throws {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
     let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
 
-    let store = StoreOpener.openStore(logger: logger)
-    modelContainer = store.container
+    modelContainer = try StoreOpener.openStore(logger: logger)
 
     var deviceID: String?
     do {
@@ -43,8 +44,7 @@ final class SyncComposition {
       logger.error("Device sync ID couldn't be persisted; sync off this session: \(error, privacy: .private)")
     }
 
-    let disabledReason: SyncDisabledReason? =
-      store.isTemporary ? .localStoreUnavailable : deviceID == nil ? .deviceIdentityUnavailable : nil
+    let disabledReason: SyncDisabledReason? = deviceID == nil ? .deviceIdentityUnavailable : nil
 
     var arguments: [String] = []
     #if DEBUG
@@ -72,15 +72,10 @@ final class SyncComposition {
       transport: transport,
       deviceID: deviceID ?? Self.inertDeviceID
     )
-    // A temporary store's session state must not overwrite what the real store's sessions saved.
-    let persistence: any SyncAvailabilityPersisting =
-      store.isTemporary
-      ? InMemorySyncAvailabilityPersistence()
-      : JSONFileSyncAvailabilityPersistence(fileURL: supportDirectory.appending(path: "availability.json"))
     controller = SyncAvailabilityController(
       accountStatusProvider: accountProvider,
       engine: engine,
-      persistence: persistence,
+      persistence: JSONFileSyncAvailabilityPersistence(fileURL: supportDirectory.appending(path: "availability.json")),
       disabledReason: disabledReason
     )
     lifecycle = SyncLifecycle(controller: controller)

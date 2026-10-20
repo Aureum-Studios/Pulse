@@ -51,6 +51,8 @@ targets:
         product: OnboardingLibrary
       - package: PulsePackage
         product: StarterCatalog
+      - package: PulsePackage
+        product: LibraryLoading
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

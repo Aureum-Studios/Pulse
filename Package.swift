@@ -62,6 +62,10 @@ let package = Package(
             name: "Onboarding",
             targets: ["Onboarding"]
         ),
+        .library(
+            name: "LibraryLoading",
+            targets: ["LibraryLoading"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -209,11 +213,27 @@ let package = Package(
             dependencies: ["OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService"],
             path: "Tests/OnboardingLibraryTests"
         ),
+        // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
+        // your data" copy. No in-memory fallback. Pure Swift model; the SwiftUI view is behind
+        // `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "LibraryLoading",
+            dependencies: [],
+            path: "Sources/LibraryLoading"
+        ),
+        .testTarget(
+            name: "LibraryLoadingTests",
+            dependencies: ["LibraryLoading"],
+            path: "Tests/LibraryLoadingTests"
+        ),
         .testTarget(
             name: "OnboardingTests",
             dependencies: ["Onboarding", "StarterCatalog"],
             path: "Tests/OnboardingTests"
         ),
+        // Primary ReaderPresentation suite (AUR-39, ReaderPresentationSuiteTests): sanitize keeps
+        // structure, Open Original, paging + filters, text size/appearance/RTL in the document, and
+        // reference-only re-fetch → Open Original messaging. Pure Swift, so it runs on Linux too.
         .testTarget(
             name: "ReaderPresentationTests",
             dependencies: ["ReaderPresentation", "TodayComposer"],

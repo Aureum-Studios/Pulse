@@ -11,9 +11,10 @@ import SyncStore
 /// (when to show / dismiss), `OnboardingGate` (AUR-43: skip when the library already has feeds
 /// after a confirmed sync round), `OnboardingRouter` (ways in) and `FirstRunLibrary` (writes).
 ///
-/// The first-run decision is launch-scoped: `init` starts it once per process (like the launch
-/// refresh), not a window's `.task`, so a second window (macOS) or a re-created view never asks
-/// again or cancels the shared sync round.
+/// The first-run decision is launch-scoped: `init` starts it once per `AppSession` (at launch, or
+/// after Try Again on the data-load error screen, AUR-72), like the launch refresh, not in a
+/// window's `.task`, so a second window (macOS) or a re-created view never asks again or cancels
+/// the shared sync round.
 @MainActor
 final class FirstRunComposition {
   let presentation: FirstRunPresentation
