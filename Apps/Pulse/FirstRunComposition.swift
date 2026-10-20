@@ -49,8 +49,9 @@ final class FirstRunComposition {
     let library = FirstRunLibrary(
       context: sync.modelContainer.mainContext,
       client: FeedFetchingClient(transport: URLSessionHTTPTransport()),
-      // Capture the new feeds for sync (local-only sessions just keep them pending).
-      didChangeLibrary: { await controller.localChangesDidOccur() })
+      // Fire-and-forget, like every other local write: first run never waits for an iCloud round.
+      // The controller coalesces overlapping notifications; local-only sessions keep them pending.
+      didChangeLibrary: { Task { await controller.localChangesDidOccur() } })
     return OnboardingActions(
       loadStarterCatalog: { try await BundledStarterCatalogProvider().loadCatalog() },
       subscribe: { try await library.subscribe($0) },

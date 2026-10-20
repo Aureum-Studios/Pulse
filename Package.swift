@@ -136,8 +136,20 @@ let package = Package(
         // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "FeedRefreshPipeline",
-            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore", "SyncStoreFeedFetching"],
             path: "Sources/FeedRefreshPipeline"
+        ),
+        // The one FeedFetching → SyncStore mapping (AUR-70): feed format and subscribe metadata.
+        // Shared by refresh and first-run subscribe. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "SyncStoreFeedFetching",
+            dependencies: ["FeedFetching", "SyncStore"],
+            path: "Sources/SyncStoreFeedFetching"
+        ),
+        .testTarget(
+            name: "SyncStoreFeedFetchingTests",
+            dependencies: ["SyncStoreFeedFetching", "FeedFetching", "SyncStore"],
+            path: "Tests/SyncStoreFeedFetchingTests"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -189,7 +201,7 @@ let package = Package(
         // into SyncStore, OPML import through SyncStoreOPML. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "OnboardingLibrary",
-            dependencies: ["FeedFetching", "SyncStore", "OPMLService", "SyncStoreOPML"],
+            dependencies: ["FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML"],
             path: "Sources/OnboardingLibrary"
         ),
         .testTarget(

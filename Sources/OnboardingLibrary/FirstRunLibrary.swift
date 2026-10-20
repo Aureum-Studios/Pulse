@@ -3,20 +3,23 @@ import Foundation
 import OPMLService
 import SwiftData
 import SyncStore
+import SyncStoreFeedFetching
 import SyncStoreOPML
 
 /// The app's first-run actions over the real library (AUR-70): `OnboardingActions.subscribe` and
-/// `.importOPML` in production.
+/// `.importOPML` in production. Holds only the first-run rules; the library writes are SyncStore's
+/// (``FeedSubscriptions``, `SyncStoreOPMLLibrary`).
 ///
 /// - Subscribe: FeedFetching `subscribe` (scheme allowlist, fetch, parse or HTML discovery), then
-///   a `Feed` row in SyncStore. A feed that is already in the library counts as success (a retry
-///   after a cancelled load re-subscribes it). A page advertising several feeds subscribes the
-///   first one it lists: first run has no chooser (the in-app Add Feed flow will offer one).
-///   Items arrive with the next refresh.
+///   ``FeedSubscriptions/insertFeedIfAbsent(_:in:)``. A feed that is already in the library counts
+///   as success (a retry after a cancelled load re-subscribes it). A page advertising several feeds
+///   subscribes the first one it lists: first run has no chooser (the in-app Add Feed flow will
+///   offer one). Fetched items are dropped; the next refresh stores them.
 /// - OPML: `OPMLService.importOPML` through `SyncStoreOPMLLibrary`. Succeeds when the file left at
 ///   least one of its feeds in the library (added or already there); throws ``ImportError/noFeeds``
 ///   otherwise, so the flow shows "Couldn’t load any feeds".
-/// - `didChangeLibrary` runs after each write (the app captures it for sync).
+/// - `didChangeLibrary` is a synchronous notification after each write. The app hands sync a
+///   fire-and-forget task from it: first run never waits for an iCloud round.
 @MainActor
 public final class FirstRunLibrary {
   public enum ImportError: Error, Sendable, Equatable {
@@ -26,12 +29,12 @@ public final class FirstRunLibrary {
 
   private let context: ModelContext
   private let client: FeedFetchingClient
-  private let didChangeLibrary: @MainActor () async -> Void
+  private let didChangeLibrary: @MainActor () -> Void
 
   public init(
     context: ModelContext,
     client: FeedFetchingClient,
-    didChangeLibrary: @escaping @MainActor () async -> Void = {}
+    didChangeLibrary: @escaping @MainActor () -> Void = {}
   ) {
     self.context = context
     self.client = client
@@ -39,37 +42,24 @@ public final class FirstRunLibrary {
   }
 
   public func subscribe(_ url: URL) async throws {
+    let existing = try FeedSubscriptions.subscribedFeedIDs(in: context)
     let feed: NormalizedFeed
     do {
-      switch try await client.subscribe(to: url, existingNormalizedFeedIDs: try subscribedIDs()) {
+      switch try await client.subscribe(to: url, existingNormalizedFeedIDs: existing) {
       case .resolved(let resolved):
         feed = resolved
       case .choose(let candidates):
         guard case .resolved(let resolved) = try await client.subscribe(
-          to: candidates[0].url, existingNormalizedFeedIDs: try subscribedIDs())
+          to: candidates[0].url, existingNormalizedFeedIDs: existing)
         else { throw SubscribeError.notAFeed }
         feed = resolved
       }
     } catch SubscribeError.duplicate {
       return
     }
-    // Re-checked after the fetch: the library may have gained it meanwhile (e.g. a sync round).
-    guard try !subscribedIDs().contains(feed.id) else { return }
-    context.insert(
-      Feed(
-        normalizedURL: feed.id,
-        title: feed.title,
-        siteURL: feed.siteURL?.absoluteString,
-        iconURL: feed.iconURL?.absoluteString,
-        format: StoredFeedFormat(rawValue: feed.format.rawValue) ?? .rss
-      ))
-    do {
-      try context.save()
-    } catch {
-      context.rollback()
-      throw error
+    if try FeedSubscriptions.insertFeedIfAbsent(SubscribedFeed(feed), in: context) {
+      didChangeLibrary()
     }
-    await didChangeLibrary()
   }
 
   @discardableResult
@@ -77,14 +67,9 @@ public final class FirstRunLibrary {
     let summary = try await OPMLService(store: SyncStoreOPMLLibrary(context: context)).importOPML(data)
     let inLibrary = summary.added > 0 || summary.skippedEntries.contains { $0.reason == .alreadySubscribed }
     if summary.added > 0 || summary.foldersCreated > 0 || summary.membershipsCreated > 0 {
-      await didChangeLibrary()
+      didChangeLibrary()
     }
     guard inLibrary else { throw ImportError.noFeeds }
     return summary
   }
-
-  private func subscribedIDs() throws -> Set<String> {
-    Set(try context.fetch(FetchDescriptor<Feed>()).map(\.normalizedURL))
-  }
 }
-
