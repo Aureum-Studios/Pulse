@@ -94,4 +94,132 @@ struct FirstRunFinishedTests {
     #expect(await r.calls == ["a"])
     #expect(await after.reports.count == 1)
   }
+
+  // MARK: AUR-75 step ownership: each feed's post-refresh step runs exactly once
+
+  /// The launch task that started the batch is cancelled after first run joined it. The batch
+  /// goes on for first run and runs its own step (AUR-75: a batch is cancelled only when every
+  /// caller left); first run's catch-up of the new feed runs one more step for that feed only.
+  @Test func batchWhoseStarterIsCancelledStillRunsItsStepOnceAndTheCatchUpRunsItsOwn() async {
+    let library = LockedBox(feeds("old"))
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, library: library, after: after)
+
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("new") }
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    launch.cancel()
+    #expect(await launch.value.wasCancelled)
+    #expect(await eventually { await c.batchWaiterCount == 1 })
+    await r.releaseAll()
+
+    let report = await firstRun.value
+    #expect(report.succeeded == ["old", "new"] && !report.wasCancelled)
+    #expect(await r.calls == ["old", "new"])
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.count == 2)
+    #expect(reports.map(\.trigger) == [.launch, .firstRunFinished])
+    #expect(reports.map(\.succeeded) == [["old"], ["new"]])
+  }
+
+  /// First run's catch-up joins a Retry Now's fetch of the new feed and that Retry Now is
+  /// cancelled: first run inherits the step (AUR-75) and runs it once, for that feed.
+  @Test func catchUpThatJoinsACancelledRetryNowInheritsTheStepOnce() async {
+    let library = LockedBox(feeds("old"))
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, library: library, after: after)
+
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("new") }
+    let retry = Task { await c.refresh(.retryNow(feedID: "new")) }
+    #expect(await eventually { await r.waitingCount == 2 })
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.release("old")
+    #expect(await launch.value.succeeded == ["old"])
+    #expect(await eventually { await c.fetchWaiterCount("new") == 2 })
+    retry.cancel()
+    #expect(await retry.value.wasCancelled)
+    #expect(await eventually { await c.fetchWaiterCount("new") == 1 })
+    await r.releaseAll()
+
+    let report = await firstRun.value
+    #expect(report.succeeded == ["old", "new"] && !report.wasCancelled)
+    #expect(await r.calls == ["old", "new"])
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .firstRunFinished])
+    #expect(reports.map(\.succeeded) == [["old"], ["new"]])
+  }
+
+  /// First run's catch-up joins a Retry Now's fetch that completes normally: the Retry Now owns
+  /// the step, so first run runs none (no double step for the new feed).
+  @Test func catchUpThatJoinsALiveRetryNowLeavesTheStepToIt() async {
+    let library = LockedBox(feeds("old"))
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, library: library, after: after)
+
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("new") }
+    let retry = Task { await c.refresh(.retryNow(feedID: "new")) }
+    #expect(await eventually { await r.waitingCount == 2 })
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.release("old")
+    _ = await launch.value
+    #expect(await eventually { await c.fetchWaiterCount("new") == 2 })
+    await r.releaseAll()
+
+    #expect(await retry.value.succeeded == ["new"])
+    #expect(await firstRun.value.succeeded == ["old", "new"])
+    #expect(await r.calls == ["old", "new"])
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .retryNow(feedID: "new")])
+    #expect(reports.map(\.succeeded) == [["old"], ["new"]])
+  }
+
+  /// First run is cancelled while its catch-up fetch, which a Retry Now joined, is in flight:
+  /// it owes nothing, and the Retry Now inherits the step and runs it once.
+  @Test func cancelledFirstRunCatchUpLeavesTheStepToTheJoinedRetryNow() async {
+    let library = LockedBox(feeds("old"))
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, library: library, after: after)
+
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("new") }
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.release("old")
+    _ = await launch.value
+    #expect(await eventually { await r.waitingCount == 1 })  // first run started "new"
+    let retry = Task { await c.refresh(.retryNow(feedID: "new")) }
+    #expect(await eventually { await c.fetchWaiterCount("new") == 2 })
+    firstRun.cancel()
+    #expect(await firstRun.value.wasCancelled)
+    #expect(await eventually { await c.fetchWaiterCount("new") == 1 })
+    await r.releaseAll()
+
+    let retried = await retry.value
+    #expect(retried.succeeded == ["new"] && !retried.wasCancelled)
+    #expect(await r.calls == ["old", "new"])
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .retryNow(feedID: "new")])
+    #expect(reports.map(\.succeeded) == [["old"], ["new"]])
+  }
 }
