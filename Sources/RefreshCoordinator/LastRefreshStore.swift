@@ -18,10 +18,13 @@ public enum LastRefreshPolicy: Sendable, Equatable {
   }
 }
 
-/// Records "last refreshed" once per completed, non-cancelled batch, and again for a pull's
-/// catch-up of the feeds a joined automatic batch skipped for backoff (AUR-71), so one overlap can
-/// record twice (harmless: the store ignores older writes). Retry Now of a single feed is not a
-/// refresh of "feeds", so it never moves the value. Hooked in via `afterRefresh`.
+/// Records "last refreshed" once per post-refresh step whose report isn't cancelled and passes
+/// the policy: a completed batch, and a pull's catch-up of the feeds a joined automatic batch
+/// skipped for backoff (AUR-71). So one overlap can record twice. That's harmless because each
+/// write is a real refresh of feeds that just finished: the catch-up's step runs after the
+/// batch's, so its later time is correct, and if the batch itself refreshed nothing the
+/// catch-up's write is the only one. Retry Now of a single feed is not a refresh of "feeds", so it
+/// never moves the value. Hooked in via `afterRefresh`.
 public struct LastRefreshRecorder: RefreshCompletionHandling {
   private let store: any LastRefreshStoring
   private let policy: LastRefreshPolicy

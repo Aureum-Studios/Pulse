@@ -119,6 +119,76 @@ struct AfterRefreshTests {
     #expect(store.health(for: "b") == before)
   }
 
+  // AUR-38 + AUR-71: a batch that started no fetch (every feed in backoff) still runs the step.
+  @Test func automaticBatchWithEveryFeedInBackoffStillRunsTheStep() async {
+    let store = FakeHealthStore()
+    _ = backedOff("a", in: store)
+    _ = backedOff("b", in: store)
+    let r = FakeFeedRefresher()
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after, store: store)
+    _ = await c.refresh(.launch)
+    let reports = await after.reports
+    #expect(await r.calls.isEmpty)
+    #expect(reports.map(\.trigger) == [.launch])
+    #expect(reports.first?.skippedForBackoff == ["a", "b"])
+    #expect(reports.first?.succeeded.isEmpty == true)
+  }
+
+  // AUR-71: a failed catch-up fetch shows up in the pull's own report and in its step.
+  @Test func pullCatchUpFailureIsReportedToThePullAndItsStep() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    let r = FakeFeedRefresher(failing: ["b"], gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after, store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    let (_, p) = await (launch.value, pull.value)
+    #expect(p.succeeded == ["a"])
+    #expect(p.failed == ["b": .timeout])
+    #expect(p.skippedForBackoff.isEmpty && !p.wasCancelled)
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .pullToRefresh])
+    #expect(reports.last?.failed == ["b": .timeout])
+  }
+
+  // AUR-71 edge case: a batch fetch that throws `CancellationError` by itself (nobody cancelled)
+  // marks the batch's report cancelled and isn't a failure. A pull that joined it and caught up
+  // the backed-off feed keeps that `wasCancelled` (the merged report is still incomplete). The
+  // batch's step is skipped by the AUR-38 guard (cancelled, nothing written); the catch-up's runs.
+  @Test func pullCatchUpKeepsTheJoinedBatchsSelfCancelledFetch() async {
+    let store = FakeHealthStore()
+    let bHealth = backedOff("b", in: store)
+    let gate = Gate()
+    let after = RecordingAfterRefresh()
+    let c = RefreshCoordinator(
+      feeds: { feeds("a", "b") },
+      refresher: SelfCancellingRefresher(cancelling: "a", gate: gate),
+      healthStore: store,
+      classify: { _ in .timeout },
+      now: { t0 },
+      afterRefresh: after
+    )
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await gate.waiting == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await gate.open()
+    let (l, p) = await (launch.value, pull.value)
+    #expect(l.wasCancelled && l.succeeded.isEmpty && l.failed.isEmpty)
+    #expect(p.wasCancelled && p.trigger == .pullToRefresh)
+    #expect(p.succeeded == ["b"] && p.failed.isEmpty && p.skippedForBackoff.isEmpty)
+    #expect(store.health(for: "a") == FeedHealth())
+    #expect(store.health(for: "b") != bHealth && store.health(for: "b").isHealthy)
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.pullToRefresh])
+    #expect(reports.first?.succeeded == ["b"] && reports.first?.wasCancelled == false)
+  }
+
   @Test func batchHandsItsReportToTheAfterRefreshStepOnce() async {
     let after = RecordingAfterRefresh()
     let c = makeCoordinator(FakeFeedRefresher(failing: ["b"]), feeds: feeds("a", "b"), after: after)
@@ -241,5 +311,17 @@ struct AfterRefreshTests {
     #expect(reports.first?.succeeded.isEmpty == true)
     #expect(reports.first?.failed.keys.sorted() == ["a", "b"])
     #expect(reports.first?.skippedForBackoff == ["c"])
+  }
+}
+
+/// Throws `CancellationError` for `cancelling` once `gate` opens, though nobody cancelled it
+/// (models a refresher that gives up by itself); every other feed succeeds.
+private struct SelfCancellingRefresher: FeedRefreshing {
+  let cancelling: String
+  let gate: Gate
+  func refresh(_ feed: RefreshFeed) async throws {
+    guard feed.id == cancelling else { return }
+    await gate.wait()
+    throw CancellationError()
   }
 }
