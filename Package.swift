@@ -172,10 +172,11 @@ let package = Package(
             path: "Sources/ReaderPresentation"
         ),
         // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
-        // Pure Swift model; the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        // AUR-70: first-run presentation, choice routing, paste-URL validation (WebLink's rule).
+        // Pure Swift model; the SwiftUI views are behind `#if canImport(SwiftUI)`, so it tests on Linux.
         .target(
             name: "Onboarding",
-            dependencies: ["StarterCatalog"],
+            dependencies: ["StarterCatalog", "WebLink"],
             path: "Sources/Onboarding"
         ),
         .testTarget(
