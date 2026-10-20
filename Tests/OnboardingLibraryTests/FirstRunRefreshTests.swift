@@ -6,6 +6,7 @@ import SwiftData
 import SyncStore
 import Testing
 @testable import OnboardingLibrary
+@testable import RefreshCoordinator
 
 // AUR-74: when first run finishes with new feeds, one RefreshCoordinator pass stores their items,
 // so the first home/Today isn't empty. Real FirstRunLibrary + the production coordinator
@@ -108,5 +109,92 @@ struct FirstRunRefreshTests {
     await h.library.onboardingDidFinish()
 
     #expect(try h.itemTitles(feed: feed) == ["Example 1", "Example 2"])
+  }
+
+  @Test func opmlImportedFeedsHaveItemsAfterOnboardingFinishes() async throws {
+    let h = try Harness()
+    h.server.serve("https://a.example/feed", title: "A", guids: ["1"])
+    h.server.serve("https://b.example/feed", title: "B", guids: ["1", "2"])
+    let opml = """
+      <?xml version="1.0"?><opml version="2.0"><head/><body>
+      <outline text="A" xmlUrl="https://a.example/feed"/>
+      <outline text="B" xmlUrl="https://b.example/feed"/>
+      </body></opml>
+      """
+    try await h.library.importOPML(Data(opml.utf8))
+    #expect(h.server.requestedURLs.isEmpty)  // import itself never fetches
+    let report = try #require(await h.library.onboardingDidFinish())
+
+    #expect(report.trigger == .firstRunFinished)
+    #expect(report.succeeded == ["https://a.example/feed", "https://b.example/feed"])
+    #expect(try h.itemTitles(feed: "https://a.example/feed") == ["A 1"])
+    #expect(try h.itemTitles(feed: "https://b.example/feed") == ["B 1", "B 2"])
+  }
+
+  /// Skip (or a load where everything failed): nothing was added, so no refresh runs.
+  @Test func finishingWithNoNewFeedsRunsNoRefresh() async throws {
+    let h = try Harness()
+    await #expect(throws: (any Error).self) {
+      try await h.library.subscribe(URL(string: "https://unreachable.example/feed")!)
+    }
+    let requestsBefore = h.server.requestedURLs.count
+    #expect(await h.library.onboardingDidFinish() == nil)
+    #expect(h.server.requestedURLs.count == requestsBefore)
+  }
+
+  /// Feeds that were already in the library (e.g. synced from another device) aren't new: the
+  /// launch refresh covered them, so finishing runs no extra refresh.
+  @Test func onlyAlreadySubscribedFeedsRunNoRefresh() async throws {
+    let h = try Harness()
+    h.container.mainContext.insert(Feed(normalizedURL: "https://a.example/feed"))
+    try h.container.mainContext.save()
+    try await h.library.subscribe(URL(string: "https://a.example/feed")!)
+    try await h.library.importOPML(Data(
+      #"<?xml version="1.0"?><opml version="2.0"><head/><body><outline text="A" xmlUrl="https://a.example/feed"/></body></opml>"#
+        .utf8))
+    #expect(await h.library.onboardingDidFinish() == nil)
+    #expect(h.server.requestedURLs.isEmpty)
+  }
+
+  /// One pass per first run: finishing again doesn't refresh again.
+  @Test func refreshesOnlyOnce() async throws {
+    let h = try Harness()
+    h.server.serve("https://example.com/feed.xml", title: "Example", guids: ["1"])
+    try await h.library.subscribe(URL(string: "https://example.com/feed.xml")!)
+    #expect(await h.library.onboardingDidFinish() != nil)
+    #expect(await h.library.onboardingDidFinish() == nil)
+    #expect(h.server.requests(for: "https://example.com/feed.xml") == 2)  // subscribe + one refresh
+  }
+
+  /// A refresh already in flight (here: a launch pass over a feed sync brought in) is joined,
+  /// not run twice; the new feed still gets its items.
+  @Test func refreshInFlightIsJoinedNotDuplicated() async throws {
+    let h = try Harness()
+    let synced = "https://synced.example/feed"
+    let added = "https://example.com/feed.xml"
+    h.server.serve(synced, title: "Synced", guids: ["1"])
+    h.server.serve(added, title: "Example", guids: ["1"])
+    h.container.mainContext.insert(Feed(normalizedURL: synced))
+    try h.container.mainContext.save()
+    h.server.hold(synced)
+    let coordinator = h.coordinator
+    let launch = Task { await coordinator.refresh(.launch) }
+    for _ in 0..<2000 where h.server.waitingCount(synced) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+    #expect(h.server.waitingCount(synced) == 1)
+
+    try await h.library.subscribe(URL(string: added)!)
+    let library = h.library
+    let finish = Task { await library.onboardingDidFinish() }
+    for _ in 0..<2000 where await coordinator.batchWaiterCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
+    #expect(await coordinator.batchWaiterCount == 2)
+    h.server.release(synced)
+
+    _ = await launch.value
+    let report = try #require(await finish.value)
+    #expect(report.succeeded == [synced, added])
+    #expect(h.server.requests(for: synced) == 1)  // no duplicate pass
+    #expect(h.server.requests(for: added) == 2)  // subscribe + the catch-up fetch
+    #expect(try h.itemTitles(feed: synced) == ["Synced 1"])
+    #expect(try h.itemTitles(feed: added) == ["Example 1"])
   }
 }
