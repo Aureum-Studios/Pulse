@@ -186,6 +186,36 @@ struct FeedFetchClientTests {
     }
   }
 
+  /// AUR-70 r1 (O2): the first hop is held to the same http(s) rule as redirects.
+  @Test
+  func nonWebURLThrowsWithoutARequest() async throws {
+    for raw in ["file:///etc/passwd", "ftp://example.com/feed.xml", "https:///feed.xml"] {
+      let url = try #require(URL(string: raw))
+      let fake = FakeHTTPTransport(response: FakeHTTPHelpers.response(url: url, status: 200))
+      let client = FeedFetchingClient(transport: fake)
+      await #expect(throws: FeedFetchError.other("Unsupported URL")) {
+        _ = try await client.fetch(url: url, validators: nil)
+      }
+      #expect(fake.requests.isEmpty)
+    }
+  }
+
+  /// AUR-70 r1 (O3): no https → http downgrade, no credentials in a redirect target.
+  @Test
+  func redirectDowngradeOrCredentialsThrowWithoutFollowing() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    for location in ["http://example.com/feed.xml", "https://user:secret@example.com/feed.xml", "https://user@example.com/feed.xml"] {
+      let fake = FakeHTTPTransport(
+        response: FakeHTTPHelpers.response(url: url, status: 301, headers: ["Location": location])
+      )
+      let client = FeedFetchingClient(transport: fake)
+      await #expect(throws: FeedFetchError.httpStatus(301)) {
+        _ = try await client.fetch(url: url, validators: nil)
+      }
+      #expect(fake.requests.count == 1)
+    }
+  }
+
   @Test
   func http500ThrowsHTTPStatus() async throws {
     let url = URL(string: "https://example.com/feed.xml")!
