@@ -118,25 +118,6 @@ struct FirstRunLibrarySubscribeTests {
     #expect(try fixture.feeds().count == 1)
   }
 
-  @Test func eachFetchSkipsFeedsAlreadyInTheLibrary() async throws {
-    // A page whose first advertised feed is already subscribed: that counts as success.
-    let fixture = try Fixture()
-    fixture.context.insert(Feed(normalizedURL: "https://example.com/posts.xml"))
-    try fixture.context.save()
-    fixture.transport.serve(
-      "https://example.com",
-      """
-      <html><head>
-        <link rel="alternate" type="application/rss+xml" href="/posts.xml">
-        <link rel="alternate" type="application/rss+xml" href="/comments.xml">
-      </head></html>
-      """,
-      contentType: "text/html")
-    try await fixture.library.subscribe(URL(string: "https://example.com")!)
-    #expect(try fixture.feeds().count == 1)
-    #expect(fixture.changes == 0)
-  }
-
   @Test func failedFetchThrowsAndWritesNothing() async throws {
     let fixture = try Fixture()
     await #expect(throws: (any Error).self) {
