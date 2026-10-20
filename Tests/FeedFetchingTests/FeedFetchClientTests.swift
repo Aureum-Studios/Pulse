@@ -204,7 +204,10 @@ struct FeedFetchClientTests {
   @Test
   func redirectDowngradeOrCredentialsThrowWithoutFollowing() async throws {
     let url = URL(string: "https://example.com/feed.xml")!
-    for location in ["http://example.com/feed.xml", "https://user:secret@example.com/feed.xml", "https://user@example.com/feed.xml"] {
+    for location in [
+      "http://example.com/feed.xml", "HTTP://example.com/feed.xml", "https://user:secret@example.com/feed.xml",
+      "https://user@example.com/feed.xml",
+    ] {
       let fake = FakeHTTPTransport(
         response: FakeHTTPHelpers.response(url: url, status: 301, headers: ["Location": location])
       )

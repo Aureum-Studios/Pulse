@@ -317,6 +317,58 @@ struct OnboardingModelTests {
     #expect(model.step == .finished)
   }
 
+  // r2: a request that fails (or is cancelled) after Skip must not reopen first run on
+  // "Couldn't load any feeds" or welcome.
+  @Test func requestFailingAfterSkipStaysFinished() async {
+    struct Boom: Error {}
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.runFirstLoad {
+        await gate.wait()
+        throw Boom()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func starterRequestFailingAfterSkipStaysFinished() async {
+    struct Boom: Error {}
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.loadFirstFeeds([URL(string: "https://a.example/feed")!]) { _ in
+        await gate.wait()
+        throw Boom()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func cancellationErrorAfterSkipStaysFinished() async {
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.runFirstLoad {
+        await gate.wait()
+        throw CancellationError()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
   // Item 2: cancellation returns to welcome.
 
   @Test func cancellationErrorReturnsToWelcome() async {
