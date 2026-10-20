@@ -25,7 +25,7 @@ private let badID = "https://bad.example/feed"
 /// The good host serves two items; any other host answers 503.
 private struct GoodAndBadTransport: HTTPTransport {
   func data(for request: URLRequest) async throws -> HTTPTransportResponse {
-    let url = try #require(request.url)
+    guard let url = request.url else { throw URLError(.badURL) }
     let ok = url.host == URL(string: goodID)!.host
     return HTTPTransportResponse(
       data: ok ? rss([("1", "One"), ("2", "Two")], channelTitle: "Good") : Data(),
