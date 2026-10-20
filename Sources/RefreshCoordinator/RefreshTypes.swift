@@ -2,7 +2,8 @@ import FeedHealth
 import Foundation
 
 /// What asked for a refresh (stories 92–95). Automatic triggers respect FeedHealth backoff;
-/// `retryNow` (banner button) refreshes just that feed and ignores backoff.
+/// user-initiated ones (`pullToRefresh`, and `retryNow` from the banner button, which refreshes
+/// just that feed) ignore it. See `isUserInitiated`.
 public enum RefreshTrigger: Sendable, Equatable {
   case launch
   case pullToRefresh
@@ -11,6 +12,15 @@ public enum RefreshTrigger: Sendable, Equatable {
   /// macOS in-app timer while a window is open.
   case macTimer
   case retryNow(feedID: String)
+
+  /// The user asked for this refresh, so FeedHealth backoff doesn't apply (AUR-71):
+  /// `FeedHealthTracker.isDue(_:at:userInitiated:)` decides.
+  public var isUserInitiated: Bool {
+    switch self {
+    case .pullToRefresh, .retryNow: true
+    case .launch, .backgroundTask, .macTimer: false
+    }
+  }
 }
 
 /// The minimum the coordinator needs to know about a subscribed feed.
@@ -34,8 +44,12 @@ public protocol FeedRefreshing: Sendable {
 /// share one call; the report carries the trigger that started the batch) and once per Retry
 /// Now fetch that the Retry Now itself started (one that joined the batch's in-flight fetch
 /// leaves it to the batch; a batch that later joins a Retry Now's fetch also runs it, so that feed
-/// can see the step twice). A cancelled refresh (e.g. an expiring background task) still calls
-/// it if at least one feed was written (`wasCancelled` is then true); one that wrote nothing doesn't. Local only: nothing here is a push.
+/// can see the step twice). A pull that joins an automatic batch which skipped feeds for backoff
+/// catches them up and, if it started at least one of those fetches, calls it a second time with
+/// its own report (trigger `.pullToRefresh`, only the caught-up feeds) (AUR-71). A cancelled
+/// refresh (e.g. an expiring background task) still calls it if at least one feed was written
+/// (`wasCancelled` is then true); one that wrote nothing doesn't. Local only: nothing here is a
+/// push.
 public protocol RefreshCompletionHandling: Sendable {
   func refreshDidFinish(_ report: RefreshReport) async
 }

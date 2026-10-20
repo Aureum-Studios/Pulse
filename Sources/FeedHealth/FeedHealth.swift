@@ -173,9 +173,9 @@ public struct FeedHealthTracker: Sendable, Equatable {
       policy.backoff.delay(afterConsecutiveFailures: health.consecutiveFailures))
   }
 
-  /// Whether an automatic (launch / pull / background) refresh should fetch this feed now.
-  /// A user-initiated "Retry now" ignores backoff. If the clock moved backwards past the last
-  /// failure, the schedule can't be trusted, so the feed is due.
+  /// Whether an automatic (launch / background / timer) refresh should fetch this feed now.
+  /// A user-initiated refresh ("Retry now", pull-to-refresh) ignores backoff. If the clock moved
+  /// backwards past the last failure, the schedule can't be trusted, so the feed is due.
   public func isDue(_ health: FeedHealth, at now: Date, userInitiated: Bool = false) -> Bool {
     if userInitiated { return true }
     guard let next = health.nextAttemptAt else { return true }

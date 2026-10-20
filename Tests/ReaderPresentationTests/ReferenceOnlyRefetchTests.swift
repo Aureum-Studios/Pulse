@@ -12,6 +12,23 @@ struct ReferenceOnlyRefetchTests {
     ReaderItemReference(id: id, feedURL: feedURL, title: "A title", summary: summary, link: link)
   }
 
+  /// Waits until `loader` shows `expected`. Bounded like `GatedRefetcher.waitUntilRequested`: a state
+  /// that never arrives records a failure at the caller instead of hanging the run.
+  static func waitUntil(
+    _ loader: ReaderContentLoader, shows expected: ReaderContentState,
+    timeout: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation
+  ) async -> Bool {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
+    while loader.state != expected {
+      guard ContinuousClock.now < deadline else {
+        Issue.record("expected \(expected), still \(loader.state)", sourceLocation: sourceLocation)
+        return false
+      }
+      try? await Task.sleep(for: .milliseconds(1))
+    }
+    return true
+  }
+
   @Test
   func cachedContentIsShownWithoutRefetching() async {
     let fetcher = ScriptedRefetcher()
@@ -102,7 +119,9 @@ struct ReferenceOnlyRefetchTests {
     let firstTask = Task { await loader.open(first, cachedContent: nil) }
     await slow.waitUntilRequested()
     let secondContent = ReaderContent(html: "<p>second</p>")
-    await loader.open(Self.reference(id: "second"), cachedContent: secondContent)
+    let secondOpen = Task { await loader.open(Self.reference(id: "second"), cachedContent: secondContent) }
+    guard await Self.waitUntil(loader, shows: .content(secondContent)) else { return }
+    await secondOpen.value
     await slow.finish(with: .success(ReaderContent(html: "<p>first</p>")))
     await firstTask.value
     #expect(loader.state == .content(secondContent))
@@ -204,7 +223,11 @@ struct ReferenceOnlyRefetchTests {
   func cancelledOpenNeverRestoresThePreviousItemsContent() async {
     let fetcher = GatedRefetcher()
     let loader = ReaderContentLoader(refetcher: fetcher)
-    await loader.open(Self.reference(id: "a"), cachedContent: ReaderContent(html: "<p>a</p>"))
+    let cached = ReaderContent(html: "<p>a</p>")
+    // Off the test's own await: a cached open that regresses into a re-fetch would block on the gate forever.
+    let cachedOpen = Task { await loader.open(Self.reference(id: "a"), cachedContent: cached) }
+    guard await Self.waitUntil(loader, shows: .content(cached)) else { return }
+    await cachedOpen.value
     let task = Task { await loader.open(Self.reference(id: "b"), cachedContent: nil) }
     await fetcher.waitUntilRequested()
     task.cancel()
@@ -225,7 +248,9 @@ struct ReferenceOnlyRefetchTests {
     let retryTask = Task { await loader.retry() }
     await fetcher.waitUntilRequested(count: 2)
     let other = ReaderContent(html: "<p>b</p>")
-    await loader.open(Self.reference(id: "b"), cachedContent: other)
+    let otherOpen = Task { await loader.open(Self.reference(id: "b"), cachedContent: other) }
+    guard await Self.waitUntil(loader, shows: .content(other)) else { return }
+    await otherOpen.value
     retryTask.cancel()
     await fetcher.finish(1, with: .failure(CancellationError()))
     await retryTask.value
