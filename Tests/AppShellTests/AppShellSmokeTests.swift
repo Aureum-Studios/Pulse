@@ -15,9 +15,21 @@ struct ShellTabTests {
     }
   }
 
-  @Test func tabIdentifiersAreDistinct() {
-    let ids = ShellTab.allCases.map(\.accessibilityID)
-    #expect(Set(ids).count == ids.count)
+  @Test func theSavedTabRootIsTheSavedList() {
+    #expect(ShellTab.saved.root == .saved)
+    #expect(ShellTab.today.root == .today)
+    #expect(ShellTab.following.root == .following)
+    #expect(ShellTab.settings.root == .settings)
+  }
+
+  /// Title and symbol come from the root screen, except Following ("All Following" is the row).
+  @Test func tabTitleAndSymbolFollowTheRootDestination() {
+    for tab in ShellTab.allCases {
+      #expect(tab.systemImage == tab.root.systemImage, "\(tab)")
+    }
+    #expect(ShellTab.saved.title == ShellDestination.saved.title(folders: []))
+    #expect(ShellTab.following.title == "Following")
+    #expect(ShellDestination.following.title(folders: []) == "All Following")
   }
 }
 
@@ -76,8 +88,52 @@ struct ShellSidebarTests {
   }
 
   @Test func destinationIdentifiersAreDistinct() {
-    let ids = ShellSidebar.sections(folders: folders).flatMap(\.items).map(\.accessibilityID)
-    #expect(Set(ids).count == ids.count)
+    let items = ShellSidebar.sections(folders: folders).flatMap(\.items) + [.saved]
+    for ids in [items.map(\.accessibilityID), items.map(\.sidebarAccessibilityID), items.map(\.linkAccessibilityID)] {
+      #expect(Set(ids).count == ids.count)
+    }
+  }
+
+  /// One prefix per role, never `shell.sidebar.shell.destination.…`.
+  @Test func identifiersHaveOnePrefix() {
+    #expect(ShellDestination.starred.accessibilityID == "shell.destination.starred")
+    #expect(ShellDestination.starred.sidebarAccessibilityID == "shell.sidebar.starred")
+    #expect(ShellDestination.readLater.linkAccessibilityID == "shell.link.readLater")
+    #expect(ShellDestination.folder(id: "x").sidebarAccessibilityID == "shell.sidebar.folder.x")
+  }
+
+  /// Finder order within a sort order: case- and diacritic-insensitive, numbers by value.
+  @Test func foldersSortLikeFinderWithinASortOrder() {
+    let names = ["Zeta", "alpha", "Éclair", "Fig", "folder 10", "folder 2"]
+    let f = names.enumerated().map { ShellFolder(id: "\($0.offset)", name: $0.element, sortOrder: 0) }
+    let sorted = ShellSidebar.items(for: .following, folders: f).dropFirst().map { $0.title(folders: f) }
+    #expect(sorted == ["alpha", "Éclair", "Fig", "folder 2", "folder 10", "Zeta"])
+  }
+
+  @Test func sortOrderWinsOverNameAndIdBreaksTies() {
+    let f = [
+      ShellFolder(id: "2", name: "Same", sortOrder: 0),
+      ShellFolder(id: "1", name: "same", sortOrder: 0),
+      ShellFolder(id: "0", name: "Aardvark", sortOrder: 1),
+    ]
+    #expect(ShellSidebar.items(for: .following, folders: f) == [.following, .folder(id: "1"), .folder(id: "2"), .folder(id: "0")])
+  }
+
+  /// One source for each area's rows: the sidebar sections and the iPhone Saved list read it.
+  @Test func savedAreaChildrenAreStarredThenReadLater() {
+    #expect(ShellSidebar.items(for: .saved, folders: folders) == [.starred, .readLater])
+    for section in ShellSidebar.sections(folders: folders) {
+      #expect(section.items == ShellSidebar.items(for: section.tab, folders: folders))
+    }
+  }
+
+  /// A tab root that isn't a sidebar row (`.saved`) shows as that area's first row.
+  @Test func sidebarRowForEachRoot() {
+    #expect(ShellSidebar.row(for: .saved) == ShellSidebar.items(for: .saved, folders: []).first)
+    #expect(ShellSidebar.row(for: .today) == .today)
+    #expect(ShellSidebar.row(for: .following) == .following)
+    #expect(ShellSidebar.row(for: .folder(id: "a")) == .folder(id: "a"))
+    #expect(ShellSidebar.row(for: .readLater) == .readLater)
   }
 }
 
@@ -158,6 +214,60 @@ struct ShellNavigationTests {
     nav.selection = .folder(id: "a")
     nav.foldersDidChange(ids: [])
     #expect(nav.selection == .following)
+  }
+
+  @Test func aStartingScreenIsRememberedInItsTab() {
+    let nav = ShellNavigation(selection: .folder(id: "a"))
+    nav.selectedTab = .today
+    nav.selectedTab = .following
+    #expect(nav.selection == .folder(id: "a"))
+  }
+
+  // MARK: Real per-tab stacks (AUR-50 pushes the reader on top)
+
+  @Test func aTwoDeepStackRoundTripsAndTheTopIsTheSelection() {
+    let nav = ShellNavigation()
+    nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
+    #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
+    #expect(nav.selection == .folder(id: "b"))
+    // The sidebar keeps the row the stack started from.
+    #expect(nav.sidebarSelection == .folder(id: "a"))
+    #expect(nav.splitDestination == .folder(id: "a"))
+  }
+
+  @Test func backPopsOneLevelAtATime() {
+    let nav = ShellNavigation()
+    nav.setPath([.starred, .readLater], for: .saved)
+    nav.setPath([.starred], for: .saved)
+    #expect(nav.selection == .starred)
+    nav.setPath([], for: .saved)
+    #expect(nav.selection == .saved)
+  }
+
+  @Test func otherTabsKeepTheirWholeStack() {
+    let nav = ShellNavigation()
+    nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
+    nav.selectedTab = .saved
+    #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
+    nav.selectedTab = .following
+    #expect(nav.selection == .folder(id: "b"))
+  }
+
+  /// The List re-sets its current row: that must not drop what's pushed above it.
+  @Test func reselectingTheSameSidebarRowKeepsTheStack() {
+    let nav = ShellNavigation()
+    nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
+    nav.sidebarSelection = .folder(id: "a")
+    #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
+    nav.sidebarSelection = .following
+    #expect(nav.path(for: .following) == [])
+  }
+
+  @Test func aDeletedFolderCutsTheStackBelowIt() {
+    let nav = ShellNavigation()
+    nav.setPath([.folder(id: "a"), .folder(id: "gone"), .folder(id: "b")], for: .following)
+    nav.foldersDidChange(ids: ["a", "b"])
+    #expect(nav.path(for: .following) == [.folder(id: "a")])
   }
 
   @Test func aFolderThatStillExistsStaysSelected() {
