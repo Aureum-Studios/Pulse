@@ -28,8 +28,10 @@ public struct UnlimitedRefreshPermits: RefreshPermitting {
 ///   AUR-71). A pull that joins an automatic batch then catches up the feeds that batch skipped,
 ///   and runs the post-refresh step again for them if it owes one of those fetches' step.
 /// - A fetch's starter owes its post-refresh step. If the starter is cancelled while another
-///   caller still waits, the fetch goes on and one waiter that gets its result inherits the step
-///   (AUR-75), so a written feed always reaches the step.
+///   caller still waits, the fetch goes on and exactly one waiter that gets its result inherits
+///   the step (AUR-75; which one depends on scheduling, so the step's trigger can vary). So a
+///   written feed reaches the step whenever a caller still waiting saw it succeed; if every
+///   caller cancels, no step runs for it, even if the refresher still wrote.
 /// - Every fetch (batch, catch-up or Retry Now) takes one of `maxConcurrentFeeds` slots, then
 ///   runs inside the injected per-host `permits`.
 /// - A feed is never fetched twice at once: a second request for an in-flight feed joins it.
@@ -97,7 +99,7 @@ public actor RefreshCoordinator {
       return await retry(id)
     }
     // Pick and join with no suspension in between (R1): joining is atomic on this actor.
-    let (shared, ticket, _) = joinOrStart(&batch) { [self] _ in await self.runBatch(trigger) }
+    let (shared, ticket) = joinOrStart(&batch) { [self] _ in await self.runBatch(trigger) }
     guard var report = await shared.value(ticket) else {
       var cancelled = RefreshReport(trigger: trigger)
       cancelled.wasCancelled = true
@@ -128,7 +130,8 @@ public actor RefreshCoordinator {
       return RefreshReport(trigger: trigger)
     }
     let (report, owesStep) = await fetch([feed], for: trigger)
-    // A Retry Now that joined another fetch (e.g. the batch's) leaves the step to its owner.
+    // A Retry Now that joined another fetch (e.g. the batch's) leaves the step to its owner,
+    // unless it inherits it from a starter that was cancelled (AUR-75), e.g. a cancelled batch.
     if owesStep { await finish(report) }
     return report
   }
@@ -181,32 +184,34 @@ public actor RefreshCoordinator {
   }
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
-  /// `owesStep`: this call started the fetch, or joined it and inherited the step from a starter
-  /// that was cancelled before it finished (AUR-75).
+  /// `owesStep`: this call got the result and either started the fetch or inherited the step
+  /// from a starter that was cancelled before it finished (AUR-75). A call that was cancelled
+  /// owes nothing: a fetch it started hands its step on.
   private func fetchOnce(_ feed: RefreshFeed) async -> (outcome: FeedOutcome, owesStep: Bool) {
-    let (shared, ticket, started) = joinOrStart(&fetches[feed.id]) { [self] identity in
+    let (shared, ticket) = joinOrStart(&fetches[feed.id]) { [self] identity in
       let outcome = await self.performFetch(feed)
       await self.finishFetch(feed.id, outcome, identity)
       return outcome
     }
-    guard let outcome = await shared.value(ticket) else { return (.cancelled, started) }
-    return (outcome, started || shared.inheritsFromStarter(ticket))
+    guard let outcome = await shared.value(ticket) else { return (.cancelled, false) }
+    return (outcome, shared.owesDuty(ticket))
   }
 
-  /// Joins `slot`'s work if it's still joinable, else starts new work there and joins that.
-  /// Synchronous, so nothing can cancel the work between choosing it and registering.
+  /// Joins `slot`'s work if it's still joinable, else starts new work there and joins that (so
+  /// this call is its starter). Synchronous, so nothing can cancel the work between choosing it
+  /// and registering.
   private func joinOrStart<V: Sendable>(
     _ slot: inout SharedWork<V>?,
     _ operation: @escaping @Sendable (SharedWork<V>.Identity) async -> V
-  ) -> (SharedWork<V>, SharedWork<V>.Ticket, started: Bool) {
+  ) -> (SharedWork<V>, SharedWork<V>.Ticket) {
     if let running = slot, !running.isFinished, let ticket = running.join() {
-      return (running, ticket, false)
+      return (running, ticket)
     }
     let identity = SharedWork<V>.Identity()
     let work = SharedWork<V>(identity: identity) { await operation(identity) }
     slot = work
     // Fresh work has no members yet, so it can't be cancelled before this join.
-    return (work, work.join()!, true)
+    return (work, work.join()!)
   }
 
   private nonisolated func performFetch(_ feed: RefreshFeed) async -> FeedOutcome {

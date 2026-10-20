@@ -42,11 +42,14 @@ public protocol FeedRefreshing: Sendable {
 /// Runs once after refresh results are written (AUR-38): retention maintenance, the optional
 /// unread badge and the widget hand-off. Called once per finished batch (overlapping triggers
 /// share one call; the report carries the trigger that started the batch) and once per Retry
-/// Now fetch that the Retry Now itself started (one that joined the batch's in-flight fetch
-/// leaves it to the batch; a batch that later joins a Retry Now's fetch also runs it, so that feed
-/// can see the step twice). A pull that joins an automatic batch which skipped feeds for backoff
-/// catches them up and, if it started at least one of those fetches, calls it a second time with
-/// its own report (trigger `.pullToRefresh`, only the caught-up feeds) (AUR-71). A cancelled
+/// Now fetch that the Retry Now owns (one that joined the batch's in-flight fetch leaves it to
+/// the batch; a batch that later joins a Retry Now's fetch also runs it, so that feed can see the
+/// step twice). A pull that joins an automatic batch which skipped feeds for backoff catches them
+/// up and, if it owns at least one of those fetches, calls it a second time with its own report
+/// (trigger `.pullToRefresh`, only the caught-up feeds) (AUR-71). A fetch's starter owns its step;
+/// if the starter is cancelled while others still wait, exactly one waiter that gets the result
+/// inherits it (AUR-75; which one depends on scheduling), e.g. a Retry Now that joined a
+/// cancelled batch's fetch. A cancelled
 /// refresh (e.g. an expiring background task) still calls it if at least one feed was written
 /// (`wasCancelled` is then true); one that wrote nothing doesn't. Local only: nothing here is a
 /// push.

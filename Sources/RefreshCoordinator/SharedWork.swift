@@ -9,8 +9,9 @@ import Foundation
 /// suspension in between; `value(_:)` then awaits it. A cancelled caller returns `nil` at once
 /// instead of waiting for the work to drain.
 ///
-/// The first caller to join is the starter. If it leaves before the work finishes, one caller
-/// that is still waiting inherits whatever the starter owed for the result (AUR-75).
+/// The first caller to join is the starter, and it owes whatever duty comes with the result.
+/// If it leaves before the work finishes, exactly one caller that still gets the result inherits
+/// that duty (AUR-75). Which one depends on scheduling (whichever asks `owesDuty` first).
 final class SharedWork<Value: Sendable>: @unchecked Sendable {
   struct Ticket: Sendable { fileprivate let id: UUID }
   /// Reference token the operation can hold without retaining its own `SharedWork`.
@@ -70,11 +71,14 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
     }
   }
 
-  /// For a joiner that got the value: `true` for exactly one such caller, and only when the
-  /// starter left before the work finished, so that caller takes over the starter's duty.
-  func inheritsFromStarter(_ ticket: Ticket) -> Bool {
+  /// Whether this caller owes the duty that comes with the result. Call it only after
+  /// `value(ticket)` returned a value (a caller that left owes nothing). `true` for the starter
+  /// (it never left, since it got the value), or, if the starter left before the work finished,
+  /// for exactly one other caller: the first to ask.
+  func owesDuty(_ ticket: Ticket) -> Bool {
     lock.withLock {
-      guard result != nil, starterLeft, !inherited, ticket.id != starter else { return false }
+      if ticket.id == starter { return true }
+      guard starterLeft, !inherited else { return false }
       inherited = true
       return true
     }
