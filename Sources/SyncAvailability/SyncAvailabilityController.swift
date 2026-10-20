@@ -144,7 +144,8 @@ public final class SyncAvailabilityController {
       var latest = await currentSessionAccountStatus()
       if latest == nil, accountStatus == nil, !isSyncing {
         // A recovery dropped the placeholder's answer and nobody has the new provider's yet: ask
-        // it once (recovery happens at most once, so this can't repeat).
+        // it once (recovery happens at most once, so this can't repeat). `!isSyncing` is defensive:
+        // a pass needs a known account status, so it can't be running while that is still nil.
         latest = await currentSessionAccountStatus()
       }
       if let latest {
