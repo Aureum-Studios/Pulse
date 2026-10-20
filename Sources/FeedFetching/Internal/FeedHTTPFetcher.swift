@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// Applies Pulse HTTP defaults, conditional GET, and in-process redirect following.
 struct FeedHTTPFetcher: Sendable {
@@ -18,6 +19,8 @@ struct FeedHTTPFetcher: Sendable {
     url: URL,
     validators: CacheValidators? = nil
   ) async throws -> FeedFetchResult {
+    // Same rule as every redirect hop: callers other than subscribe (refresh, OPML) get it too.
+    guard WebURLPolicy.isWebURL(url) else { throw FeedFetchError.other("Unsupported URL") }
     var currentURL = url
     var permanentURL: URL?
     var redirectCount = 0
@@ -93,7 +96,7 @@ struct FeedHTTPFetcher: Sendable {
     }
   }
 
-  /// Resolves a 3xx Location into the next hop URL.
+  /// Resolves a 3xx Location into the next hop URL (http/https only).
   /// Updates `permanentURL` on 301/308; enforces `maxRedirects`.
   private func resolveRedirect(
     status: Int,
@@ -106,9 +109,14 @@ struct FeedHTTPFetcher: Sendable {
     if redirectCount > Self.maxRedirects {
       throw FeedFetchError.httpStatus(status)
     }
+    // Only http(s) hops (AUR-70): a server can't redirect the client to a local file etc., can't
+    // downgrade https to http, and can't make the client send credentials it put in the URL.
     guard
       let location = transportResponse.response.value(forHTTPHeaderField: "Location"),
-      let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL
+      let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL,
+      WebURLPolicy.isWebURL(nextURL),
+      !(currentURL.scheme?.lowercased() == "https" && nextURL.scheme?.lowercased() == "http"),
+      nextURL.user == nil, nextURL.password == nil
     else {
       throw FeedFetchError.httpStatus(status)
     }

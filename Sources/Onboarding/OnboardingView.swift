@@ -2,16 +2,26 @@
 import SwiftUI
 
 /// First-run screen (AUR-42): welcome, equal starter/OPML tiles, always-visible Paste URL / Skip,
-/// progress while first feeds load, all-failed explanation with retry, iCloud sync note.
+/// progress (with Skip) while first feeds load, all-failed explanation with retry, iCloud sync note.
 /// Bound to the `@Observable` `OnboardingModel`; choices are routed to the host via `onChoose`
 /// (Skip and Try again are handled on the model directly).
+///
+/// `onAnnounced` runs after each step's VoiceOver announcement (if any) has been posted. The host
+/// dismisses on `.finished` from there (`FirstRunPresentation.didAnnounce`), never in the same
+/// transaction that sets `.finished`, so "You’re all set" is always posted (AUR-70).
 public struct OnboardingView: View {
   private let model: OnboardingModel
   private let onChoose: (OnboardingChoice) -> Void
+  private let onAnnounced: (OnboardingStep) -> Void
 
-  public init(model: OnboardingModel, onChoose: @escaping (OnboardingChoice) -> Void) {
+  public init(
+    model: OnboardingModel,
+    onChoose: @escaping (OnboardingChoice) -> Void,
+    onAnnounced: @escaping (OnboardingStep) -> Void = { _ in }
+  ) {
     self.model = model
     self.onChoose = onChoose
+    self.onAnnounced = onAnnounced
   }
 
   public var body: some View {
@@ -30,6 +40,12 @@ public struct OnboardingView: View {
         EmptyView()
       case .loading(let progress):
         ProgressSection(progress: progress)
+        // Never trap first run behind a slow network: Skip stays available while loading.
+        Button { model.skip() } label: {
+          Text(verbatim: OnboardingChoice.skip.title).frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier(OnboardingAccessibilityID.loadingSkip)
       case .allFailed:
         allFailed
       }
@@ -43,12 +59,26 @@ public struct OnboardingView: View {
       .foregroundStyle(.secondary)
     }
     .padding()
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(OnboardingAccessibilityID.root)
     // One announcement per step transition (progress ticks, all-failed, finished).
     .onChange(of: model.step, initial: true) { _, step in
       if let text = OnboardingCopy.announcement(for: step) {
-        AccessibilityNotification.Announcement(text).post()
+        Self.post(text, for: step)
       }
+      onAnnounced(step)
     }
+  }
+
+  /// Outcomes (finished, all failed) are high priority so the screen change that follows can't
+  /// interrupt them; progress ticks stay default priority.
+  private static func post(_ text: String, for step: OnboardingStep) {
+    var announcement = AttributedString(text)
+    switch step {
+    case .finished, .allFailed: announcement.accessibilitySpeechAnnouncementPriority = .high
+    case .welcome, .loading: break
+    }
+    AccessibilityNotification.Announcement(announcement).post()
   }
 
   private var choices: some View {
@@ -76,6 +106,7 @@ public struct OnboardingView: View {
         .frame(maxWidth: .infinity, minHeight: 88)
       }
       .buttonStyle(.borderedProminent)
+      .accessibilityIdentifier(OnboardingAccessibilityID.choice(choice))
     }
   }
 
@@ -89,21 +120,25 @@ public struct OnboardingView: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.borderless)
+      .accessibilityIdentifier(OnboardingAccessibilityID.choice(choice))
     }
   }
 
   private var allFailed: some View {
     VStack(spacing: 12) {
       Text(verbatim: OnboardingCopy.allFailedTitle).font(.headline)
+        .accessibilityIdentifier(OnboardingAccessibilityID.allFailed)
       Text(verbatim: OnboardingCopy.allFailedBody).multilineTextAlignment(.center)
       Button { model.retry() } label: {
         Text(verbatim: OnboardingCopy.retryTitle).frame(minWidth: 44, minHeight: 44)
       }
       .buttonStyle(.borderedProminent)
+      .accessibilityIdentifier(OnboardingAccessibilityID.retry)
       Button { model.skip() } label: {
         Text(verbatim: OnboardingChoice.skip.title).frame(minWidth: 44, minHeight: 44)
       }
       .buttonStyle(.borderless)
+      .accessibilityIdentifier(OnboardingAccessibilityID.allFailedSkip)
     }
   }
 }
@@ -128,6 +163,7 @@ private struct ProgressSection: View {
     }
     .accessibilityElement(children: .combine)
     .accessibilityValue(Text(verbatim: detail ?? OnboardingCopy.loadingTitle))
+    .accessibilityIdentifier(OnboardingAccessibilityID.progress)
   }
 }
 #endif

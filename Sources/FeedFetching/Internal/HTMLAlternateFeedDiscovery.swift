@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// Discovers feed candidates from HTML `<link rel="alternate" …>` tags.
 enum HTMLAlternateFeedDiscovery {
@@ -18,7 +19,10 @@ enum HTMLAlternateFeedDiscovery {
       let mimeType = attrs["type"]?.trimmingCharacters(in: .whitespacesAndNewlines)
       guard isFeedCandidate(mimeType: mimeType, href: hrefRaw) else { continue }
 
-      guard let resolved = URL(string: hrefRaw, relativeTo: baseURL)?.absoluteURL else { continue }
+      guard let resolved = URL(string: hrefRaw, relativeTo: baseURL)?.absoluteURL,
+            WebURLPolicy.isWebURL(resolved),  // a page can't point the client at file:, ftp: etc.
+            resolved.user == nil, resolved.password == nil  // ...or hand it credentials to send
+      else { continue }
       let normalized = FeedURLNormalizer.normalize(resolved)
       guard seenNormalized.insert(normalized).inserted else { continue }
 

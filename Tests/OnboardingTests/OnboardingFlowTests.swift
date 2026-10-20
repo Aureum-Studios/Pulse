@@ -271,13 +271,99 @@ struct OnboardingModelTests {
     #expect(skipped.step == .finished)
   }
 
-  @Test func skipWhileLoadingIsIgnored() async {
+  // AUR-70 r1: Skip is honoured while loading (first run never traps the user behind a slow
+  // network). The in-flight request finishes in the background; nothing after it runs.
+  @Test func skipWhileLoadingFinishesAtOnce() async {
     let model = OnboardingModel()
     let gate = Gate()
     let load = Task { await model.runFirstLoad { await gate.wait() } }
     await gate.untilWaiting()
     model.skip()
-    #expect(model.step == .loading(FirstFeedsProgress(attempted: 0, succeeded: 0, total: nil)))
+    #expect(model.step == .finished)
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func skipWhileLoadingStarterFeedsStopsTheRest() async {
+    let model = OnboardingModel()
+    let gate = Gate()
+    var subscribed: [URL] = []
+    let urls = [URL(string: "https://a.example/feed")!, URL(string: "https://b.example/feed")!]
+    let load = Task {
+      await model.loadFirstFeeds(urls) { url in
+        await gate.wait()
+        subscribed.append(url)
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    #expect(model.step == .finished)
+    gate.open()
+    _ = await load.value
+    #expect(subscribed == [urls[0]])
+    #expect(model.step == .finished)
+  }
+
+  @Test func skipWhileLoadingIsNotUndoneByCancellation() async {
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task { await model.runFirstLoad { await gate.wait() } }
+    await gate.untilWaiting()
+    model.skip()
+    load.cancel()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  // r2: a request that fails (or is cancelled) after Skip must not reopen first run on
+  // "Couldn't load any feeds" or welcome.
+  @Test func requestFailingAfterSkipStaysFinished() async {
+    struct Boom: Error {}
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.runFirstLoad {
+        await gate.wait()
+        throw Boom()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func starterRequestFailingAfterSkipStaysFinished() async {
+    struct Boom: Error {}
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.loadFirstFeeds([URL(string: "https://a.example/feed")!]) { _ in
+        await gate.wait()
+        throw Boom()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
+    gate.open()
+    _ = await load.value
+    #expect(model.step == .finished)
+  }
+
+  @Test func cancellationErrorAfterSkipStaysFinished() async {
+    let model = OnboardingModel()
+    let gate = Gate()
+    let load = Task {
+      await model.runFirstLoad {
+        await gate.wait()
+        throw CancellationError()
+      }
+    }
+    await gate.untilWaiting()
+    model.skip()
     gate.open()
     _ = await load.value
     #expect(model.step == .finished)

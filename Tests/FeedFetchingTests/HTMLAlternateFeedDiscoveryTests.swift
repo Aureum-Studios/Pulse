@@ -117,4 +117,29 @@ struct HTMLAlternateFeedDiscoveryTests {
     let candidates = HTMLAlternateFeedDiscovery.discover(html: html, baseURL: base)
     #expect(candidates.isEmpty)
   }
+
+  /// AUR-70: only http(s) alternates are candidates; a page can't point the client elsewhere.
+  @Test
+  func nonWebAlternatesAreIgnored() {
+    let html = """
+    <link rel="alternate" type="application/rss+xml" href="file:///etc/passwd">
+    <link rel="alternate" type="application/rss+xml" href="javascript:alert(1)">
+    <link rel="alternate" type="application/rss+xml" href="ftp://example.com/feed.xml">
+    <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+    """
+    let candidates = HTMLAlternateFeedDiscovery.discover(html: html, baseURL: base)
+    #expect(candidates.map(\.url.absoluteString) == ["https://Example.COM/feed.xml"])
+  }
+
+  /// AUR-70 r1 (O3): a page can't hand the client credentials to send.
+  @Test
+  func alternatesWithCredentialsAreIgnored() {
+    let html = """
+    <link rel="alternate" type="application/rss+xml" href="https://user:secret@evil.example/feed.xml">
+    <link rel="alternate" type="application/rss+xml" href="https://user@evil.example/feed.xml">
+    <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+    """
+    let candidates = HTMLAlternateFeedDiscovery.discover(html: html, baseURL: base)
+    #expect(candidates.map(\.url.absoluteString) == ["https://Example.COM/feed.xml"])
+  }
 }
