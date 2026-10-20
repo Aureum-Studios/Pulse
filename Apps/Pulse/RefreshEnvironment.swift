@@ -22,13 +22,17 @@ final class RefreshEnvironment {
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
+  /// `BGTaskScheduler` only accepts handlers before launch finishes, so a session opened later by
+  /// the data-load error screen's Retry (AUR-72) never registers or requests background refresh.
+  private let backgroundRefreshRegistered: Bool
   #elseif os(macOS)
   private let backgroundActivity: MacBackgroundActivityRefresh
   #endif
 
   /// `container` is the app's single store, opened by `SyncComposition` (`StoreOpener`), so
-  /// refresh writes land in the store that sync reads.
-  init(container: ModelContainer) {
+  /// refresh writes land in the store that sync reads. Pass `registersBackgroundTask: false` after
+  /// launch has finished (iOS; see `backgroundRefreshRegistered`).
+  init(container: ModelContainer, registersBackgroundTask: Bool = true) {
     self.container = container
     // Explicit app-level choice: last-refresh time lives in the standard defaults (AUR-41).
     let lastRefreshStore = UserDefaultsLastRefreshStore(defaults: .standard)
@@ -48,7 +52,7 @@ final class RefreshEnvironment {
         RefreshEnvironment.log.error("BGAppRefreshTask submit failed: \(String(describing: error), privacy: .public)")
       })
     backgroundRunner = runner
-    BGTaskRefreshScheduler.register(runner: runner)
+    backgroundRefreshRegistered = registersBackgroundTask && BGTaskRefreshScheduler.register(runner: runner)
     scheduleNextBackgroundRefresh()
     #elseif os(macOS)
     backgroundActivity = MacBackgroundActivityRefresh(coordinator: coordinator)
@@ -81,6 +85,7 @@ final class RefreshEnvironment {
 
   #if os(iOS)
   func scheduleNextBackgroundRefresh() {
+    guard backgroundRefreshRegistered else { return }
     do {
       try backgroundRunner.scheduleNext()
     } catch {
