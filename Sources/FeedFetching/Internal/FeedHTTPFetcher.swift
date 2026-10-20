@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// Applies Pulse HTTP defaults, conditional GET, and in-process redirect following.
 struct FeedHTTPFetcher: Sendable {
@@ -93,7 +94,7 @@ struct FeedHTTPFetcher: Sendable {
     }
   }
 
-  /// Resolves a 3xx Location into the next hop URL.
+  /// Resolves a 3xx Location into the next hop URL (http/https only).
   /// Updates `permanentURL` on 301/308; enforces `maxRedirects`.
   private func resolveRedirect(
     status: Int,
@@ -106,9 +107,11 @@ struct FeedHTTPFetcher: Sendable {
     if redirectCount > Self.maxRedirects {
       throw FeedFetchError.httpStatus(status)
     }
+    // Only http(s) hops (AUR-70): a server can't redirect the client to a local file etc.
     guard
       let location = transportResponse.response.value(forHTTPHeaderField: "Location"),
-      let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL
+      let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL,
+      WebURLPolicy.isWebURL(nextURL)
     else {
       throw FeedFetchError.httpStatus(status)
     }

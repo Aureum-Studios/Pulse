@@ -81,6 +81,7 @@ let package = Package(
             name: "FeedFetching",
             dependencies: [
                 "FeedHealth",
+                "WebLink",
                 .product(name: "FeedKit", package: "FeedKit"),
             ],
             path: "Sources/FeedFetching"
