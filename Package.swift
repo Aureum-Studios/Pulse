@@ -67,6 +67,11 @@ let package = Package(
             name: "SyncStoreOPML",
             targets: ["SyncStoreOPML"]
         ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "OnboardingLibrary",
+            targets: ["OnboardingLibrary"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -178,6 +183,18 @@ let package = Package(
             name: "Onboarding",
             dependencies: ["StarterCatalog", "WebLink"],
             path: "Sources/Onboarding"
+        ),
+        // Production first-run actions (AUR-70): pasted/starter feed subscribe through FeedFetching
+        // into SyncStore, OPML import through SyncStoreOPML. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "OnboardingLibrary",
+            dependencies: ["FeedFetching", "SyncStore", "OPMLService", "SyncStoreOPML"],
+            path: "Sources/OnboardingLibrary"
+        ),
+        .testTarget(
+            name: "OnboardingLibraryTests",
+            dependencies: ["OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService"],
+            path: "Tests/OnboardingLibraryTests"
         ),
         .testTarget(
             name: "OnboardingTests",
