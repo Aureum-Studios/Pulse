@@ -71,20 +71,30 @@ private final class FeedServer: HTTPTransport, @unchecked Sendable {
   }
 }
 
+/// Reports of the first-run refreshes the library asked for.
+@MainActor
+private final class RefreshLog {
+  var reports: [RefreshReport] = []
+}
+
 @MainActor
 private final class Harness {
   let container: ModelContainer
   let server = FeedServer()
   let coordinator: RefreshCoordinator
+  let refreshes = RefreshLog()
   let library: FirstRunLibrary
 
   init() throws {
     container = try SyncStoreSchema.makeModelContainer(inMemory: true)
-    coordinator = FeedRefreshPipeline.makeCoordinator(container: container, transport: server)
+    let coordinator = FeedRefreshPipeline.makeCoordinator(container: container, transport: server)
+    self.coordinator = coordinator
+    let refreshes = refreshes
+    // The app's wiring (FirstRunComposition): one `.firstRunFinished` pass on the coordinator.
     library = FirstRunLibrary(
       context: container.mainContext,
       client: FeedFetchingClient(transport: server),
-      refresh: coordinator)
+      refreshNewFeeds: { refreshes.reports.append(await coordinator.refresh(.firstRunFinished)) })
   }
 
   /// Read through a fresh context, so we see what the refresh's background writer saved.
@@ -123,7 +133,9 @@ struct FirstRunRefreshTests {
       """
     try await h.library.importOPML(Data(opml.utf8))
     #expect(h.server.requestedURLs.isEmpty)  // import itself never fetches
-    let report = try #require(await h.library.onboardingDidFinish())
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.count == 1)
+    let report = try #require(h.refreshes.reports.first)
 
     #expect(report.trigger == .firstRunFinished)
     #expect(report.succeeded == ["https://a.example/feed", "https://b.example/feed"])
@@ -138,7 +150,8 @@ struct FirstRunRefreshTests {
       try await h.library.subscribe(URL(string: "https://unreachable.example/feed")!)
     }
     let requestsBefore = h.server.requestedURLs.count
-    #expect(await h.library.onboardingDidFinish() == nil)
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.isEmpty)
     #expect(h.server.requestedURLs.count == requestsBefore)
   }
 
@@ -152,7 +165,8 @@ struct FirstRunRefreshTests {
     try await h.library.importOPML(Data(
       #"<?xml version="1.0"?><opml version="2.0"><head/><body><outline text="A" xmlUrl="https://a.example/feed"/></body></opml>"#
         .utf8))
-    #expect(await h.library.onboardingDidFinish() == nil)
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.isEmpty)
     #expect(h.server.requestedURLs.isEmpty)
   }
 
@@ -161,8 +175,9 @@ struct FirstRunRefreshTests {
     let h = try Harness()
     h.server.serve("https://example.com/feed.xml", title: "Example", guids: ["1"])
     try await h.library.subscribe(URL(string: "https://example.com/feed.xml")!)
-    #expect(await h.library.onboardingDidFinish() != nil)
-    #expect(await h.library.onboardingDidFinish() == nil)
+    await h.library.onboardingDidFinish()
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.count == 1)
     #expect(h.server.requests(for: "https://example.com/feed.xml") == 2)  // subscribe + one refresh
   }
 
@@ -198,7 +213,9 @@ struct FirstRunRefreshTests {
     h.server.release(synced)
 
     _ = await launch.value
-    let report = try #require(await finish.value)
+    await finish.value
+    #expect(h.refreshes.reports.count == 1)
+    let report = try #require(h.refreshes.reports.first)
     #expect(report.succeeded == [synced, added])
     #expect(h.server.requests(for: synced) == 1)  // no duplicate pass
     #expect(h.server.requests(for: added) == 2)  // subscribe + the catch-up fetch

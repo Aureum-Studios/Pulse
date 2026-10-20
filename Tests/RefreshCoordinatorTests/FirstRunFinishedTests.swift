@@ -28,6 +28,82 @@ struct FirstRunFinishedTests {
     #expect(!RefreshTrigger.firstRunFinished.isUserInitiated)
   }
 
+  /// Only first run catches up library additions after sharing a batch.
+  @Test func onlyFirstRunCatchesUpLibraryAdditions() {
+    #expect(RefreshTrigger.firstRunFinished.catchesUpLibraryAdditions)
+    for trigger in [RefreshTrigger.launch, .pullToRefresh, .backgroundTask, .macTimer, .retryNow(feedID: "a")] {
+      #expect(!trigger.catchesUpLibraryAdditions, "\(trigger)")
+    }
+  }
+
+  /// First run started the batch itself and a feed lands while it runs (e.g. a skipped load's
+  /// subscribe finishing): the catch-up fetches it too, with one more step for it only.
+  @Test func batchFirstRunStartedStillCatchesUpAFeedAddedMidBatch() async {
+    let library = LockedBox(feeds("a"))
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, library: library, after: after)
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("late") }
+    await r.releaseAll()
+    let report = await firstRun.value
+    #expect(report.succeeded == ["a", "late"])
+    #expect(await r.calls == ["a", "late"])
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.firstRunFinished, .firstRunFinished])
+    #expect(reports.map(\.succeeded) == [["a"], ["late"]])
+  }
+
+  /// The joined report keeps both sides' outcomes (reviewer r1 draft): the batch's failure and
+  /// backoff skip stay, the catch-up's failure is added, and nothing is both failed and skipped.
+  @Test func joinedReportKeepsBatchAndCatchUpOutcomes() async {
+    let store = FakeHealthStore()
+    var h = FeedHealth()
+    FeedHealthTracker().recordFailure(&h, .timeout, at: t0)
+    store.setHealth(h, for: "skip")
+    let library = LockedBox(feeds("bad", "skip"))
+    let r = FakeFeedRefresher(failing: ["bad", "newBad"], gated: true)
+    let c = makeCoordinator(r, library: library, store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    library.mutate { $0 += feeds("newBad") }
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    _ = await launch.value
+    let report = await firstRun.value
+    #expect(Set(report.failed.keys) == ["bad", "newBad"])
+    #expect(report.skippedForBackoff == ["skip"])
+    #expect(report.skippedForBackoff.isDisjoint(with: report.failed.keys))
+    #expect(await r.calls == ["bad", "newBad"])
+  }
+
+  /// A pull that joins a first-run batch re-attempts the feed it skipped for backoff, and first
+  /// run doesn't fetch it (a skipped feed counts as covered). One shared merge rule for both.
+  @Test func pullJoiningAFirstRunBatchCatchesUpTheBackoffFeedFirstRunSkipped() async {
+    let store = FakeHealthStore()
+    var h = FeedHealth()
+    FeedHealthTracker().recordFailure(&h, .timeout, at: t0)
+    store.setHealth(h, for: "skip")
+    let r = FakeFeedRefresher(gated: true)
+    let c = makeCoordinator(r, library: LockedBox(feeds("a", "skip")), store: store)
+    let firstRun = Task { await c.refresh(.firstRunFinished) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    let firstRunReport = await firstRun.value
+    let pullReport = await pull.value
+    #expect(firstRunReport.succeeded == ["a"])
+    #expect(firstRunReport.skippedForBackoff == ["skip"])
+    #expect(pullReport.succeeded == ["a", "skip"])
+    #expect(pullReport.skippedForBackoff.isEmpty)
+    #expect(await r.calls == ["a", "skip"])
+  }
+
   @Test func refreshesEveryFeedOnceAndRunsThePostRefreshStep() async {
     let r = FakeFeedRefresher()
     let after = RecordingAfterRefresh()

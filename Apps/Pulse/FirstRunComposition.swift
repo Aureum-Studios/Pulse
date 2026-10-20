@@ -19,12 +19,15 @@ import SyncStore
 ///
 /// AUR-74: when onboarding is dismissed, `FirstRunLibrary.onboardingDidFinish()` runs one
 /// `.firstRunFinished` pass on the app's single `RefreshCoordinator` if first run added feeds
-/// (the launch refresh ran against the empty library). It runs in its own task, not a window's
-/// `.task`, so the window swapping to `ContentView` doesn't cancel it.
+/// (the launch refresh ran against the empty library). Its task is owned here (like
+/// `RefreshEnvironment`'s launch refresh), not by a window's `.task`, so the window swapping to
+/// `ContentView` doesn't cancel it.
 @MainActor
 final class FirstRunComposition {
   let presentation: FirstRunPresentation
   let router: OnboardingRouter
+  /// Holds the first-run refresh task started on dismissal (AUR-74); empty until then.
+  private let newFeedsRefresh: TaskSlot
 
   init(sync: SyncComposition, refresh: RefreshCoordinator) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
@@ -35,8 +38,10 @@ final class FirstRunComposition {
     #else
       let actions = Self.libraryActions(library)
     #endif
+    let slot = TaskSlot()
+    newFeedsRefresh = slot
     presentation = FirstRunPresentation(
-      store: store, onFinished: { Task { await library.onboardingDidFinish() } })
+      store: store, onFinished: { slot.task = Task { await library.onboardingDidFinish() } })
     router = OnboardingRouter(model: presentation.model, actions: actions)
 
     let presentation = presentation
@@ -55,7 +60,7 @@ final class FirstRunComposition {
     return FirstRunLibrary(
       context: sync.modelContainer.mainContext,
       client: FeedFetchingClient(transport: URLSessionHTTPTransport()),
-      refresh: refresh,
+      refreshNewFeeds: { _ = await refresh.refresh(.firstRunFinished) },
       // Fire-and-forget, like every other local write: first run never waits for an iCloud round.
       // The controller coalesces overlapping notifications; local-only sessions keep them pending.
       didChangeLibrary: { Task { await controller.localChangesDidOccur() } })
@@ -67,6 +72,12 @@ final class FirstRunComposition {
       subscribe: { try await library.subscribe($0) },
       importOPML: { _ = try await library.importOPML($0) })
   }
+}
+
+/// Holds a task started by a callback that is built before `self` exists.
+@MainActor
+private final class TaskSlot {
+  var task: Task<Void, Never>?
 }
 
 #if DEBUG

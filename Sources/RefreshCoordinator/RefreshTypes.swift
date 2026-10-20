@@ -13,8 +13,7 @@ public enum RefreshTrigger: Sendable, Equatable {
   case macTimer
   case retryNow(feedID: String)
   /// First-run onboarding finished with new feeds (AUR-74). Automatic: FeedHealth backoff applies
-  /// (a new feed has no history, so it's due). If it joins a batch that started before the new
-  /// feeds were in the library, it then fetches the feeds that batch didn't cover.
+  /// (a new feed has no history, so it's due). It `catchesUpLibraryAdditions`.
   case firstRunFinished
 
   /// The user asked for this refresh, so FeedHealth backoff doesn't apply (AUR-71):
@@ -23,6 +22,16 @@ public enum RefreshTrigger: Sendable, Equatable {
     switch self {
     case .pullToRefresh, .retryNow: true
     case .launch, .backgroundTask, .macTimer, .firstRunFinished: false
+    }
+  }
+
+  /// After sharing a batch, this caller also fetches the library's feeds that batch didn't cover
+  /// (added after it read the feed list), so feeds added just before the trigger are refreshed
+  /// even when it joined a batch already running (AUR-74).
+  public var catchesUpLibraryAdditions: Bool {
+    switch self {
+    case .firstRunFinished: true
+    case .launch, .pullToRefresh, .backgroundTask, .macTimer, .retryNow: false
     }
   }
 }
@@ -53,7 +62,9 @@ public protocol FeedRefreshing: Sendable {
 /// (trigger `.pullToRefresh`, only the caught-up feeds) (AUR-71). A fetch's starter owns its step;
 /// if the starter is cancelled while others still wait, exactly one waiter that gets the result
 /// inherits it (AUR-75; which one depends on scheduling), e.g. a Retry Now that joined a
-/// cancelled batch's fetch. A cancelled
+/// cancelled batch's fetch. A `.firstRunFinished` caller likewise calls it once more with its own
+/// report (only the library additions it caught up after sharing a batch) if it owns at least one
+/// of those fetches (AUR-74). A cancelled
 /// refresh (e.g. an expiring background task) still calls it if at least one feed was written
 /// (`wasCancelled` is then true); one that wrote nothing doesn't. Local only: nothing here is a
 /// push.

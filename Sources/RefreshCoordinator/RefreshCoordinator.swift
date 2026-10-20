@@ -23,18 +23,21 @@ public struct UnlimitedRefreshPermits: RefreshPermitting {
 /// Runs refresh batches for every trigger with bounded concurrency and per-feed failure
 /// isolation (stories 92–95, 98–99).
 ///
-/// - Automatic triggers (launch, background task, Mac timer) skip feeds in FeedHealth backoff;
-///   user-initiated ones (pull-to-refresh, Retry Now) fetch them (`RefreshTrigger.isUserInitiated`,
-///   AUR-71). A pull that joins an automatic batch then catches up the feeds that batch skipped,
+/// - Automatic triggers (launch, background task, Mac timer, first run finished) skip feeds in
+///   FeedHealth backoff; user-initiated ones (pull-to-refresh, Retry Now) fetch them
+///   (`RefreshTrigger.isUserInitiated`, AUR-71). A pull that joins an automatic batch then catches up the feeds that batch skipped,
 ///   and runs the post-refresh step again for them if it owes one of those fetches' step.
 /// - A fetch's starter owes its post-refresh step. If the starter is cancelled while another
 ///   caller still waits, the fetch goes on and exactly one waiter that gets its result inherits
 ///   the step (AUR-75; which one depends on scheduling, so the step's trigger can vary). So a
 ///   written feed reaches the step whenever a caller still waiting saw it succeed; if every
 ///   caller cancels, no step runs for it, even if the refresher still wrote.
-/// - `.firstRunFinished` (AUR-74) never starts a second batch either: one that joins a running
-///   batch then fetches the library's feeds that batch didn't cover (added after it read the
-///   feed list), the same way, and runs the step for them if it owes one of those fetches' step.
+/// - A caller whose trigger `catchesUpLibraryAdditions` (`.firstRunFinished`, AUR-74) joins a
+///   running batch like any other trigger (and starts one only when none is running), so it
+///   never causes a second pass. Afterwards it fetches the library's feeds that batch didn't
+///   cover (added after the batch read the feed list, whoever started it) in the same catch-up
+///   as a pull's backoff feeds, and runs the step for them only if it owes one of those fetches'
+///   step.
 /// - Every fetch (batch, catch-up or Retry Now) takes one of `maxConcurrentFeeds` slots, then
 ///   runs inside the injected per-host `permits`.
 /// - A feed is never fetched twice at once: a second request for an in-flight feed joins it.
@@ -109,42 +112,35 @@ public actor RefreshCoordinator {
       return cancelled
     }
     report.trigger = trigger
-    // A pull that joined an automatic batch still owes the feeds that batch skipped (AUR-71).
-    if trigger.isUserInitiated, !report.skippedForBackoff.isEmpty {
-      await catchUpSkippedForBackoff(&report)
+    // What this caller still owes after the shared batch: a pull re-attempts the feeds the batch
+    // skipped for backoff (AUR-71); first run fetches feeds added after the batch read the
+    // library (AUR-74). Computed once, so a caller runs at most one catch-up (and one step).
+    let reattempted = trigger.isUserInitiated ? report.skippedForBackoff : []
+    let addsUncovered = trigger.catchesUpLibraryAdditions
+    guard !reattempted.isEmpty || addsUncovered else { return report }
+    let covered = report.succeeded.union(report.failed.keys).union(report.skippedForBackoff)
+    let owed = await feeds().filter {
+      reattempted.contains($0.id) || (addsUncovered && !covered.contains($0.id))
     }
-    // First run's new feeds may postdate a batch it joined (AUR-74).
-    if trigger == .firstRunFinished {
-      await catchUpUncovered(&report)
-    }
+    guard !owed.isEmpty || !reattempted.isEmpty else { return report }
+    await catchUp(owed, reattempted: reattempted, into: &report)
     return report
   }
 
-  /// Fetches the feeds in the library that `report`'s batch neither fetched nor skipped (they
-  /// were added after it read the feed list). Empty when this caller started the batch. The
-  /// batch already ran its own step for the feeds it covered (in `runBatch`, whoever started or
-  /// left it), so this runs the step once more, with a report holding only the caught-up feeds,
-  /// only if it owes the step of at least one of those fetches: it started one, or inherited one
-  /// from a starter that was cancelled (AUR-75). A fetch it merely joined leaves the step to that
-  /// fetch's owner, so no feed's step runs twice.
-  private func catchUpUncovered(_ report: inout RefreshReport) async {
-    let covered = report.succeeded.union(report.failed.keys).union(report.skippedForBackoff)
-    let uncovered = await feeds().filter { !covered.contains($0.id) }
-    guard !uncovered.isEmpty else { return }
-    let (caughtUp, owesStep) = await fetch(uncovered, for: report.trigger)
+  /// Fetches `owed` for a caller that shared a batch, then folds the results into its `report`;
+  /// `reattempted` are the batch's skipped feeds this catch-up tried again. The batch already ran
+  /// its own step for what it covered (in `runBatch`, whoever started or left it). This runs the
+  /// step once more, with a report holding only the caught-up feeds, only if it owes the step of
+  /// at least one of those fetches: it started one, or inherited one from a starter that was
+  /// cancelled (AUR-75). A fetch it only joined leaves the step to that fetch's owner. As
+  /// elsewhere (AUR-38), a batch that later joins one of these fetches also runs its own step for
+  /// that feed, so a feed can see the step twice (idempotent).
+  private func catchUp(
+    _ owed: [RefreshFeed], reattempted: Set<String>, into report: inout RefreshReport
+  ) async {
+    let (caughtUp, owesStep) = await fetch(owed, for: report.trigger)
     if owesStep { await finish(caughtUp) }
-    report.merge(uncovered: caughtUp)
-  }
-
-  /// A user-initiated caller that joined an automatic batch fetches the feeds that batch skipped
-  /// for backoff. As with Retry Now, it runs the post-refresh step (with its own report holding
-  /// only those feeds) only if it owes the step of at least one of those fetches.
-  private func catchUpSkippedForBackoff(_ report: inout RefreshReport) async {
-    let ids = report.skippedForBackoff
-    let skipped = await feeds().filter { ids.contains($0.id) }
-    let (caughtUp, owesStep) = await fetch(skipped, for: report.trigger)
-    if owesStep { await finish(caughtUp) }
-    report.merge(catchUp: caughtUp)
+    report.merge(caughtUp, reattempted: reattempted)
   }
 
   private func retry(_ id: String) async -> RefreshReport {
@@ -279,20 +275,13 @@ extension RefreshReport {
     }
   }
 
-  /// Folds in the report of a catch-up that re-attempted this report's `skippedForBackoff`
-  /// feeds: their results are added and only what the catch-up still skipped stays skipped.
-  fileprivate mutating func merge(catchUp other: RefreshReport) {
+  /// Folds in a catch-up's report. `reattempted` are this report's skipped feeds the catch-up
+  /// tried again (a pull's backoff feeds, AUR-71; empty for first run's library additions,
+  /// AUR-74): they leave `skippedForBackoff`, and whatever the catch-up skipped joins it.
+  fileprivate mutating func merge(_ other: RefreshReport, reattempted: Set<String>) {
     succeeded.formUnion(other.succeeded)
     failed.merge(other.failed) { _, new in new }
-    skippedForBackoff = other.skippedForBackoff
-    wasCancelled = wasCancelled || other.wasCancelled
-  }
-
-  /// Folds in the report of fetching feeds this report's batch never saw (AUR-74).
-  fileprivate mutating func merge(uncovered other: RefreshReport) {
-    succeeded.formUnion(other.succeeded)
-    failed.merge(other.failed) { _, new in new }
-    skippedForBackoff.formUnion(other.skippedForBackoff)
+    skippedForBackoff = skippedForBackoff.subtracting(reattempted).union(other.skippedForBackoff)
     wasCancelled = wasCancelled || other.wasCancelled
   }
 }
