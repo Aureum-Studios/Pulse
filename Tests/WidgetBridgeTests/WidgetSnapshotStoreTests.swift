@@ -74,10 +74,4 @@ struct WidgetSnapshotStoreTests {
     #expect(TodayWidgetEmptyState.allCases.map(\.rawValue) == ["noFeeds", "noItems", "allCaughtUp"])
   }
 
-  @Test func inMemoryStoreCountsWrites() throws {
-    let store = InMemoryWidgetSnapshotStore()
-    try store.write(sample)
-    #expect(store.writeCount == 1)
-    #expect(try store.read() == sample)
-  }
 }

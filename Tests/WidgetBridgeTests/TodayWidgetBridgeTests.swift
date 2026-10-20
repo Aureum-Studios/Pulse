@@ -88,7 +88,7 @@ struct TodayWidgetBridgeTests {
     #expect(try await bridge(library, cardLimit: -1).update().itemIDs == ["i1"])
   }
 
-  /// Cards keep display order across sections; read items and hidden overflow are left out.
+  /// Cards keep display order across sections; read items are left out.
   @Test func cardsFollowSectionOrderAndSkipReadItems() async throws {
     let library = FakeTodayLibrary(
       feeds: [TodayFeed(id: "f1", folderID: "z"), TodayFeed(id: "f2", folderID: "a")],
@@ -130,10 +130,41 @@ struct TodayWidgetBridgeTests {
     #expect(reloader.reloadedKinds == [TodayWidgetKind.today])
   }
 
-  @Test func asksTheLibraryOnlyForItemsInsideTheSettingsWindow() async throws {
-    let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], settings: TodaySettings(window: 3600))
+  @Test func readsTheLibraryAtTheClocksNow() async throws {
+    let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")])
     try await bridge(library).update()
-    #expect(library.cutoffs.all == [now.addingTimeInterval(-3600)])
+    #expect(library.reads.all == [now])
+  }
+
+  /// Cards a section cap hid stay out of the widget (reviewer P4).
+  @Test func cardsHiddenByASectionCapAreLeftOut() async throws {
+    let library = FakeTodayLibrary(
+      feeds: [TodayFeed(id: "f1")], items: (1...5).map { item("i\($0)", minutesAgo: Double($0)) },
+      settings: TodaySettings(maxCardsPerSection: 1))
+    #expect(try await bridge(library).update().itemIDs == ["i1", "i2"])
+  }
+
+  /// The file the bridge writes holds no summaries or HTML (reviewer P2), only the compact fields.
+  @Test func theWrittenFileCarriesNoSummaryOrHTML() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-json-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = FileWidgetSnapshotStore(directory: dir)
+    var a = item("a", minutesAgo: 1, image: "https://img.example/a.png")
+    a.summary = "<p>SECRET-SUMMARY <script>x</script></p>"
+    var b = item("b", minutesAgo: 2)
+    b.summary = "SECRET-2"
+    try await bridge(FakeTodayLibrary(feeds: [TodayFeed(id: "f1", title: "Feed")], items: [a, b]), store: store).update()
+
+    let raw = try String(contentsOf: store.fileURL, encoding: .utf8)
+    #expect(!raw.contains("SECRET"))
+    #expect(!raw.contains("<"))
+    let json = try #require(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+    #expect(Set(json.keys) == ["version", "generatedAt", "hero", "cards"])
+    let hero = try #require(json["hero"] as? [String: Any])
+    #expect(Set(hero.keys) == ["itemID", "feedID", "title", "source", "imageURL", "date"])
+    #expect(hero["imageURL"] as? String == "https://img.example/a.png")
+    let cards = try #require(json["cards"] as? [[String: Any]])
+    #expect(cards.map { $0["itemID"] as? String } == ["b"])
   }
 
   @Test func libraryFailureKeepsThePreviousSnapshotAndDoesNotReload() async throws {
@@ -157,16 +188,43 @@ struct TodayWidgetBridgeTests {
     #expect(reloader.reloadedKinds.isEmpty)
   }
 
-  /// Every post-refresh step rewrites and reloads (two refreshes → two reloads).
-  @Test func eachRefreshRewritesAndReloads() async throws {
+  /// Unchanged content (only generatedAt differs) is rewritten but not reloaded (r1 O1).
+  @Test func unchangedContentIsRewrittenWithoutAReload() async throws {
     let store = InMemoryWidgetSnapshotStore()
     let reloader = SpyTimelineReloader()
-    let b = bridge(
-      FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)]),
-      store: store, reloader: reloader)
+    let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)])
+    let clock = SteppingClock(now)
+    let b = TodayWidgetBridge(library: library, store: store, reloader: reloader, clock: clock, calendar: utc)
     await b.refreshDidWrite()
+    clock.advance(by: 60)
     await b.refreshDidWrite()
     #expect(store.writeCount == 2)
-    #expect(reloader.reloadedKinds == [TodayWidgetKind.today, TodayWidgetKind.today])
+    #expect(try store.read()?.generatedAt == now.addingTimeInterval(60))
+    #expect(reloader.reloadedKinds == [TodayWidgetKind.today])
+  }
+
+  /// Changed content is written and reloaded each time (r1 O1).
+  @Test func changedContentReloads() async throws {
+    let store = InMemoryWidgetSnapshotStore()
+    let reloader = SpyTimelineReloader()
+    let library = MutableTodayLibrary([item("a", minutesAgo: 1)])
+    let b = TodayWidgetBridge(library: library, store: store, reloader: reloader, clock: FixedTodayClock(now), calendar: utc)
+    await b.refreshDidWrite()
+    library.set([item("a", minutesAgo: 1), item("b", minutesAgo: 0.5)])
+    await b.refreshDidWrite()
+    library.set([item("b", minutesAgo: 0.5)])  // "a" was read
+    await b.refreshDidWrite()
+    #expect(store.writeCount == 3)
+    #expect(reloader.reloadedKinds == Array(repeating: TodayWidgetKind.today, count: 3))
+  }
+
+  /// A previous snapshot that can't be read counts as changed.
+  @Test func unreadablePreviousSnapshotStillReloads() async throws {
+    let reloader = SpyTimelineReloader()
+    let store = UnreadableSnapshotStore()
+    let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)])
+    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
+    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
+    #expect(reloader.reloadedKinds.count == 2)
   }
 }

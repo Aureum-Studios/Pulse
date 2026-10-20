@@ -14,12 +14,6 @@ public protocol WidgetTimelineReloading: Sendable {
   func reloadTimelines(ofKind kind: String)
 }
 
-/// Reloads nothing (platforms without WidgetKit, previews).
-public struct NoTimelineReloader: WidgetTimelineReloading {
-  public init() {}
-  public func reloadTimelines(ofKind kind: String) {}
-}
-
 #if canImport(WidgetKit)
 /// `WidgetCenter.shared` (iOS 17 / macOS 14, the package minimum).
 public struct WidgetCenterTimelineReloader: WidgetTimelineReloading {

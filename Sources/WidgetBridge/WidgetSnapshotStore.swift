@@ -27,8 +27,8 @@ public final class InMemoryWidgetSnapshotStore: WidgetSnapshotStoring, @unchecke
     stored = snapshot
   }
 
-  /// How many times ``write(_:)`` succeeded.
-  public var writeCount: Int { lock.withLock { writes } }
+  /// How many times ``write(_:)`` succeeded (tests).
+  var writeCount: Int { lock.withLock { writes } }
 
   public func read() throws -> TodayWidgetSnapshot? { lock.withLock { stored } }
 

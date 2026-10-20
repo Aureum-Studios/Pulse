@@ -2,25 +2,31 @@ import Foundation
 import TodayComposer
 import WidgetBridge
 
-/// Library port fake: a fixed snapshot and settings, or a thrown error.
+/// Library port fake: fixed settings and library, or a thrown error. Records each `now` asked for.
 struct FakeTodayLibrary: TodayLibraryProviding {
   var feeds: [TodayFeed] = []
   var folders: [TodayFolder] = []
   var items: [TodayItem] = []
   var settings = TodaySettings()
   var failure: (any Error)? = nil
-  /// The cutoffs the bridge asked for, in order.
-  let cutoffs = CutoffLog()
+  /// The `now` of every read, in order.
+  let reads = DateLog()
 
-  func todaySettings() async throws -> TodaySettings {
+  func todayInputs(now: Date) async throws -> TodayInputs {
     if let failure { throw failure }
-    return settings
+    reads.append(now)
+    return TodayInputs(settings: settings, library: TodayLibrarySnapshot(feeds: feeds, folders: folders, items: items))
   }
+}
 
-  func todayLibrary(itemsSeenSince cutoff: Date) async throws -> TodayLibrarySnapshot {
-    if let failure { throw failure }
-    cutoffs.append(cutoff)
-    return TodayLibrarySnapshot(feeds: feeds, folders: folders, items: items)
+/// A library whose items can change between reads (a later refresh writing new rows).
+final class MutableTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [TodayItem]
+  init(_ items: [TodayItem]) { self.items = items }
+  func set(_ items: [TodayItem]) { lock.withLock { self.items = items } }
+  func todayInputs(now: Date) async throws -> TodayInputs {
+    TodayInputs(library: TodayLibrarySnapshot(feeds: [TodayFeed(id: "f1")], items: lock.withLock { items }))
   }
 }
 
@@ -32,7 +38,7 @@ final class SpyTimelineReloader: WidgetTimelineReloading, @unchecked Sendable {
   func reloadTimelines(ofKind kind: String) { lock.withLock { kinds.append(kind) } }
 }
 
-final class CutoffLog: @unchecked Sendable {
+final class DateLog: @unchecked Sendable {
   private let lock = NSLock()
   private var values: [Date] = []
   var all: [Date] { lock.withLock { values } }
@@ -48,8 +54,8 @@ struct FailingSnapshotStore: WidgetSnapshotStoring {
   func write(_ snapshot: TodayWidgetSnapshot) throws { throw FakeFailure() }
 }
 
-/// A library whose listed `todayLibrary` calls (1-based) are held after reading until released.
-/// It returns the items present when the call arrived, like a real read that then takes a while.
+/// A library whose listed reads (1-based) are held after reading until released. It returns the
+/// items present when the read arrived, like a real read that then takes a while.
 actor GatedTodayLibrary: TodayLibraryProviding {
   private var items: [TodayItem] = []
   private var gates: [Int: CheckedContinuation<Void, Never>] = [:]
@@ -61,20 +67,23 @@ actor GatedTodayLibrary: TodayLibraryProviding {
 
   func set(_ items: [TodayItem]) { self.items = items }
 
-  nonisolated func todaySettings() async throws -> TodaySettings { TodaySettings() }
-
-  func todayLibrary(itemsSeenSince cutoff: Date) async throws -> TodayLibrarySnapshot {
+  func todayInputs(now: Date) async throws -> TodayInputs {
     calls += 1
     let call = calls
-    let snapshot = TodayLibrarySnapshot(feeds: [TodayFeed(id: "f1")], items: items)
+    let inputs = TodayInputs(library: TodayLibrarySnapshot(feeds: [TodayFeed(id: "f1")], items: items))
     if held.contains(call) {
       arrivedAtGate += 1
       await withCheckedContinuation { gates[call] = $0 }
     }
-    return snapshot
+    return inputs
   }
 
   func release(_ call: Int) { gates.removeValue(forKey: call)?.resume() }
+}
+
+extension TodayWidgetSnapshot {
+  /// Item ids in widget order: hero first, then cards.
+  var itemIDs: [String] { [hero?.itemID].compactMap { $0 } + cards.map(\.itemID) }
 }
 
 /// Polls until `condition` holds (bounded) so tests don't depend on scheduling luck.
@@ -85,4 +94,19 @@ func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     try? await Task.sleep(nanoseconds: 1_000_000)
   }
   return false
+}
+
+/// A clock tests move forward.
+final class SteppingClock: TodayClock, @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+  init(_ start: Date) { value = start }
+  var now: Date { lock.withLock { value } }
+  func advance(by seconds: TimeInterval) { lock.withLock { value.addTimeInterval(seconds) } }
+}
+
+/// A store whose reads always fail (e.g. a corrupt file) and whose writes succeed.
+struct UnreadableSnapshotStore: WidgetSnapshotStoring {
+  func read() throws -> TodayWidgetSnapshot? { throw FakeFailure() }
+  func write(_ snapshot: TodayWidgetSnapshot) throws {}
 }

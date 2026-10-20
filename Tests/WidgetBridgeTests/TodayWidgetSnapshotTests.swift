@@ -18,10 +18,6 @@ private func calendar(_ zone: String) -> Calendar {
   return c
 }
 
-private func ids(_ s: TodayWidgetSnapshot) -> [String] {
-  [s.hero?.itemID].compactMap { $0 } + s.cards.map(\.itemID)
-}
-
 struct TodayWidgetSnapshotTests {
   /// Kills "no dedupe" (r1 M13): a card repeated in the layout appears once, at its first place.
   @Test func duplicateCardsInTheLayoutAppearOnceInLayoutOrder() {
@@ -33,8 +29,8 @@ struct TodayWidgetSnapshotTests {
         TodaySection(kind: .folder(id: "b", name: "B"), cards: [card("x", minutesAgo: 2), card("y", minutesAgo: 3)]),
       ])
     let snapshot = TodayWidgetSnapshot(layout: layout, cardLimit: 5)
-    #expect(ids(snapshot) == ["h", "x", "y"])
-    #expect(ids(snapshot) == layout.orderedItemIDs)
+    #expect(snapshot.itemIDs == ["h", "x", "y"])
+    #expect(snapshot.itemIDs == layout.orderedItemIDs)
   }
 
   /// Kills "hero not dropped / hero dropped twice" (r1 M12): cards start right after the hero.
@@ -85,10 +81,10 @@ struct TodayWidgetSnapshotTests {
       ],
       settings: TodaySettings(sectioning: .both))
     func order(_ zone: String) async throws -> [String] {
-      ids(try await TodayWidgetBridge(
+      try await TodayWidgetBridge(
         library: library, store: InMemoryWidgetSnapshotStore(), reloader: SpyTimelineReloader(),
         clock: FixedTodayClock(now), calendar: calendar(zone)
-      ).update())
+      ).update().itemIDs
     }
     #expect(try await order("UTC") == ["hero", "a12", "z13"])  // same bucket: Alpha before Zeta
     #expect(try await order("Etc/GMT-11") == ["hero", "z13", "a12"])  // today before yesterday

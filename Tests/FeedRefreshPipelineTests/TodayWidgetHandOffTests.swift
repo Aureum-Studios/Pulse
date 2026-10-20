@@ -19,6 +19,10 @@ private final class ReloadSpy: WidgetTimelineReloading, @unchecked Sendable {
   func reloadTimelines(ofKind kind: String) { lock.withLock { kinds.append(kind) } }
 }
 
+private extension TodayWidgetSnapshot {
+  var itemIDs: [String] { [hero?.itemID].compactMap { $0 } + cards.map(\.itemID) }
+}
+
 private let goodID = "https://good.example/feed"
 private let badID = "https://bad.example/feed"
 
