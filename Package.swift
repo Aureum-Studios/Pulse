@@ -162,8 +162,9 @@ let package = Package(
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
         ),
-        // Reader presentation: HTML sanitizing + shared reader stylesheet (AUR-36), reference-only
-        // re-fetch / fallback and Open Original (AUR-35). Pure Swift; the WebKit view and the
+        // Reader presentation: HTML sanitizing + shared reader stylesheet (AUR-36), reader document
+        // building from a stored item with header metadata (AUR-33), reference-only re-fetch /
+        // fallback and Open Original (AUR-35). Pure Swift; the WebKit view and the
         // SafariServices/AppKit glue are behind `#if canImport`, so its tests run on Linux too.
         .target(
             name: "ReaderPresentation",

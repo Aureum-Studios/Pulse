@@ -193,6 +193,12 @@ public enum HTMLSanitizer {
     func isSpace(_ c: Unicode.Scalar) -> Bool { c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\u{0C}" }
   }
 
+  /// Escapes text content (element bodies): `&`, `<`, `>`. Use ``escapeAttribute(_:)`` inside quotes.
+  static func escapeText(_ s: String) -> String {
+    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
+  }
+
   static func escapeAttribute(_ s: String) -> String {
     var out = ""
     for c in s.unicodeScalars {
