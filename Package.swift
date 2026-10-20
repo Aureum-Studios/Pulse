@@ -62,6 +62,10 @@ let package = Package(
             name: "Onboarding",
             targets: ["Onboarding"]
         ),
+        .library(
+            name: "LibraryLoading",
+            targets: ["LibraryLoading"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -177,6 +181,19 @@ let package = Package(
             name: "Onboarding",
             dependencies: ["StarterCatalog"],
             path: "Sources/Onboarding"
+        ),
+        // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
+        // your data" copy. No in-memory fallback. Pure Swift model; the SwiftUI view is behind
+        // `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "LibraryLoading",
+            dependencies: [],
+            path: "Sources/LibraryLoading"
+        ),
+        .testTarget(
+            name: "LibraryLoadingTests",
+            dependencies: ["LibraryLoading"],
+            path: "Tests/LibraryLoadingTests"
         ),
         .testTarget(
             name: "OnboardingTests",

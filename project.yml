@@ -45,6 +45,8 @@ targets:
         product: FeedRefreshPipeline
       - package: PulsePackage
         product: RefreshPresentation
+      - package: PulsePackage
+        product: LibraryLoading
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

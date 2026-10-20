@@ -22,12 +22,14 @@ public struct SyncStatusSummary: Sendable, Equatable {
     case restricted
     case temporarilyUnavailable
     case couldNotDetermine
+    /// Not produced since AUR-72 (a library store that can't be opened shows the data-load error
+    /// screen and no session starts). Kept because `Message` raw values are persisted (the
+    /// dismissed notice in `SyncAvailabilitySnapshot`), so older snapshots naming it still decode.
     case localStoreUnavailable
     case deviceIdentityUnavailable
 
     public init(disabledReason: SyncDisabledReason) {
       switch disabledReason {
-      case .localStoreUnavailable: self = .localStoreUnavailable
       case .deviceIdentityUnavailable: self = .deviceIdentityUnavailable
       }
     }
@@ -54,7 +56,7 @@ public struct SyncStatusSummary: Sendable, Equatable {
       case .couldNotDetermine:
         return "Couldn't reach iCloud. Pulse keeps working, and sync will resume automatically."
       case .localStoreUnavailable:
-        return "Pulse couldn't open your library on this device, so changes you make now won't be saved. Sync is off until Pulse restarts."
+        return "Pulse couldn't open your library on this device. Sync is off until Pulse can open your library."
       case .deviceIdentityUnavailable:
         return "Sync is off until Pulse restarts because it couldn't save this device's sync ID. Your library stays on this device."
       }

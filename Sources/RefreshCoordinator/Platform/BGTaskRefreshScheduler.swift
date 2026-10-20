@@ -4,8 +4,8 @@ import Foundation
 
 /// iOS/iPadOS glue. `RefreshTaskIdentifier.value` is listed in Info.plist
 /// `BGTaskSchedulerPermittedIdentifiers` and the app has the `fetch` background mode
-/// (project.yml). Call `register(runner:)` before the app finishes launching (App.init), then
-/// `runner.scheduleNext()`.
+/// (project.yml). Call `register(forwarder:)` once, before the app finishes launching (App.init),
+/// then attach the session's runner to the forwarder and call `runner.scheduleNext()`.
 public struct BGTaskRefreshScheduler: BackgroundRefreshScheduling {
   public init() {}
 
@@ -20,10 +20,10 @@ public struct BGTaskRefreshScheduler: BackgroundRefreshScheduling {
   }
 
   @discardableResult
-  public static func register(runner: BackgroundRefreshRunner) -> Bool {
+  public static func register(forwarder: BackgroundRefreshForwarder) -> Bool {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: RefreshTaskIdentifier.value, using: nil) { task in
       let wrapped = BGTaskAdapter(task)
-      Task { await runner.handle(wrapped) }
+      Task { await forwarder.handle(wrapped) }
     }
   }
 }

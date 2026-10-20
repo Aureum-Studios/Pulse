@@ -1,36 +1,59 @@
+import LibraryLoading
+import RefreshCoordinator
 import SwiftData
 import SwiftUI
 import SyncAvailabilityUI
 
+/// Everything that needs the library store. Built only once the store opened (AUR-72): one store
+/// for the whole app, sync (AUR-69) opens it and refresh (AUR-37) reuses it.
+@MainActor
+final class AppSession {
+  let sync: SyncComposition
+  let refresh: RefreshEnvironment
+
+  init(backgroundRefresh: BackgroundRefreshForwarder) throws {
+    sync = try SyncComposition()
+    refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
+  }
+}
+
 @main
 struct PulseApp: App {
-  // One store for the whole app: sync (AUR-69) opens it, refresh (AUR-37) reuses it.
-  @State private var sync: SyncComposition
-  @State private var refresh: RefreshEnvironment
+  // If the store can't be opened, every scene shows the data-load error screen (AUR-72).
+  @State private var loader: LibraryLoader<AppSession>
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
-    let sync = SyncComposition()
-    _sync = State(initialValue: sync)
-    _refresh = State(initialValue: RefreshEnvironment(container: sync.modelContainer))
+    // Launch-scoped, registered once before launch finishes even if the store fails to open
+    // (iOS only accepts BGTask handlers then). A session attaches its runner when it loads,
+    // at launch or after Try Again; until then background tasks complete with failure.
+    let backgroundRefresh = BackgroundRefreshForwarder()
+    #if os(iOS)
+    BGTaskRefreshScheduler.register(forwarder: backgroundRefresh)
+    #endif
+    _loader = State(initialValue: LibraryLoader { try AppSession(backgroundRefresh: backgroundRefresh) })
   }
 
   var body: some Scene {
     WindowGroup {
-      ContentView(refresh: refresh)
-        .localOnlyNotice(sync.controller)
-        // Every window (several on macOS) activates; SyncLifecycle runs the work once.
-        .onAppear { sync.lifecycle.activate() }
+      LibraryGate(loader) { session in
+        ContentView(refresh: session.refresh)
+          .localOnlyNotice(session.sync.controller)
+          // Every window (several on macOS) activates; SyncLifecycle runs the work once.
+          .onAppear { session.sync.lifecycle.activate() }
+          .modelContainer(session.sync.modelContainer)
+      }
     }
-    .modelContainer(sync.modelContainer)
     #if os(iOS)
       .onChange(of: scenePhase) { _, phase in
-        if phase == .background { refresh.scheduleNextBackgroundRefresh() }
+        if phase == .background { loader.session?.refresh.scheduleNextBackgroundRefresh() }
       }
     #endif
     #if os(macOS)
     Settings {
-      SettingsView(refresh: refresh)
+      LibraryGate(loader) { session in
+        SettingsView(refresh: session.refresh)
+      }
     }
     #endif
   }
