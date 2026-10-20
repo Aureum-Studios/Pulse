@@ -73,7 +73,7 @@ struct SharedWorkDutyTests {
     #expect(await work.value(third) == 1)
     #expect(work.owesDuty(second))
     #expect(!work.owesDuty(third))
-    #expect(!work.owesDuty(second))  // asked once more: still one owner in total
+    #expect(work.owesDuty(second) && !work.owesDuty(third))  // asked again: same single owner
   }
 
   // B4: a starter whose task was already cancelled as it entered `value(_:)` ran `leave` first;

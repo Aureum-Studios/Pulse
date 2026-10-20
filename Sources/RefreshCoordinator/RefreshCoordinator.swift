@@ -185,8 +185,9 @@ public actor RefreshCoordinator {
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
   /// `owesStep`: this call got the result and either started the fetch or inherited the step
-  /// from a starter that was cancelled before it finished (AUR-75). A call that was cancelled
-  /// owes nothing: a fetch it started hands its step on.
+  /// from a starter that was cancelled before it finished (AUR-75). A call cancelled before the
+  /// fetch finished gets no result, even if the fetch finishes as it leaves, so it owes nothing:
+  /// a fetch it started hands its step on.
   private func fetchOnce(_ feed: RefreshFeed) async -> (outcome: FeedOutcome, owesStep: Bool) {
     let (shared, ticket) = joinOrStart(&fetches[feed.id]) { [self] identity in
       let outcome = await self.performFetch(feed)

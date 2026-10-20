@@ -10,7 +10,8 @@ import Foundation
 /// instead of waiting for the work to drain.
 ///
 /// The first caller to join is the starter, and it owes whatever duty comes with the result.
-/// If it leaves before the work finishes, exactly one caller that still gets the result inherits
+/// A caller that left never gets the result, even if the work finishes while it is leaving. If
+/// the starter leaves before the work finishes, exactly one caller that gets the result inherits
 /// that duty (AUR-75). Which one depends on scheduling (whichever asks `owesDuty` first).
 final class SharedWork<Value: Sendable>: @unchecked Sendable {
   struct Ticket: Sendable { fileprivate let id: UUID }
@@ -26,7 +27,9 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
   private var cancelled = false
   private var starter: UUID?
   private var starterLeft = false
-  private var inherited = false
+  private var inheritor: UUID?
+  /// Callers that left before the result; they get `nil` even if the result lands meanwhile.
+  private var departed: Set<UUID> = []
 
   init(identity: Identity = Identity(), _ operation: @escaping @Sendable () async -> Value) {
     self.identity = identity
@@ -54,11 +57,13 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
     }
   }
 
-  /// Awaits the shared value for a joined caller; `nil` if this caller was cancelled first.
+  /// Awaits the shared value for a joined caller; `nil` if this caller was cancelled before the
+  /// work finished, even when its cancel handler ran just before the result landed (AUR-75 B4).
   func value(_ ticket: Ticket) async -> Value? {
     await withTaskCancellationHandler {
       await withCheckedContinuation { (c: CheckedContinuation<Value?, Never>) in
         let immediate: Value?? = lock.withLock {
+          if departed.contains(ticket.id) { return .some(nil) }  // left: cancel handler ran first
           if let result { return .some(result) }
           guard members.contains(ticket.id) else { return .some(nil) }  // already left
           continuations[ticket.id] = c
@@ -72,15 +77,14 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
   }
 
   /// Whether this caller owes the duty that comes with the result. Call it only after
-  /// `value(ticket)` returned a value (a caller that left owes nothing). `true` for the starter
-  /// (it never left, since it got the value), or, if the starter left before the work finished,
-  /// for exactly one other caller: the first to ask.
+  /// `value(ticket)` returned a value (a caller that left gets `nil`, so it owes nothing). `true`
+  /// for the starter, or, if the starter left before the work finished, for exactly one other
+  /// caller: the first to ask becomes the inheritor. Repeated calls give the same answer.
   func owesDuty(_ ticket: Ticket) -> Bool {
     lock.withLock {
-      if ticket.id == starter { return true }
-      guard starterLeft, !inherited else { return false }
-      inherited = true
-      return true
+      guard starterLeft else { return ticket.id == starter }
+      if inheritor == nil { inheritor = ticket.id }
+      return ticket.id == inheritor
     }
   }
 
@@ -95,6 +99,7 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
       lock.withLock {
         // Late or repeated cancels (already finished / already left) leave no trace.
         guard result == nil, members.remove(id) != nil else { return (nil, nil) }
+        departed.insert(id)
         if id == starter { starterLeft = true }
         let c = continuations.removeValue(forKey: id)
         guard members.isEmpty else { return (c, nil) }
