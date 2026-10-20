@@ -31,16 +31,20 @@ private final class OrderEngine: SyncRoundRunning {
   }
 }
 
-/// Placeholder provider whose `.couldNotDetermine` answer is held until the test releases it.
+/// Account provider whose `answer` is held until the test releases it.
 private final class GatedAccountStatusProvider: CloudAccountStatusProviding, @unchecked Sendable {
   private let lock = NSLock()
-  private var waiter: CheckedContinuation<Void, Never>?
+  private var waiters: [CheckedContinuation<Void, Never>] = []
   private var released = false
+  let answer: CloudAccountStatus
 
-  var isWaiting: Bool {
+  init(_ answer: CloudAccountStatus = .couldNotDetermine) { self.answer = answer }
+
+  /// Callers currently awaiting `accountStatus()`.
+  var waiting: Int {
     lock.lock()
     defer { lock.unlock() }
-    return waiter != nil
+    return waiters.count
   }
 
   func accountStatus() async -> CloudAccountStatus {
@@ -51,20 +55,31 @@ private final class GatedAccountStatusProvider: CloudAccountStatusProviding, @un
         continuation.resume()
         return
       }
-      waiter = continuation
+      waiters.append(continuation)
       lock.unlock()
     }
-    return .couldNotDetermine
+    return answer
   }
 
   func release() {
     lock.lock()
     released = true
-    let waiter = waiter
-    self.waiter = nil
+    let waiters = waiters
+    self.waiters = []
     lock.unlock()
-    waiter?.resume()
+    waiters.forEach { $0.resume() }
   }
+}
+
+/// Yields until `condition` holds or `seconds` pass, so a regression fails instead of hanging.
+@MainActor
+private func eventually(within seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+  let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
+  while !condition() {
+    if ContinuousClock.now >= deadline { return false }
+    await Task.yield()
+  }
+  return true
 }
 
 /// Stand-in for `DeviceIdentityStore.loadOrCreate()` plus the host building a real session.
@@ -177,7 +192,7 @@ struct DeviceIdentityRecoveryTests {
 
   /// r1 B2: an account check that started on the placeholder and answers after another trigger
   /// recovered must not switch the recovered session back off.
-  @Test
+  @Test(.timeLimit(.minutes(1)))
   func latePlaceholderAccountAnswerAfterRecoveryIsDropped() async {
     let recovery = IdentityRecovery(failuresLeft: 1)
     let placeholder = GatedAccountStatusProvider()
@@ -188,7 +203,7 @@ struct DeviceIdentityRecoveryTests {
       recoverDisabledSession: recovery.recover
     )
     let launch = Task { await controller.start() }  // attempt 1 fails, then awaits the placeholder
-    while !placeholder.isWaiting { await Task.yield() }
+    #expect(await eventually { placeholder.waiting == 1 })
 
     await controller.retryDisabledSync()  // attempt 2 recovers and syncs
     #expect(controller.state == .available)
@@ -199,6 +214,63 @@ struct DeviceIdentityRecoveryTests {
     #expect(controller.state == .available)
     #expect(controller.accountStatus == .available(accountID: "A"))
     #expect(recovery.healedEngine.rounds == 1)
+  }
+
+  /// r2 B3: `confirmSyncRound()` (OnboardingGate, first run) asks the account too. A placeholder
+  /// answer it started awaiting before another trigger recovered must not switch sync back off.
+  @Test(.timeLimit(.minutes(1)))
+  func confirmSyncRoundDropsALatePlaceholderAnswerAfterRecovery() async {
+    let recovery = IdentityRecovery(failuresLeft: 0)
+    let placeholder = GatedAccountStatusProvider(.couldNotDetermine)
+    let controller = SyncAvailabilityController(
+      accountStatusProvider: placeholder,
+      engine: RoundCountingEngine(),
+      disabledReason: .deviceIdentityUnavailable,
+      recoverDisabledSession: recovery.recover
+    )
+    let gate = Task { (try? await controller.confirmSyncRound()) != nil }  // awaits the placeholder
+    #expect(await eventually { placeholder.waiting == 1 })
+
+    await controller.retryDisabledSync()  // foreground Try Again: recovers, one round
+    #expect(controller.state == .available)
+
+    placeholder.release()
+    let confirmed = await gate.value
+
+    #expect(controller.state == .available)
+    #expect(controller.accountStatus == .available(accountID: "A"))
+    #expect(confirmed, "the onboarding round failed after a successful recovery")
+  }
+
+  /// r2 O8: when `confirmSyncRound()` drops the placeholder's answer before the recovered
+  /// provider has answered anyone, it asks the recovered provider once and confirms its round.
+  @Test(.timeLimit(.minutes(1)))
+  func confirmSyncRoundAsksTheRecoveredProviderWhenItsAnswerWasDropped() async {
+    let healed = RoundCountingEngine()
+    let placeholder = GatedAccountStatusProvider(.couldNotDetermine)
+    let recovered = GatedAccountStatusProvider(.available(accountID: "A"))
+    let controller = SyncAvailabilityController(
+      accountStatusProvider: placeholder,
+      engine: RoundCountingEngine(),
+      disabledReason: .deviceIdentityUnavailable,
+      recoverDisabledSession: {
+        RecoveredSyncSession(engine: healed, accountStatusProvider: recovered)
+      }
+    )
+    let gate = Task { (try? await controller.confirmSyncRound()) != nil }
+    #expect(await eventually { placeholder.waiting == 1 })
+    let tryAgain = Task { await controller.retryDisabledSync() }  // recovers, awaits the new provider
+    #expect(await eventually { recovered.waiting == 1 })
+
+    placeholder.release()  // stale answer dropped; the gate asks the recovered provider
+    #expect(await eventually { recovered.waiting == 2 })
+    recovered.release()
+    await tryAgain.value
+    let confirmed = await gate.value
+
+    #expect(confirmed)
+    #expect(controller.state == .available)
+    #expect(healed.rounds >= 1)
   }
 
   /// Recovery into a different Apple ID than the last synced one rebaselines before any round.

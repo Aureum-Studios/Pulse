@@ -61,10 +61,11 @@ public final class SyncAvailabilityController {
   /// Re-attempts what disabled sync (AUR-76), e.g. saving the device sync ID; throws while it's
   /// still broken. Called once per trigger (``retryDisabledSync()``, ``refreshAccountStatus()``,
   /// ``syncNow()``), never in a loop; a success is always followed by the launch-style account
-  /// check and a round.
+  /// check, and a round when sync can run.
   @ObservationIgnored private let recoverDisabledSession: (@MainActor () throws -> RecoveredSyncSession)?
   /// Bumped when recovery swaps the engine and account provider, so an account answer from the
-  /// replaced provider that arrives afterwards is dropped (AUR-76 r1).
+  /// replaced provider that arrives afterwards is dropped (AUR-76; see
+  /// ``currentSessionAccountStatus()``, the only place the provider is asked).
   @ObservationIgnored private var sessionGeneration = 0
 
   /// The engine reported the network unreachable although the reachability monitor did not.
@@ -115,10 +116,16 @@ public final class SyncAvailabilityController {
   /// session first retries what disabled it (AUR-76).
   public func refreshAccountStatus() async {
     recoverIfDisabled()
+    guard let latest = await currentSessionAccountStatus() else { return }
+    await apply(accountStatus: latest)
+  }
+
+  /// The provider's answer, or `nil` when recovery replaced the provider while it was awaited
+  /// (AUR-76): an answer from a superseded session is never applied.
+  private func currentSessionAccountStatus() async -> CloudAccountStatus? {
     let generation = sessionGeneration
     let latest = await accountStatusProvider.accountStatus()
-    guard generation == sessionGeneration else { return }
-    await apply(accountStatus: latest)
+    return generation == sessionGeneration ? latest : nil
   }
 
   /// Confirms one sync round through this controller, the single round scheduler (AUR-43).
@@ -134,7 +141,15 @@ public final class SyncAvailabilityController {
     if accountStatus == nil, !isSyncing {
       // Before `start()`: resolve the account without starting a pass from here. A pass may
       // start while this awaits (e.g. `start()` itself); the check below then joins it.
-      await apply(accountStatus: await accountStatusProvider.accountStatus(), runSync: false)
+      var latest = await currentSessionAccountStatus()
+      if latest == nil, accountStatus == nil, !isSyncing {
+        // A recovery dropped the placeholder's answer and nobody has the new provider's yet: ask
+        // it once (recovery happens at most once, so this can't repeat).
+        latest = await currentSessionAccountStatus()
+      }
+      if let latest {
+        await apply(accountStatus: latest, runSync: false)
+      }
     }
     // No suspension between this check and either branch, so exactly one applies.
     if isSyncing {
