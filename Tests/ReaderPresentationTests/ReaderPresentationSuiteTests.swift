@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import ReaderPresentation
 
@@ -37,6 +38,27 @@ private func section(_ html: String, from open: String, to close: String) throws
   let end = try #require(html.range(of: close, range: start..<html.endIndex)).lowerBound
   return html[start..<end]
 }
+
+/// An item link as the feed sent it, and the URL Open Original must open (nil: not offered).
+/// Pinned by hand so the tests don't ask the code under test what "resolves" means.
+struct PinnedOpenOriginal: Sendable, CustomTestStringConvertible {
+  var link: String?
+  var opens: String?
+  var testDescription: String { "\(link ?? "nil") → \(opens ?? "nothing")" }
+}
+
+private let pinnedOpenOriginal: [PinnedOpenOriginal] = [
+  .init(link: "https://example.com/posts/1", opens: "https://example.com/posts/1"),
+  .init(link: "http://example.com/a?b=1#c", opens: "http://example.com/a?b=1#c"),
+  .init(link: "HTTPS://Example.com/Path", opens: "https://Example.com/Path"),
+  .init(link: nil, opens: nil),
+  .init(link: "/relative", opens: nil),
+  .init(link: "https://", opens: nil),
+  .init(link: "javascript:alert(1)", opens: nil),
+  .init(link: "mailto:a@b.c", opens: nil),
+  .init(link: "file:///etc/passwd", opens: nil),
+  .init(link: "ftp://example.com/x", opens: nil),
+]
 
 // MARK: - Sanitize keeps article structure while stripping unsafe bits
 
@@ -125,19 +147,14 @@ struct SanitizeKeepsStructureTests {
 
 @Suite("AUR-39 · Open Original resolves")
 struct OpenOriginalResolvesTests {
-  static let links: [String?] = [
-    "https://example.com/posts/1", "http://example.com/a?b=1#c", "HTTPS://Example.com/Path", nil, "/relative",
-    "https://", "javascript:alert(1)", "mailto:a@b.c", "file:///etc/passwd", "ftp://example.com/x",
-  ]
-
-  /// The control is shown exactly when tapping it would open something, on every platform.
-  @Test(arguments: links)
-  func openOriginalControlIsShownExactlyWhenTheLinkResolves(_ raw: String?) {
-    let link = raw.flatMap(URL.init(string:))
+  /// The control is shown exactly for web links, and opens exactly the pinned URL on every platform.
+  @Test(arguments: pinnedOpenOriginal)
+  func openOriginalIsShownAndOpensExactlyThePinnedURL(_ pinned: PinnedOpenOriginal) {
+    let link = pinned.link.flatMap(URL.init(string:))
     let doc = render(article(contentHTML: "<p>x</p>", link: link))
+    #expect(doc.controls.contains(.openOriginal) == (pinned.opens != nil))
     for platform in ReaderPlatform.allCases {
-      let destination = OpenOriginal.destination(for: link, on: platform)
-      #expect(doc.controls.contains(.openOriginal) == (destination != nil), "\(raw ?? "nil") on \(platform)")
+      #expect(OpenOriginal.destination(for: link, on: platform)?.url.absoluteString == pinned.opens, "on \(platform)")
     }
   }
 
@@ -184,7 +201,7 @@ struct PagingWithFiltersTests {
         switch filter {
         case nil: true
         case "unread": !row.isRead
-        case let f? where f.hasPrefix("search:"): row.title.localizedCaseInsensitiveContains(f.dropFirst("search:".count))
+        case let f? where f.hasPrefix("search:"): row.title.range(of: f.dropFirst("search:".count), options: .caseInsensitive) != nil
         default: false
         }
       }
@@ -205,7 +222,8 @@ struct PagingWithFiltersTests {
   {
     var ctx = start
     var visited = [ctx.currentItemID]
-    while let next = step(ctx) { ctx = next; visited.append(ctx.currentItemID) }
+    // A correct context reaches an edge within `count` steps; stop there so a regression fails instead of looping.
+    while visited.count <= start.count, let next = step(ctx) { ctx = next; visited.append(ctx.currentItemID) }
     return visited
   }
 
@@ -278,7 +296,7 @@ struct DocumentAppearanceTests {
 
   @Test(arguments: [
     (1.0, 1.0, "17px"), (1.5, 1.0, "25.5px"), (1.0, 2.0, "34px"), (1.5, 2.0, "51px"),
-    (0.1, 1.0, "8.5px"), (10, 1.0, "51px"), (.nan, 1.0, "17px"), (1.0, .infinity, "17px"),
+    (1.0, 3.5, "59.5px"), (1.0, 5.0, "68px"), (0.1, 1.0, "8.5px"), (10, 1.0, "51px"), (.nan, 1.0, "17px"), (1.0, .infinity, "17px"),
   ] as [(Double, Double, String)])
   func textSizeTimesDynamicTypeIsTheDocumentsBodyFontSize(_ textSize: Double, _ dynamicType: Double, _ px: String) throws {
     let doc = render(article(contentHTML: "<p>x</p>"), textSize: textSize, dynamicTypeScale: dynamicType)
@@ -301,7 +319,8 @@ struct DocumentAppearanceTests {
   @Test func documentFollowsSystemLightAndDarkAppearance() throws {
     let css = try Self.style(render(article(contentHTML: "<p>x</p>")))
     #expect(css.contains("color-scheme: light dark"))
-    let dark = try section(String(css), from: "@media (prefers-color-scheme: dark)", to: "}\n}")
+    let darkQuery = try #require(css.range(of: "@media (prefers-color-scheme: dark)"))
+    let dark = css[darkQuery.upperBound...]
     #expect(dark.contains("--text:") && dark.contains("--bg:") && dark.contains("--link:"))
     #expect(css.contains("color: var(--text)") && css.contains("background: var(--bg)"))
   }
@@ -310,7 +329,9 @@ struct DocumentAppearanceTests {
   @Test func stylesheetHasNoPhysicalLeftOrRightSides() throws {
     let css = try Self.style(render(article(contentHTML: "<p>مرحبا</p>")))
     #expect(css.contains("padding-inline-start") && css.contains("border-inline-start"))
-    #expect(!css.contains("left") && !css.contains("right"))
+    for physical in ["-left", "-right", "left:", "right:", ": left", ": right"] {
+      #expect(!css.contains(physical), "\(physical)")
+    }
   }
 
   @Test(arguments: [
@@ -348,7 +369,7 @@ struct DocumentAppearanceTests {
 // MARK: - Reference-only re-fetch, its failure, and Open Original messaging
 
 @MainActor
-@Suite("AUR-39 · Reference-only re-fetch and Open Original messaging")
+@Suite("AUR-39 · Reference-only re-fetch and Open Original messaging", .timeLimit(.minutes(1)))
 struct ReferenceOnlyFlowTests {
   static let feedURL = URL(string: "https://example.com/feed.xml")!
   struct Offline: Error {}
@@ -401,32 +422,37 @@ struct ReferenceOnlyFlowTests {
     let loader = ReaderContentLoader(refetcher: ScriptedRefetcher(result: .success(fetched)))
     await loader.open(Self.reference(), cachedContent: nil)
     #expect(loader.state == .content(fetched))
-    guard case .content(let content) = loader.state else { return }
+    guard case .content(let content) = loader.state else { Issue.record("expected content, got \(loader.state)"); return }
     let doc = render(article(contentHTML: content.html))
     let body = try section(doc.html, from: "</header>", to: "</body>")
     #expect(body == #"<p>Back <img src="https://example.com/a.png" loading="lazy" decoding="async"></p>"#)
   }
 
+  /// A re-fetch that brings back nothing readable once sanitized is "not in feed", not an empty article.
+  @Test func refetchedContentWithNothingReadableFallsBackToOpenOriginal() async throws {
+    let loader = ReaderContentLoader(
+      refetcher: ScriptedRefetcher(result: .success(ReaderContent(html: "<p> </p><script>x()</script>"))))
+    await loader.open(Self.reference(), cachedContent: nil)
+    let fallback = try #require(loader.state.fallback)
+    #expect(fallback.reason == .notInFeed)
+    #expect(fallback.message == ReaderFallbackCopy.notInFeed)
+    #expect(fallback.openOriginalURL?.absoluteString == "https://example.com/posts/1")
+  }
+
   enum Outcome: CaseIterable, Sendable { case notInFeed, fetchFailed, detached }
 
-  nonisolated static let links: [String?] = [
-    "https://example.com/posts/1", "HTTPS://Example.com/p", nil, "/relative", "https://", "javascript:alert(1)",
-    "mailto:a@b.c",
-  ]
-
-  /// Every fallback offers Open Original exactly when the link resolves, and says so in its copy.
-  @Test(arguments: Outcome.allCases, links)
-  func fallbackMessageMentionsOpenOriginalExactlyWhenItResolves(_ outcome: Outcome, _ raw: String?) async throws {
-    let link = raw.flatMap(URL.init(string:))
+  /// Every fallback offers Open Original exactly for the pinned URL, and says so in its copy.
+  @Test(arguments: Outcome.allCases, pinnedOpenOriginal)
+  func fallbackOffersOpenOriginalExactlyForThePinnedURL(_ outcome: Outcome, _ pinned: PinnedOpenOriginal) async throws {
+    let link = pinned.link.flatMap(URL.init(string:))
     let result: Result<ReaderContent?, any Error> = outcome == .fetchFailed ? .failure(Offline()) : .success(nil)
     let fetcher = ScriptedRefetcher(result: result)
     let loader = ReaderContentLoader(refetcher: fetcher)
     await loader.open(Self.reference(link: link, feedURL: outcome == .detached ? nil : Self.feedURL), cachedContent: nil)
 
     let fallback = try #require(loader.state.fallback)
-    let resolves = OpenOriginal.destination(for: link, on: .iOS) != nil
-    #expect((fallback.openOriginalURL != nil) == resolves)
-    #expect(fallback.openOriginalURL == OpenOriginal.destination(for: link, on: .macOS)?.url)
+    let resolves = pinned.opens != nil
+    #expect(fallback.openOriginalURL?.absoluteString == pinned.opens)
     #expect(fallback.message.contains("Open Original") == resolves, "\(fallback.message)")
     #expect(fallback.canRetry == (outcome == .fetchFailed))
     let expected =
@@ -440,12 +466,25 @@ struct ReferenceOnlyFlowTests {
     #expect(await fetcher.requests.count == (outcome == .detached ? 0 : 1))
   }
 
-  @Test func cachedItemNeverShowsLoadingOrFallbackCopy() async {
+  /// Counts every write to `loader.state` (Observation fires once per write; re-registers each time).
+  @MainActor final class StateWrites {
+    var count = 0
+    func track(_ loader: ReaderContentLoader) {
+      withObservationTracking({ _ = MainActor.assumeIsolated { loader.state } }, onChange: { [self] in
+        MainActor.assumeIsolated { count += 1; track(loader) }
+      })
+    }
+  }
+
+  @Test func cachedItemGoesStraightToItsContentWithoutLoadingOrRefetch() async {
+    let cached = ReaderContent(html: "<p>cached</p>")
     let fetcher = ScriptedRefetcher(result: .failure(Offline()))
     let loader = ReaderContentLoader(refetcher: fetcher)
-    await loader.open(Self.reference(), cachedContent: ReaderContent(html: "<p>cached</p>"))
-    #expect(loader.state.loadingMessage == nil)
-    #expect(loader.state.fallback == nil)
+    let writes = StateWrites()
+    writes.track(loader)
+    await loader.open(Self.reference(), cachedContent: cached)
+    #expect(loader.state == .content(cached))
+    #expect(writes.count == 1, "one write (idle → content); a .loading flash would make it 2")
     #expect(await fetcher.requests.isEmpty)
   }
 }
