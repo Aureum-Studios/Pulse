@@ -7,8 +7,10 @@ public enum SyncUnavailableReason: Sendable, Equatable {
   case couldNotDetermine
 }
 
-/// Why the host turned sync off for the whole session (AUR-69). Sync must not run, and edits must
-/// not be stamped, until the app restarts with the problem gone.
+/// Why the host turned sync off (AUR-69). Sync must not run, and edits must not be stamped, until
+/// the problem is gone. The controller retries on `retryDisabledSync()` (Try Again),
+/// `refreshAccountStatus()` and `syncNow()`; the host calls these on foreground and account
+/// changes. It turns sync back on once a retry succeeds (AUR-76).
 /// (A library store that can't be opened is not a reason: since AUR-72 the app shows its data-load
 /// error screen instead of starting a session.)
 public enum SyncDisabledReason: Sendable, Equatable {

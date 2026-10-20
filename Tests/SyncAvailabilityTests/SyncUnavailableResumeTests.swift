@@ -336,5 +336,7 @@ func eventually(
     if await condition() { return }
     try await Task.sleep(for: .milliseconds(5))
   }
+  // One last look, so a poll starved past the deadline can't fail a condition that now holds.
+  if await condition() { return }
   Issue.record("Condition not met within \(timeout)", sourceLocation: sourceLocation)
 }

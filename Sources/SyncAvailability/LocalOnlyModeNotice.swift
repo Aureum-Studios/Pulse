@@ -24,6 +24,12 @@ public struct LocalOnlyModeNotice: Sendable, Equatable {
   /// Development-language (English) copy, shared with the Settings row.
   public var text: String { message.defaultText }
 
+  /// Title of the notice's Try Again button (``SyncAvailabilityController/retryDisabledSync()``),
+  /// or `nil` when the user fixes the cause outside Pulse (iCloud settings). AUR-76.
+  public var retryTitle: String? {
+    message == .deviceIdentityUnavailable ? "Try Again" : nil
+  }
+
   /// `nil` unless `message` is one of ``messages``.
   public init?(message: SyncStatusSummary.Message) {
     guard Self.messages.contains(message) else { return nil }
