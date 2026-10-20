@@ -257,6 +257,31 @@ struct ReferenceOnlyRefetchTests {
     #expect(loader.state == .content(other))
   }
 
+  /// AUR-78 (mutant K09): a cancelled open already superseded by a newer open that is still loading
+  /// must not restore `settled` over that newer open's `.loading`.
+  @Test
+  func cancelledOpenSupersededByANewerLoadingOpenDoesNotRestoreOverIt() async {
+    let fetcher = GatedRefetcher()
+    let loader = ReaderContentLoader(refetcher: fetcher)
+    let refA = Self.reference(id: "a")
+    let refB = Self.reference(id: "b")
+    let openA = Task { await loader.open(refA, cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 1)
+    let openB = Task { await loader.open(refB, cachedContent: nil) }
+    await fetcher.waitUntilRequested(count: 2)
+    guard await Self.waitUntil(loader, shows: .loading(refB)) else { return }
+    openA.cancel()
+    await fetcher.finish(0, with: .success(ReaderContent(html: "<p>a</p>")))
+    // A's completion has been fully processed before asserting; A's gate is already open, so this can't hang.
+    await openA.value
+    #expect(loader.state == .loading(refB))
+    let contentB = ReaderContent(html: "<p>b</p>")
+    await fetcher.finish(1, with: .success(contentB))
+    guard await Self.waitUntil(loader, shows: .content(contentB)) else { return }
+    await openB.value
+    #expect(await fetcher.requestedIDs == ["a", "b"])
+  }
+
   @Test
   func bareCancellationErrorWithoutCallerCancellationIsFetchFailed() async {
     let fetcher = GatedRefetcher()
