@@ -45,6 +45,8 @@ targets:
         product: FeedRefreshPipeline
       - package: PulsePackage
         product: RefreshPresentation
+      - package: PulsePackage
+        product: Onboarding
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
@@ -67,3 +69,31 @@ targets:
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
+  # First-run journey (AUR-70). iOS only; launch arguments are honoured by Debug builds.
+  PulseUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Apps/PulseUITests
+    dependencies:
+      - target: Pulse
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_TARGET_NAME: Pulse
+# Keeps the checked-in shared scheme's test action (UI tests) when regenerating.
+schemes:
+  Pulse:
+    build:
+      targets:
+        Pulse: all
+        PulseUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - PulseUITests
