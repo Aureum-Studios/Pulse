@@ -34,6 +34,14 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
   #endif
 }
 
+/// How first run ended on this launch (AUR-74, AUR-79).
+public enum FirstRunEnding: Sendable, Equatable {
+  /// Onboarding was shown and dismissed after "You’re all set".
+  case onboardingDismissed
+  /// The gate skipped onboarding: after a confirmed sync round the library already has feeds.
+  case skippedForSyncedLibrary
+}
+
 /// Whether the host shows first-run onboarding (AUR-70).
 ///
 /// `deciding → onboarding | dismissed`, `onboarding → dismissed`.
@@ -44,8 +52,10 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
 /// - Dismissal waits for the view: ``didAnnounce(_:)`` is called by `OnboardingView` right after
 ///   it posted a step's VoiceOver announcement. Only the `.finished` one ("You’re all set")
 ///   dismisses, so the host never removes the view in the same transaction that sets `.finished`.
-/// - That dismissal (and only it: not a gate skip) calls `onFinished` once, whichever way the flow
-///   finished (load done or Skip). The app refreshes the new feeds from it (AUR-74).
+/// - First run ends once: `onFinished` is called with `.onboardingDismissed` on that dismissal
+///   (load done or Skip; AUR-74), or with `.skippedForSyncedLibrary` when the gate's answer
+///   skipped onboarding because sync already has a library (AUR-79; not a timeout, not a device
+///   that finished first run before). The app runs its one first-run refresh from it.
 @MainActor
 @Observable
 public final class FirstRunPresentation {
@@ -64,13 +74,13 @@ public final class FirstRunPresentation {
   public let model: OnboardingModel
 
   @ObservationIgnored private let store: any FirstRunCompletionStoring
-  @ObservationIgnored private let onFinished: @MainActor () -> Void
+  @ObservationIgnored private let onFinished: @MainActor (FirstRunEnding) -> Void
   @ObservationIgnored private var isResolving = false
 
   public init(
     store: any FirstRunCompletionStoring,
     model: OnboardingModel = OnboardingModel(),
-    onFinished: @escaping @MainActor () -> Void = {}
+    onFinished: @escaping @MainActor (FirstRunEnding) -> Void = { _ in }
   ) {
     self.store = store
     self.model = model
@@ -114,6 +124,7 @@ public final class FirstRunPresentation {
     } else {
       store.markCompleted()
       phase = .dismissed
+      onFinished(.skippedForSyncedLibrary)
     }
   }
 
@@ -122,6 +133,6 @@ public final class FirstRunPresentation {
     guard phase == .onboarding, step == .finished, model.step == .finished else { return }
     store.markCompleted()
     phase = .dismissed
-    onFinished()
+    onFinished(.onboardingDismissed)
   }
 }

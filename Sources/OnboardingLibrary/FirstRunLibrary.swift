@@ -21,7 +21,8 @@ import SyncStoreOPML
 ///   otherwise, so the flow shows "Couldn’t load any feeds".
 /// - `didChangeLibrary` is a synchronous notification after each write. The app hands sync a
 ///   fire-and-forget task from it: first run never waits for an iCloud round.
-/// - `refreshNewFeeds` refreshes the library after a first run that added feeds (AUR-74). The app
+/// - `refreshNewFeeds` refreshes the library after a first run that added feeds (AUR-74) or was
+///   skipped because sync already has a library (AUR-79). The app
 ///   runs one `RefreshCoordinator` pass with `.firstRunFinished`; it's required, so a call site
 ///   can't silently drop the refresh.
 @MainActor
@@ -37,6 +38,8 @@ public final class FirstRunLibrary {
   private let refreshNewFeeds: @MainActor () async -> Void
   /// Whether this first run added at least one feed that wasn't in the library (AUR-74).
   private var addedFeeds = false
+  /// Whether first run already asked for its one refresh (AUR-74, AUR-79).
+  private var didRefresh = false
 
   public init(
     context: ModelContext,
@@ -56,8 +59,13 @@ public final class FirstRunLibrary {
   /// does nothing. In the app that is one `RefreshCoordinator` pass, so its rules apply: bounded
   /// concurrency, per-host permits, FeedHealth, joining a pass already running, the post-refresh
   /// step. A feed a skipped load adds after this call may wait for the next refresh.
-  public func onboardingDidFinish() async {
-    guard addedFeeds else { return }
+  ///
+  /// `syncedLibrary`: onboarding was skipped because sync already delivered a library (AUR-79).
+  /// Nothing was added here, but the launch refresh may have run before the synced feeds
+  /// arrived, so it awaits `refreshNewFeeds` too. At most one refresh per first run either way.
+  public func onboardingDidFinish(syncedLibrary: Bool = false) async {
+    guard addedFeeds || syncedLibrary, !didRefresh else { return }
+    didRefresh = true
     addedFeeds = false
     await refreshNewFeeds()
   }

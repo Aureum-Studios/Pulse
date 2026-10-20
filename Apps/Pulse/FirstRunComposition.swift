@@ -21,12 +21,14 @@ import SyncStore
 /// `.firstRunFinished` pass on the app's single `RefreshCoordinator` if first run added feeds
 /// (the launch refresh ran against the empty library). Its task is owned here (like
 /// `RefreshEnvironment`'s launch refresh), not by a window's `.task`, so the window swapping to
-/// `ContentView` doesn't cancel it.
+/// `ContentView` doesn't cancel it. AUR-79: a gate skip because sync already has a library ends
+/// first run the same way and runs that same single pass (the synced feeds are in the store once
+/// the gate confirmed them).
 @MainActor
 final class FirstRunComposition {
   let presentation: FirstRunPresentation
   let router: OnboardingRouter
-  /// Holds the first-run refresh task started on dismissal (AUR-74); empty until then.
+  /// Holds the first-run refresh task started when first run ends (AUR-74, AUR-79); empty until then.
   private let newFeedsRefresh: TaskSlot
 
   init(sync: SyncComposition, refresh: RefreshCoordinator) {
@@ -41,7 +43,12 @@ final class FirstRunComposition {
     let slot = TaskSlot()
     newFeedsRefresh = slot
     presentation = FirstRunPresentation(
-      store: store, onFinished: { slot.task = Task { await library.onboardingDidFinish() } })
+      store: store,
+      onFinished: { ending in
+        slot.task = Task {
+          await library.onboardingDidFinish(syncedLibrary: ending == .skippedForSyncedLibrary)
+        }
+      })
     router = OnboardingRouter(model: presentation.model, actions: actions)
 
     let presentation = presentation
