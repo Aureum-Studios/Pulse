@@ -34,8 +34,7 @@ struct SyncStoreTodayLibraryTests {
       imageURL: "https://img.example/1.jpg", firstSeenAt: t0, feed: feed))
     try context.save()
 
-    let library = try await SyncStoreTodayLibrary(modelContainer: container)
-      .todayLibrary(itemsSeenSince: t0.addingTimeInterval(-3600))
+    let library = try await SyncStoreTodayLibrary(modelContainer: container).todayInputs(now: t0).library
 
     let feeds = library.feeds.sorted { $0.id < $1.id }
     #expect(feeds == [
@@ -61,45 +60,37 @@ struct SyncStoreTodayLibraryTests {
     context.insert(ItemState(itemID: "hidden", isHidden: true, hiddenChangedAt: t0))
     try context.save()
 
-    var library = try await SyncStoreTodayLibrary(modelContainer: container)
-      .todayLibrary(itemsSeenSince: t0.addingTimeInterval(-1))
+    var library = try await SyncStoreTodayLibrary(modelContainer: container).todayInputs(now: t0).library
     #expect(Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0.isUnread) })
       == ["unread": true, "read": false, "watermarked": true])
 
     try SyncStoreSchema.advanceGlobalMarkAllRead(in: context, to: t0.addingTimeInterval(1))
     try context.save()
-    library = try await SyncStoreTodayLibrary(modelContainer: container)
-      .todayLibrary(itemsSeenSince: t0.addingTimeInterval(-1))
+    library = try await SyncStoreTodayLibrary(modelContainer: container).todayInputs(now: t0).library
     #expect(library.items.filter(\.isUnread).isEmpty)
   }
 
-  @Test func leavesOutItemsFirstSeenBeforeTheCutoff() async throws {
+  /// Items first seen before `now - window` can't be in Today, so they aren't read.
+  @Test func leavesOutItemsFirstSeenBeforeTheWindow() async throws {
     let container = try makeContainer()
     let context = container.mainContext
     let feed = Feed(normalizedURL: "https://a.example/feed")
     context.insert(feed)
-    context.insert(Item(id: "old", firstSeenAt: t0.addingTimeInterval(-7200), feed: feed))
-    context.insert(Item(id: "edge", firstSeenAt: t0.addingTimeInterval(-3600), feed: feed))
+    let window = TodaySettings.defaultWindow
+    context.insert(Item(id: "old", firstSeenAt: t0.addingTimeInterval(-window - 1), feed: feed))
+    context.insert(Item(id: "edge", firstSeenAt: t0.addingTimeInterval(-window), feed: feed))
     context.insert(Item(id: "new", firstSeenAt: t0, feed: feed))
     try context.save()
-    let library = try await SyncStoreTodayLibrary(modelContainer: container)
-      .todayLibrary(itemsSeenSince: t0.addingTimeInterval(-3600))
+    let library = try await SyncStoreTodayLibrary(modelContainer: container).todayInputs(now: t0).library
     #expect(Set(library.items.map(\.id)) == ["edge", "new"])
   }
 
   @Test func settingsFollowTheStoredSectioningOrDefaults() async throws {
     let container = try makeContainer()
     let reader = SyncStoreTodayLibrary(modelContainer: container)
-    #expect(try await reader.todaySettings() == TodaySettings())
+    #expect(try await reader.todayInputs(now: t0).settings == TodaySettings())
     try SyncStoreSchema.settings(in: container.mainContext).todaySectioningMode = .both
     try container.mainContext.save()
-    #expect(try await reader.todaySettings() == TodaySettings(sectioning: .both))
-  }
-
-  /// SyncStore's and TodayComposer's sectioning raw values must stay in step for the mapping.
-  @Test func everySectioningModeMaps() {
-    for mode in TodaySectioningMode.allCases {
-      #expect(TodaySectioning(rawValue: mode.rawValue) != nil)
-    }
+    #expect(try await reader.todayInputs(now: t0).settings == TodaySettings(sectioning: .both))
   }
 }

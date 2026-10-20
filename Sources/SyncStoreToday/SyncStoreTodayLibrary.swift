@@ -10,21 +10,21 @@ import TodayComposer
 /// Mapping:
 /// - Feeds: id = `normalizedURL`, title = `customTitle` (if non-blank) else `title`. A feed filed
 ///   in several folders is shown under one: the lowest `sortOrder`, then folder id.
-/// - Items: only those whose `firstSeenAt` is at or after `cutoff` (see
-///   ``TodayLibraryProviding/todayLibrary(itemsSeenSince:)``). `isUnread` is
+/// - Items: only those whose `firstSeenAt` is at or after `now - window` (see
+///   ``TodayLibraryProviding/todayInputs(now:)``). `isUnread` is
 ///   `ReadState.isUnread` (explicit state and both mark-all-read watermarks). Hidden items are
 ///   left out entirely, so they never appear even when read items are shown.
 /// - Settings: sectioning from `Settings.todaySectioningMode`; window, caps and the read filter
 ///   are TodaySettings' defaults (Settings has no such fields yet). No Settings row = defaults.
 @ModelActor
 public actor SyncStoreTodayLibrary: TodayLibraryProviding {
-  public func todaySettings() throws -> TodaySettings {
-    let mode = try SyncStoreSchema.existingSettings(in: modelContext)?.todaySectioningMode
-      ?? Settings.defaultTodaySectioningMode
-    return TodaySettings(sectioning: TodaySectioning(rawValue: mode.rawValue) ?? .time)
-  }
+  /// Settings and library from one read of the store (the Settings row is fetched once).
+  public func todayInputs(now: Date) throws -> TodayInputs {
+    let stored = try SyncStoreSchema.existingSettings(in: modelContext)
+    let mode = stored?.todaySectioningMode ?? Settings.defaultTodaySectioningMode
+    let settings = TodaySettings(sectioning: TodaySectioning(rawValue: mode.rawValue) ?? .time)
+    let cutoff = now.addingTimeInterval(-settings.effectiveWindow)
 
-  public func todayLibrary(itemsSeenSince cutoff: Date) throws -> TodayLibrarySnapshot {
     let feeds = try modelContext.fetch(FetchDescriptor<Feed>())
     let folders = try modelContext.fetch(FetchDescriptor<Folder>())
     let items = try modelContext.fetch(
@@ -34,9 +34,8 @@ public actor SyncStoreTodayLibrary: TodayLibraryProviding {
       ? []
       : try modelContext.fetch(FetchDescriptor<ItemState>(predicate: #Predicate { ids.contains($0.itemID) }))
     let stateByID = Dictionary(states.map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
-    let settings = try SyncStoreSchema.existingSettings(in: modelContext)
 
-    return TodayLibrarySnapshot(
+    let library = TodayLibrarySnapshot(
       feeds: feeds.map(Self.todayFeed),
       folders: folders.map { TodayFolder(id: $0.id, name: $0.name) },
       items: items.compactMap { item in
@@ -47,8 +46,9 @@ public actor SyncStoreTodayLibrary: TodayLibraryProviding {
           id: item.id, feedID: feed.normalizedURL, title: item.title, summary: item.summary,
           published: item.published, updatedAt: item.updatedAt, firstSeenAt: item.firstSeenAt,
           imageURL: item.imageURL,
-          isUnread: ReadState.isUnread(item, state: state, settings: settings))
+          isUnread: ReadState.isUnread(item, state: state, settings: stored))
       })
+    return TodayInputs(settings: settings, library: library)
   }
 
   static func todayFeed(_ feed: Feed) -> TodayFeed {
