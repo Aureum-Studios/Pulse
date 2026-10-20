@@ -1,6 +1,7 @@
 import FeedFetching
 import Foundation
 import OPMLService
+import RefreshCoordinator
 import SwiftData
 import SyncStore
 import SyncStoreFeedFetching
@@ -30,15 +31,24 @@ public final class FirstRunLibrary {
   private let context: ModelContext
   private let client: FeedFetchingClient
   private let didChangeLibrary: @MainActor () -> Void
+  private let refresh: RefreshCoordinator?
 
   public init(
     context: ModelContext,
     client: FeedFetchingClient,
+    refresh: RefreshCoordinator? = nil,
     didChangeLibrary: @escaping @MainActor () -> Void = {}
   ) {
     self.context = context
     self.client = client
+    self.refresh = refresh
     self.didChangeLibrary = didChangeLibrary
+  }
+
+  /// AUR-74 (not implemented yet).
+  @discardableResult
+  public func onboardingDidFinish() async -> RefreshReport? {
+    nil
   }
 
   public func subscribe(_ url: URL) async throws {

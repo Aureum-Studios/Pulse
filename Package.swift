@@ -202,15 +202,22 @@ let package = Package(
             path: "Sources/Onboarding"
         ),
         // Production first-run actions (AUR-70): pasted/starter feed subscribe through FeedFetching
-        // into SyncStore, OPML import through SyncStoreOPML. Apple platforms only (SwiftData, FeedKit).
+        // into SyncStore, OPML import through SyncStoreOPML. AUR-74: one RefreshCoordinator pass
+        // when first run finishes with new feeds. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "OnboardingLibrary",
-            dependencies: ["FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML"],
+            dependencies: [
+                "FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML",
+                "RefreshCoordinator",
+            ],
             path: "Sources/OnboardingLibrary"
         ),
         .testTarget(
             name: "OnboardingLibraryTests",
-            dependencies: ["OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService"],
+            dependencies: [
+                "OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService", "RefreshCoordinator",
+                "FeedRefreshPipeline",
+            ],
             path: "Tests/OnboardingLibraryTests"
         ),
         // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
