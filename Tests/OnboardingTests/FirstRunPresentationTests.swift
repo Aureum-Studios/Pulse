@@ -205,35 +205,53 @@ struct UserDefaultsFirstRunCompletionStoreTests {
   }
 }
 
-// MARK: - AUR-74: the app refreshes new feeds when onboarding is dismissed
+// MARK: - AUR-74 / AUR-79: the app refreshes once when first run ends (dismissal or sync skip)
 
 @MainActor
 struct FirstRunPresentationFinishTests {
   @Test func dismissingAfterOnboardingCallsOnFinishedOnce() async {
-    var finished = 0
-    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished += 1 })
+    var finished: [FirstRunEnding] = []
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
     await presentation.resolve { true }
     presentation.model.skip()
-    #expect(finished == 0)  // not before "You're all set" was announced
+    #expect(finished.isEmpty)  // not before "You're all set" was announced
     presentation.didAnnounce(.finished)
     presentation.didAnnounce(.finished)
     #expect(presentation.phase == .dismissed)
-    #expect(finished == 1)
+    #expect(finished == [.onboardingDismissed])
   }
 
-  @Test func gateSkipDoesNotCallOnFinished() async {
-    var finished = 0
-    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished += 1 })
+  /// AUR-79: the gate skipped onboarding because sync already has a library: one call, so the app
+  /// refreshes the synced feeds (the launch refresh may have run before they arrived).
+  @Test func gateSkipCallsOnFinishedOnceForSyncedLibrary() async {
+    var finished: [FirstRunEnding] = []
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
     await presentation.resolve { false }
+    await presentation.resolve { false }
+    presentation.didAnnounce(.finished)
     #expect(presentation.phase == .dismissed)
-    #expect(finished == 0)
+    #expect(finished == [.skippedForSyncedLibrary])
   }
 
-  @Test func completedFirstRunNeverCallsOnFinished() {
-    var finished = 0
+  /// AUR-79: a skip answer that arrives after the timeout showed onboarding is ignored, so only
+  /// the dismissal ends first run.
+  @Test func lateGateSkipAfterTimeoutDoesNotCallOnFinished() async {
+    var finished: [FirstRunEnding] = []
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
+    let latch = Latch()
+    await presentation.resolve(timeout: .milliseconds(20)) { await latch.wait() }
+    latch.open(returning: false)
+    for _ in 0..<1_000 { await Task.yield() }
+    #expect(presentation.phase == .onboarding)
+    #expect(finished.isEmpty)
+  }
+
+  @Test func completedFirstRunNeverCallsOnFinished() async {
+    var finished: [FirstRunEnding] = []
     let presentation = FirstRunPresentation(
-      store: FakeCompletionStore(completed: true), onFinished: { finished += 1 })
+      store: FakeCompletionStore(completed: true), onFinished: { finished.append($0) })
+    await presentation.resolve { false }
     presentation.didAnnounce(.finished)
-    #expect(finished == 0)
+    #expect(finished.isEmpty)
   }
 }

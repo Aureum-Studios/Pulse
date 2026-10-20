@@ -222,4 +222,61 @@ struct FirstRunRefreshTests {
     #expect(try h.itemTitles(feed: synced) == ["Synced 1"])
     #expect(try h.itemTitles(feed: added) == ["Example 1"])
   }
+
+  // MARK: - AUR-79: onboarding skipped because sync already has a library
+
+  /// Tracer (AUR-79 AC): the gate skipped onboarding because sync delivered a library; nothing
+  /// was added locally, yet one `.firstRunFinished` pass stores the synced feeds' items.
+  @Test func syncedLibrarySkipRefreshesSyncedFeedsOnce() async throws {
+    let h = try Harness()
+    let synced = "https://synced.example/feed"
+    h.server.serve(synced, title: "Synced", guids: ["1", "2"])
+    h.container.mainContext.insert(Feed(normalizedURL: synced))
+    try h.container.mainContext.save()
+
+    await h.library.onboardingDidFinish(syncedLibrary: true)
+    await h.library.onboardingDidFinish(syncedLibrary: true)
+
+    #expect(h.refreshes.reports.count == 1)
+    let report = try #require(h.refreshes.reports.first)
+    #expect(report.trigger == .firstRunFinished)
+    #expect(report.succeeded == [synced])
+    #expect(h.server.requests(for: synced) == 1)
+    #expect(try h.itemTitles(feed: synced) == ["Synced 1", "Synced 2"])
+  }
+
+  /// AUR-79: a pass already running (the launch refresh) is joined, not duplicated.
+  @Test func syncedLibrarySkipJoinsRefreshInFlight() async throws {
+    let h = try Harness()
+    let synced = "https://synced.example/feed"
+    h.server.serve(synced, title: "Synced", guids: ["1"])
+    h.container.mainContext.insert(Feed(normalizedURL: synced))
+    try h.container.mainContext.save()
+    h.server.hold(synced)
+    let coordinator = h.coordinator
+    let launch = Task { await coordinator.refresh(.launch) }
+    var spins = 0
+    while h.server.waitingCount(synced) == 0, spins < 2000 {
+      spins += 1
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(h.server.waitingCount(synced) == 1)
+
+    let library = h.library
+    let skip = Task { await library.onboardingDidFinish(syncedLibrary: true) }
+    spins = 0
+    while await coordinator.batchWaiterCount < 2, spins < 2000 {
+      spins += 1
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(await coordinator.batchWaiterCount == 2)
+    h.server.release(synced)
+
+    _ = await launch.value
+    await skip.value
+    #expect(h.refreshes.reports.count == 1)
+    #expect(h.refreshes.reports.first?.succeeded == [synced])
+    #expect(h.server.requests(for: synced) == 1)  // no duplicate pass
+    #expect(try h.itemTitles(feed: synced) == ["Synced 1"])
+  }
 }
