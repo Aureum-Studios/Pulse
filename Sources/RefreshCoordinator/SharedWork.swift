@@ -26,7 +26,6 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
   private var continuations: [UUID: CheckedContinuation<Value?, Never>] = [:]
   private var cancelled = false
   private var starter: UUID?
-  private var starterLeft = false
   private var inheritor: UUID?
   /// Callers that left before the result; they get `nil` even if the result lands meanwhile.
   private var departed: Set<UUID> = []
@@ -65,7 +64,9 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
         let immediate: Value?? = lock.withLock {
           if departed.contains(ticket.id) { return .some(nil) }  // left: cancel handler ran first
           if let result { return .some(result) }
-          guard members.contains(ticket.id) else { return .some(nil) }  // already left
+          // Defensive: a ticket of this work that isn't departed is a member until the result
+          // lands, so this only catches a ticket from another `SharedWork`.
+          guard members.contains(ticket.id) else { return .some(nil) }
           continuations[ticket.id] = c
           return nil
         }
@@ -82,7 +83,7 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
   /// caller: the first to ask becomes the inheritor. Repeated calls give the same answer.
   func owesDuty(_ ticket: Ticket) -> Bool {
     lock.withLock {
-      guard starterLeft else { return ticket.id == starter }
+      guard let starter, departed.contains(starter) else { return ticket.id == starter }
       if inheritor == nil { inheritor = ticket.id }
       return ticket.id == inheritor
     }
@@ -100,7 +101,6 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
         // Late or repeated cancels (already finished / already left) leave no trace.
         guard result == nil, members.remove(id) != nil else { return (nil, nil) }
         departed.insert(id)
-        if id == starter { starterLeft = true }
         let c = continuations.removeValue(forKey: id)
         guard members.isEmpty else { return (c, nil) }
         cancelled = true
