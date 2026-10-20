@@ -55,6 +55,10 @@ let package = Package(
             targets: ["TodayComposer"]
         ),
         .library(
+            name: "WidgetBridge",
+            targets: ["WidgetBridge"]
+        ),
+        .library(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
         ),
@@ -180,6 +184,19 @@ let package = Package(
             name: "TodayComposer",
             dependencies: ["WebLink"],
             path: "Sources/TodayComposer"
+        ),
+        // Today widget snapshot (AUR-55): after a refresh, compose Today with TodayComposer, write a
+        // compact Codable snapshot to app-group storage and ask WidgetKit to reload. Storage and
+        // WidgetCenter sit behind protocols (`#if canImport` glue), so it builds and tests on Linux.
+        .target(
+            name: "WidgetBridge",
+            dependencies: ["TodayComposer", "WebLink"],
+            path: "Sources/WidgetBridge"
+        ),
+        .testTarget(
+            name: "WidgetBridgeTests",
+            dependencies: ["WidgetBridge", "TodayComposer"],
+            path: "Tests/WidgetBridgeTests"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
