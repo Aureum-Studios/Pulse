@@ -257,8 +257,8 @@ struct ReferenceOnlyRefetchTests {
     #expect(loader.state == .content(other))
   }
 
-  /// AUR-78 (mutant K09): a cancelled open already superseded by a newer open that is still loading
-  /// must not restore `settled` over that newer open's `.loading`.
+  /// AUR-78: a cancelled open that a newer, still-loading open has already superseded must not
+  /// restore `settled` over that newer open's `.loading`.
   @Test
   func cancelledOpenSupersededByANewerLoadingOpenDoesNotRestoreOverIt() async {
     let fetcher = GatedRefetcher()
@@ -279,7 +279,7 @@ struct ReferenceOnlyRefetchTests {
     await fetcher.finish(1, with: .success(contentB))
     guard await Self.waitUntil(loader, shows: .content(contentB)) else { return }
     await openB.value
-    #expect(await fetcher.requestedIDs == ["a", "b"])
+    #expect(await fetcher.requestedIDs == [refA.id, refB.id])
   }
 
   @Test
