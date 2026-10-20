@@ -60,18 +60,12 @@ public final class SyncStoreOPMLLibrary: OPMLLibraryStore {
   }
 
   public func insertFeedIfAbsent(_ feed: OPMLFeed) async throws -> OPMLInsertResult {
-    if try existingFeed(normalizedURL: feed.normalizedURL) != nil {
-      return .alreadyExists
-    }
-    context.insert(
-      Feed(
-        normalizedURL: feed.normalizedURL,
-        title: feed.title,
-        customTitle: feed.customTitle,
-        siteURL: feed.siteURL
-      )
-    )
-    try save()
+    let inserted = try FeedSubscriptions.insertFeedIfAbsent(
+      SubscribedFeed(
+        normalizedURL: feed.normalizedURL, title: feed.title, customTitle: feed.customTitle, siteURL: feed.siteURL),
+      in: context)
+    guard inserted else { return .alreadyExists }
+    saveCount += 1
     return .inserted
   }
 

@@ -71,6 +71,11 @@ let package = Package(
             name: "SyncStoreOPML",
             targets: ["SyncStoreOPML"]
         ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "OnboardingLibrary",
+            targets: ["OnboardingLibrary"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -80,6 +85,7 @@ let package = Package(
             name: "FeedFetching",
             dependencies: [
                 "FeedHealth",
+                "WebLink",
                 .product(name: "FeedKit", package: "FeedKit"),
             ],
             path: "Sources/FeedFetching"
@@ -134,8 +140,20 @@ let package = Package(
         // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "FeedRefreshPipeline",
-            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore", "SyncStoreFeedFetching"],
             path: "Sources/FeedRefreshPipeline"
+        ),
+        // The one FeedFetching → SyncStore mapping (AUR-70): feed format and subscribe metadata.
+        // Shared by refresh and first-run subscribe. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "SyncStoreFeedFetching",
+            dependencies: ["FeedFetching", "SyncStore"],
+            path: "Sources/SyncStoreFeedFetching"
+        ),
+        .testTarget(
+            name: "SyncStoreFeedFetchingTests",
+            dependencies: ["SyncStoreFeedFetching", "FeedFetching", "SyncStore"],
+            path: "Tests/SyncStoreFeedFetchingTests"
         ),
         // Onboarding starter pack (AUR-44): static bundled JSON behind a swappable
         // `StarterCatalogProviding` seam. Pure Foundation, builds and tests on Linux.
@@ -176,11 +194,24 @@ let package = Package(
             path: "Sources/ReaderPresentation"
         ),
         // First-run flow (AUR-42): welcome/sync copy, choice prominence, first-load progress.
-        // Pure Swift model; the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        // AUR-70: first-run presentation, choice routing, paste-URL validation (WebLink's rule).
+        // Pure Swift model; the SwiftUI views are behind `#if canImport(SwiftUI)`, so it tests on Linux.
         .target(
             name: "Onboarding",
-            dependencies: ["StarterCatalog"],
+            dependencies: ["StarterCatalog", "WebLink"],
             path: "Sources/Onboarding"
+        ),
+        // Production first-run actions (AUR-70): pasted/starter feed subscribe through FeedFetching
+        // into SyncStore, OPML import through SyncStoreOPML. Apple platforms only (SwiftData, FeedKit).
+        .target(
+            name: "OnboardingLibrary",
+            dependencies: ["FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML"],
+            path: "Sources/OnboardingLibrary"
+        ),
+        .testTarget(
+            name: "OnboardingLibraryTests",
+            dependencies: ["OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService"],
+            path: "Tests/OnboardingLibraryTests"
         ),
         // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
         // your data" copy. No in-memory fallback. Pure Swift model; the SwiftUI view is behind

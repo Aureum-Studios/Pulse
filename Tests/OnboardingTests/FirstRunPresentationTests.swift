@@ -1,0 +1,206 @@
+import Foundation
+import Testing
+@testable import Onboarding
+
+@MainActor
+private final class FakeCompletionStore: FirstRunCompletionStoring {
+  var isCompleted: Bool
+  private(set) var markCount = 0
+  init(completed: Bool = false) { isCompleted = completed }
+  func markCompleted() {
+    isCompleted = true
+    markCount += 1
+  }
+}
+
+/// Parks the gate until the test opens it.
+@MainActor
+private final class Latch {
+  private var continuation: CheckedContinuation<Bool, Never>?
+  private(set) var waiters = 0
+
+  func wait() async -> Bool {
+    waiters += 1
+    return await withCheckedContinuation { continuation = $0 }
+  }
+
+  func open(returning value: Bool) {
+    continuation?.resume(returning: value)
+    continuation = nil
+  }
+
+  func untilWaiting(sourceLocation: SourceLocation = #_sourceLocation) async {
+    for _ in 0..<10_000 where continuation == nil { await Task.yield() }
+    if continuation == nil { Issue.record("nothing reached the gate", sourceLocation: sourceLocation) }
+  }
+}
+
+// MARK: - AUR-70: present on first launch when the gate allows; dismiss after "You're all set"
+
+@MainActor
+struct FirstRunPresentationTests {
+  @Test func firstLaunchDecidesBeforeShowingAnything() {
+    let presentation = FirstRunPresentation(store: FakeCompletionStore())
+    #expect(presentation.phase == .deciding)
+  }
+
+  @Test func completedFirstRunIsDismissedWithoutAskingTheGate() async {
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(completed: true))
+    #expect(presentation.phase == .dismissed)
+    var asked = false
+    await presentation.resolve { asked = true; return true }
+    #expect(!asked)
+    #expect(presentation.phase == .dismissed)
+  }
+
+  @Test func gateShowShowsOnboarding() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    await presentation.resolve { true }
+    #expect(presentation.phase == .onboarding)
+    #expect(!store.isCompleted)
+  }
+
+  @Test func gateSkipDismissesAndRemembersFirstRunIsDone() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    await presentation.resolve { false }
+    #expect(presentation.phase == .dismissed)
+    #expect(store.isCompleted)
+  }
+
+  @Test func resolvesOnceEvenIfAskedAgain() async {
+    let presentation = FirstRunPresentation(store: FakeCompletionStore())
+    var asks = 0
+    await presentation.resolve { asks += 1; return true }
+    await presentation.resolve { asks += 1; return false }
+    #expect(asks == 1)
+    #expect(presentation.phase == .onboarding)
+  }
+
+  // MARK: r1 B2: the decision is capped; a slow sync round shows onboarding
+
+  @Test func decisionTimeoutIsTenSeconds() {
+    #expect(FirstRunPresentation.decisionTimeout == .seconds(10))
+  }
+
+  @Test func slowGateTimesOutIntoOnboarding() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    let latch = Latch()
+    await presentation.resolve(timeout: .milliseconds(20)) { await latch.wait() }
+    #expect(presentation.phase == .onboarding)
+    #expect(!store.isCompleted)
+    latch.open(returning: false)
+  }
+
+  /// F05: the gate's late answer must not override the timeout's decision.
+  @Test func lateGateAnswerAfterTimeoutIsIgnored() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    let latch = Latch()
+    var gateCancelled = false
+    await presentation.resolve(timeout: .milliseconds(20)) {
+      let show = await latch.wait()
+      gateCancelled = Task.isCancelled
+      return show
+    }
+    latch.open(returning: false)
+    for _ in 0..<1_000 { await Task.yield() }
+    #expect(presentation.phase == .onboarding)
+    #expect(!store.isCompleted)
+    // The shared sync round isn't cancelled (cancelling would fail it for every joiner).
+    #expect(!gateCancelled)
+  }
+
+  @Test func fastGateWinsOverTheTimeout() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    await presentation.resolve(timeout: .milliseconds(50)) { false }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(presentation.phase == .dismissed)
+    #expect(store.isCompleted)
+  }
+
+  /// F06: a second resolve while the first is still waiting doesn't ask the gate again.
+  @Test func concurrentResolveAsksTheGateOnce() async {
+    let presentation = FirstRunPresentation(store: FakeCompletionStore())
+    let latch = Latch()
+    let first = Task { await presentation.resolve { await latch.wait() } }
+    await latch.untilWaiting()
+    await presentation.resolve { false }
+    #expect(presentation.phase == .deciding)
+    latch.open(returning: true)
+    await first.value
+    #expect(latch.waiters == 1)
+    #expect(presentation.phase == .onboarding)
+  }
+
+  @Test func finishingAloneDoesNotDismiss() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    await presentation.resolve { true }
+    presentation.model.skip()
+    #expect(presentation.model.step == .finished)
+    // The view is still mounted: "You're all set" hasn't been posted yet.
+    #expect(presentation.phase == .onboarding)
+    #expect(!store.isCompleted)
+  }
+
+  @Test func dismissesOnlyAfterTheFinishedAnnouncementPosted() async {
+    let store = FakeCompletionStore()
+    let presentation = FirstRunPresentation(store: store)
+    await presentation.resolve { true }
+    presentation.didAnnounce(.welcome)
+    #expect(presentation.phase == .onboarding)
+    presentation.model.skip()
+    presentation.didAnnounce(.finished)
+    #expect(presentation.phase == .dismissed)
+    #expect(store.isCompleted)
+    #expect(store.markCount == 1)
+  }
+
+  @Test func staleFinishedAnnouncementDoesNotDismiss() async {
+    // An announcement callback for `.finished` that doesn't match the model is ignored.
+    let presentation = FirstRunPresentation(store: FakeCompletionStore())
+    await presentation.resolve { true }
+    presentation.didAnnounce(.finished)
+    #expect(presentation.phase == .onboarding)
+  }
+
+  @Test func announcementsWhileDecidingAreIgnored() {
+    let presentation = FirstRunPresentation(store: FakeCompletionStore())
+    presentation.model.skip()
+    presentation.didAnnounce(.finished)
+    #expect(presentation.phase == .deciding)
+  }
+}
+
+// MARK: - Completion store
+
+@MainActor
+struct UserDefaultsFirstRunCompletionStoreTests {
+  @Test func persistsCompletion() throws {
+    let suite = "aur70.firstRun.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = UserDefaultsFirstRunCompletionStore(defaults: defaults)
+    #expect(!store.isCompleted)
+    store.markCompleted()
+    #expect(UserDefaultsFirstRunCompletionStore(defaults: defaults).isCompleted)
+  }
+
+  @Test func resetClearsCompletion() throws {
+    let suite = "aur70.firstRun.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = UserDefaultsFirstRunCompletionStore(defaults: defaults)
+    store.markCompleted()
+    store.reset()
+    #expect(!store.isCompleted)
+  }
+
+  @Test func keyIsStable() {
+    #expect(UserDefaultsFirstRunCompletionStore.key == "onboarding.firstRunCompleted")
+  }
+}
