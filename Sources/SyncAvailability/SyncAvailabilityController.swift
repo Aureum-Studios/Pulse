@@ -51,12 +51,17 @@ public final class SyncAvailabilityController {
     persist()
   }
 
-  @ObservationIgnored private let accountStatusProvider: any CloudAccountStatusProviding
-  @ObservationIgnored private let engine: any SyncRoundRunning
+  @ObservationIgnored private var accountStatusProvider: any CloudAccountStatusProviding
+  @ObservationIgnored private var engine: any SyncRoundRunning
   @ObservationIgnored private let persistence: any SyncAvailabilityPersisting
   @ObservationIgnored private let now: @Sendable () -> Date
-  /// Set by the host when sync must stay off for this session (AUR-69).
-  public let disabledReason: SyncDisabledReason?
+  /// Set by the host when sync must stay off (AUR-69); cleared once
+  /// ``recoverDisabledSession`` fixes the problem (AUR-76).
+  public private(set) var disabledReason: SyncDisabledReason?
+  /// Re-attempts what disabled sync (AUR-76), e.g. saving the device sync ID; throws while it's
+  /// still broken. Called once per trigger (``retryDisabledSync()``, ``refreshAccountStatus()``,
+  /// ``syncNow()``), never in a loop.
+  @ObservationIgnored private let recoverDisabledSession: (@MainActor () throws -> RecoveredSyncSession)?
 
   /// The engine reported the network unreachable although the reachability monitor did not.
   /// Cleared by the next reachability update or ``syncNow()``.
@@ -77,9 +82,11 @@ public final class SyncAvailabilityController {
     persistence: any SyncAvailabilityPersisting = InMemorySyncAvailabilityPersistence(),
     isNetworkReachable: Bool = true,
     disabledReason: SyncDisabledReason? = nil,
+    recoverDisabledSession: (@MainActor () throws -> RecoveredSyncSession)? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.disabledReason = disabledReason
+    self.recoverDisabledSession = recoverDisabledSession
     self.accountStatusProvider = accountStatusProvider
     self.engine = engine
     self.persistence = persistence
@@ -100,8 +107,10 @@ public final class SyncAvailabilityController {
     await refreshAccountStatus()
   }
 
-  /// Call at launch, on `CKAccountChanged`, and when returning to the foreground.
+  /// Call at launch, on `CKAccountChanged`, and when returning to the foreground. A disabled
+  /// session first retries what disabled it (AUR-76).
   public func refreshAccountStatus() async {
+    recoverIfDisabled()
     let latest = await accountStatusProvider.accountStatus()
     await apply(accountStatus: latest)
   }
@@ -149,8 +158,8 @@ public final class SyncAvailabilityController {
   /// Call after saving local edits. Captures them in the engine (local-only, always works) and
   /// syncs now if possible; otherwise they stay pending until sync resumes.
   public func localChangesDidOccur() async {
-    // A disabled session must not stamp edits (e.g. with a throwaway device ID); the next
-    // healthy launch captures them from the store.
+    // A disabled session must not stamp edits (e.g. with a throwaway device ID); the first round
+    // after recovery (AUR-76) or the next healthy launch captures them from the store.
     guard disabledReason == nil else { return }
     do {
       try engine.captureLocalChanges()
@@ -161,8 +170,16 @@ public final class SyncAvailabilityController {
     await syncIfPossible()
   }
 
+  /// Try Again for a session the host disabled (AUR-76): one attempt to fix it, then, if that
+  /// worked, the same account check and round as at launch. No-op when sync isn't disabled.
+  public func retryDisabledSync() async {
+    guard disabledReason != nil else { return }
+    await refreshAccountStatus()
+  }
+
   /// Explicit retry (pull-to-refresh, foreground, timer).
   public func syncNow() async {
+    recoverIfDisabled()
     transportReportedOffline = false
     recomputeState()
     await syncIfPossible()
@@ -186,6 +203,22 @@ public final class SyncAvailabilityController {
     for await reachable in updates {
       await setNetworkReachable(reachable)
     }
+  }
+
+  // MARK: - Disabled-session recovery (AUR-76)
+
+  /// One attempt; on failure the session stays disabled until the next trigger.
+  private func recoverIfDisabled() {
+    guard disabledReason != nil, let recoverDisabledSession else { return }
+    guard let session = try? recoverDisabledSession() else { return }
+    engine = session.engine
+    accountStatusProvider = session.accountStatusProvider
+    // Resolve the account against the new provider as at launch, not as a transition from the
+    // placeholder status the disabled session used.
+    accountStatus = nil
+    disabledReason = nil
+    refreshPendingCount()
+    recomputeState()
   }
 
   // MARK: - Account handling

@@ -18,10 +18,17 @@ public struct LocalOnlyNoticeBanner: View {
         Image(systemName: "icloud.slash")
           .foregroundStyle(.secondary)
           .accessibilityHidden(true)
-        Text(notice.text)
-          .font(.footnote)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(notice.text)
+            .font(.footnote)
+            .fixedSize(horizontal: false, vertical: true)
+          if let retryTitle = notice.retryTitle {
+            Button(retryTitle, action: retry)
+              .font(.footnote.weight(.semibold))
+              .buttonStyle(.borderless)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         Button("Dismiss notice", systemImage: "xmark", action: dismiss)
           .labelStyle(.iconOnly)
           .buttonStyle(.borderless)
@@ -39,6 +46,11 @@ public struct LocalOnlyNoticeBanner: View {
       .accessibilityAction(named: Text("Dismiss notice"), dismiss)
       .transition(.move(edge: .top).combined(with: .opacity))
     }
+  }
+
+  /// AUR-76: re-attempts what turned sync off; the notice goes away once sync is back on.
+  private func retry() {
+    Task { await controller.retryDisabledSync() }
   }
 
   private func dismiss() {

@@ -24,9 +24,10 @@ final class SyncComposition {
     #endif
   }
 
-  /// Placeholder for a session without a persisted device ID. Such a session is always
-  /// `.deviceIdentityUnavailable`, and a disabled controller never captures or syncs, so this value
-  /// is never written into stamps or synced registers.
+  /// Placeholder for a session without a persisted device ID. Such a session is
+  /// `.deviceIdentityUnavailable` until a retry saves the ID and swaps in a real engine (AUR-76);
+  /// a disabled controller never captures or syncs, so this value is never written into stamps or
+  /// synced registers.
   static let inertDeviceID = "pulse.inert-device-id"
 
   /// Throws when the library store can't be opened; the app then shows the data-load error
@@ -37,48 +38,68 @@ final class SyncComposition {
 
     modelContainer = try StoreOpener.openStore(logger: logger)
 
-    var deviceID: String?
-    do {
-      deviceID = try DeviceIdentityStore(directory: supportDirectory).loadOrCreate()
-    } catch {
-      logger.error("Device sync ID couldn't be persisted; sync off this session: \(error, privacy: .private)")
-    }
-
-    let disabledReason: SyncDisabledReason? = deviceID == nil ? .deviceIdentityUnavailable : nil
-
     var arguments: [String] = []
     #if DEBUG
       arguments = ProcessInfo.processInfo.arguments
     #endif
     let source = CloudAccountSource.resolve(cloudKitEntitled: Self.cloudKitEntitled, arguments: arguments)
 
+    // Loads (or creates and saves) the device ID, then builds the session that uses it. Run at
+    // launch and, while it fails, again on Try Again / foreground / account change (AUR-76).
+    let identity = DeviceIdentityStore(directory: supportDirectory)
+    let container = modelContainer
+    let makeSession: @MainActor () throws -> RecoveredSyncSession = {
+      do {
+        return Self.session(deviceID: try identity.loadOrCreate(), source: source, container: container)
+      } catch {
+        logger.error("Device sync ID couldn't be persisted; sync off until a retry saves it: \(error, privacy: .private)")
+        throw error
+      }
+    }
+
+    let session: RecoveredSyncSession
+    let disabledReason: SyncDisabledReason?
+    if let healthy = try? makeSession() {
+      session = healthy
+      disabledReason = nil
+    } else {
+      session = RecoveredSyncSession(
+        engine: SyncEngine(
+          context: modelContainer.mainContext, transport: UnavailableSyncTransport(), deviceID: Self.inertDeviceID),
+        accountStatusProvider: FixedCloudAccountStatusProvider(.couldNotDetermine)
+      )
+      disabledReason = .deviceIdentityUnavailable
+    }
+
+    controller = SyncAvailabilityController(
+      accountStatusProvider: session.accountStatusProvider,
+      engine: session.engine,
+      persistence: JSONFileSyncAvailabilityPersistence(fileURL: supportDirectory.appending(path: "availability.json")),
+      disabledReason: disabledReason,
+      recoverDisabledSession: makeSession
+    )
+    lifecycle = SyncLifecycle(controller: controller)
+  }
+
+  /// Engine and account source for a session with a persisted device ID.
+  private static func session(
+    deviceID: String, source: CloudAccountSource, container: ModelContainer
+  ) -> RecoveredSyncSession {
     let accountProvider: any CloudAccountStatusProviding
     let transport: any SyncTransport
     switch source {
-    case .cloudKit where disabledReason == nil:
+    case .cloudKit:
       accountProvider = CloudKitAccountStatusProvider()
       transport = CloudKitSyncTransport(container: .default())
-    case .cloudKit:
-      accountProvider = FixedCloudAccountStatusProvider(.couldNotDetermine)
-      transport = UnavailableSyncTransport()
     case .fixed(let status):
       // Never touches CKContainer. A fixed status is never `.available`, so no round runs.
       accountProvider = FixedCloudAccountStatusProvider(status)
       transport = UnavailableSyncTransport()
     }
-
-    let engine = SyncEngine(
-      context: modelContainer.mainContext,
-      transport: transport,
-      deviceID: deviceID ?? Self.inertDeviceID
+    return RecoveredSyncSession(
+      engine: SyncEngine(context: container.mainContext, transport: transport, deviceID: deviceID),
+      accountStatusProvider: accountProvider
     )
-    controller = SyncAvailabilityController(
-      accountStatusProvider: accountProvider,
-      engine: engine,
-      persistence: JSONFileSyncAvailabilityPersistence(fileURL: supportDirectory.appending(path: "availability.json")),
-      disabledReason: disabledReason
-    )
-    lifecycle = SyncLifecycle(controller: controller)
   }
 }
 

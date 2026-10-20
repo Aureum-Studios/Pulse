@@ -44,11 +44,15 @@ struct PulseApp: App {
           .modelContainer(session.sync.modelContainer)
       }
     }
-    #if os(iOS)
-      .onChange(of: scenePhase) { _, phase in
-        if phase == .background { loader.session?.refresh.scheduleNextBackgroundRefresh() }
+    .onChange(of: scenePhase) { _, phase in
+      // AUR-76: coming back to the foreground retries a sync-ID save that failed. No-op otherwise.
+      if phase == .active, let sync = loader.session?.sync {
+        Task { await sync.controller.retryDisabledSync() }
       }
-    #endif
+      #if os(iOS)
+        if phase == .background { loader.session?.refresh.scheduleNextBackgroundRefresh() }
+      #endif
+    }
     #if os(macOS)
     Settings {
       LibraryGate(loader) { session in

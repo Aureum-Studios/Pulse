@@ -58,7 +58,7 @@ public struct SyncStatusSummary: Sendable, Equatable {
       case .localStoreUnavailable:
         return "Pulse couldn't open your library on this device. Sync is off until Pulse can open your library."
       case .deviceIdentityUnavailable:
-        return "Sync is off until Pulse restarts because it couldn't save this device's sync ID. Your library stays on this device."
+        return "Sync is off because Pulse couldn't save this device's sync ID. Your library stays on this device, and Pulse will try again automatically."
       }
     }
   }
