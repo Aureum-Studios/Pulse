@@ -6,7 +6,7 @@ struct LocalOnlyModeNoticeTests {
   @Test
   func noticeSubsetIsExactlyTheLocalOnlyMessages() {
     let produced = Set(SyncStatusSummary.Message.allCases.filter { LocalOnlyModeNotice(message: $0) != nil })
-    #expect(produced == [.neverSignedIn, .signedOut, .restricted, .localStoreUnavailable, .deviceIdentityUnavailable])
+    #expect(produced == [.neverSignedIn, .signedOut, .restricted, .deviceIdentityUnavailable])
     #expect(produced == LocalOnlyModeNotice.messages)
   }
 

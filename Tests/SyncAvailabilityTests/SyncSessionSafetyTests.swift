@@ -17,7 +17,7 @@ private final class CountingEngine: SyncRoundRunning {
 
 @MainActor
 struct DisabledSyncSessionTests {
-  @Test(arguments: [SyncDisabledReason.localStoreUnavailable, .deviceIdentityUnavailable])
+  @Test(arguments: [SyncDisabledReason.deviceIdentityUnavailable])
   func disabledSessionNeverSyncsOrCapturesAndSurfacesTheReason(_ reason: SyncDisabledReason) async {
     let engine = CountingEngine()
     let controller = SyncAvailabilityController(
@@ -49,13 +49,23 @@ struct DisabledSyncSessionTests {
 
   @Test
   func disabledMessagesSayWhatHappensToTheUsersData() {
-    let store = SyncStatusSummary.Message.localStoreUnavailable.defaultText
-    #expect(store.contains("won't be saved"))
-    #expect(store.contains("Sync is off"))
     let identity = SyncStatusSummary.Message.deviceIdentityUnavailable.defaultText
     #expect(identity.contains("Sync is off"))
     #expect(identity.contains("stays on this device"))
-    #expect(LocalOnlyModeNotice.messages.isSuperset(of: [.localStoreUnavailable, .deviceIdentityUnavailable]))
+    #expect(LocalOnlyModeNotice.messages.contains(.deviceIdentityUnavailable))
+  }
+
+  /// AUR-72: the retained (persisted) message must not describe the removed temporary store.
+  @Test
+  func retiredLocalStoreMessageDoesNotClaimATemporaryStore() {
+    let store = SyncStatusSummary.Message.localStoreUnavailable.defaultText
+    #expect(!store.contains("won't be saved"))
+    #expect(!store.localizedCaseInsensitiveContains("temporary"))
+    // Never tells the user to restart the app (Osniel, AUR-72).
+    for word in ["relaunch", "quit", "restart"] {
+      #expect(!store.localizedCaseInsensitiveContains(word))
+    }
+    #expect(LocalOnlyModeNotice(message: .localStoreUnavailable) == nil)
   }
 }
 
