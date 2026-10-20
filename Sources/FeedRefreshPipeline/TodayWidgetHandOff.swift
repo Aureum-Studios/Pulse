@@ -3,9 +3,6 @@ import SwiftData
 import SyncStoreToday
 import TodayComposer
 import WidgetBridge
-#if canImport(os)
-import os
-#endif
 
 // AUR-55: the post-refresh widget hand-off (`PostRefreshStep`'s third step) is the WidgetBridge:
 // compose Today from the store the refresh just wrote, write the snapshot to the app group, reload.
@@ -28,20 +25,16 @@ extension FeedRefreshPipeline {
   }
 
   #if canImport(WidgetKit)
-  /// What the app passes as `PostRefreshDependencies.widgets`: the bridge over the app-group file
-  /// store (``PulseAppGroup/identifier``) and `WidgetCenter`. When this process can't reach the
-  /// app group (no entitlement), it logs and returns `NoWidgetBridge`; refresh is unaffected.
+  /// The bridge over the app-group file store (``PulseAppGroup/identifier``) and `WidgetCenter`, or
+  /// nil when this process can't reach the app group. That nil is only a backstop: on macOS
+  /// `containerURL` returns a URL even without the entitlement, so whether to build this at all is
+  /// the app's decision (the `PULSE_APP_GROUP` compilation condition, `RefreshEnvironment`).
   public static func appWidgetBridge(
     container: ModelContainer, appGroup: String = PulseAppGroup.identifier
-  ) -> any WidgetBridging {
-    guard let store = FileWidgetSnapshotStore.appGroup(appGroup) else {
-      #if canImport(os)
-      Logger(subsystem: "studios.aureum.pulse", category: "widgets").error(
-        "App group \(appGroup, privacy: .public) unavailable; the Today widget snapshot is not written")
-      #endif
-      return NoWidgetBridge()
+  ) -> (any WidgetBridging)? {
+    FileWidgetSnapshotStore.appGroup(appGroup).map {
+      todayWidgetBridge(container: container, store: $0, reloader: WidgetCenterTimelineReloader())
     }
-    return todayWidgetBridge(container: container, store: store, reloader: WidgetCenterTimelineReloader())
   }
   #endif
 }
