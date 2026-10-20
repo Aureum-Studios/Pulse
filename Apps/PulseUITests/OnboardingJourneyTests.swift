@@ -58,9 +58,22 @@ final class OnboardingJourneyTests: XCTestCase {
 
   /// Progress shows, then onboarding finishes and hands over to the app.
   private func assertProgressThenHome(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(element(app, ID.progress).waitForExistence(timeout: timeout), "no progress", file: file, line: line)
+    if !element(app, ID.progress).waitForExistence(timeout: timeout) {
+      attachHierarchy(app)
+      XCTFail("no progress", file: file, line: line)
+    }
     XCTAssertTrue(element(app, ID.home).waitForExistence(timeout: timeout), "app not shown", file: file, line: line)
     XCTAssertFalse(element(app, ID.root).exists, "onboarding still shown", file: file, line: line)
+  }
+
+  private func attachHierarchy(_ app: XCUIApplication) {
+    let attachment = XCTAttachment(string: app.debugDescription)
+    attachment.name = "hierarchy"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
   }
 
   // MARK: - Skip; first run is remembered

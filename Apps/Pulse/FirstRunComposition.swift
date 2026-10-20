@@ -73,7 +73,8 @@ final class FirstRunComposition {
       }
       return OnboardingActions(
         loadStarterCatalog: { try await BundledStarterCatalogProvider().loadCatalog() },
-        subscribe: { _ in try await work(.milliseconds(800)) },
+        // Long enough for UI tests to observe progress after a sheet's dismiss animation.
+        subscribe: { _ in try await work(.milliseconds(1500)) },
         importOPML: { _ in try await work(.milliseconds(1500)) },
         pickOPML: { .success(Data("<opml version=\"2.0\"/>".utf8)) })
     #else
