@@ -11,3 +11,15 @@ public enum OnboardingAccessibilityID {
     "onboarding.choice.\(choice.rawValue)"
   }
 }
+
+extension OnboardingAccessibilityID {
+  public static let sheetCancel = "onboarding.sheet.cancel"
+  public static let starterConfirm = "onboarding.starter.confirm"
+  public static let pasteField = "onboarding.pasteURL.field"
+  public static let pasteAdd = "onboarding.pasteURL.add"
+  public static let pasteError = "onboarding.pasteURL.error"
+
+  public static func starterCategory(_ id: String) -> String {
+    "onboarding.starter.category.\(id)"
+  }
+}

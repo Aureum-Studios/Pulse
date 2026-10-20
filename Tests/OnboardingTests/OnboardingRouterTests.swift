@@ -243,3 +243,14 @@ struct OnboardingRouterTests {
     #expect(!router.isImportingOPML)
   }
 }
+
+struct OnboardingRoutingCopyTests {
+  @Test func copyIsExact() {
+    #expect(OnboardingCopy.cancelTitle == "Cancel")
+    #expect(OnboardingCopy.starterTitle == "Starter topics")
+    #expect(OnboardingCopy.starterConfirmTitle == "Add feeds")
+    #expect(OnboardingCopy.starterLoadFailed == "Couldn’t load starter topics.")
+    #expect(OnboardingCopy.pasteURLPlaceholder == "Site or feed address")
+    #expect(OnboardingCopy.pasteURLAddTitle == "Add")
+  }
+}
