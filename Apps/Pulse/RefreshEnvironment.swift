@@ -11,7 +11,8 @@ import SyncStore
 ///   runner to it, and the next request is submitted at launch and when the app goes to the
 ///   background.
 /// - macOS: system background activity, plus the in-window timer (`PeriodicRefreshLoop`).
-/// - Launch and pull-to-refresh are driven from `ContentView`.
+/// - Launch refresh starts here in `init`, once per session (not per window); pull-to-refresh
+///   comes from `ShellScreen`'s feed screens (`.refreshable`).
 @MainActor
 final class RefreshEnvironment {
   nonisolated static let intervalKey = "refreshInterval"

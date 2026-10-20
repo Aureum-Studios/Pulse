@@ -68,7 +68,6 @@ public struct AppShellView<Content: View, Detail: View>: View {
         }
         .tabItem { Label(tab.title, systemImage: tab.systemImage) }
         .tag(tab)
-        .accessibilityIdentifier(tab.accessibilityID)
       }
     }
   }
@@ -90,7 +89,7 @@ public struct AppShellView<Content: View, Detail: View>: View {
               NavigationLink(value: item) {
                 Label(item.title(folders: folders), systemImage: item.systemImage)
               }
-              .accessibilityIdentifier("shell.sidebar.\(item.accessibilityID)")
+              .accessibilityIdentifier(item.sidebarAccessibilityID)
             }
           }
         }
@@ -98,7 +97,8 @@ public struct AppShellView<Content: View, Detail: View>: View {
       .navigationTitle(ShellCopy.appTitle)
       .navigationSplitViewColumnWidth(min: 180, ideal: 220)
     } content: {
-      content(navigation.sidebarSelection ?? .today)
+      // Note: no NavigationStack here yet; AUR-49/50 add one before anything pushes in this column.
+      content(navigation.splitDestination)
         .navigationSplitViewColumnWidth(min: 260, ideal: 340)
     } detail: {
       detail()

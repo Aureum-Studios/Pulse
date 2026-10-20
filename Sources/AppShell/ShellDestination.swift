@@ -17,25 +17,12 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
     }
   }
 
+  /// The root screen's title, except Following: the tab is "Following", its root row "All Following".
   public var title: String {
-    switch self {
-    case .today: ShellCopy.today
-    case .following: ShellCopy.following
-    case .saved: ShellCopy.saved
-    case .settings: ShellCopy.settings
-    }
+    self == .following ? ShellCopy.following : root.title(folders: [])
   }
 
-  public var systemImage: String {
-    switch self {
-    case .today: "newspaper"
-    case .following: "square.stack"
-    case .saved: "bookmark"
-    case .settings: "gear"
-    }
-  }
-
-  public var accessibilityID: String { "shell.tab.\(rawValue)" }
+  public var systemImage: String { root.systemImage }
 }
 
 /// Every screen the shell can show. The one model behind both layouts: a tab is
@@ -48,9 +35,12 @@ public enum ShellDestination: Hashable, Sendable {
   case following
   /// A folder (`SyncStore.Folder.id`).
   case folder(id: String)
-  /// Saved tab root on iPhone (Starred / Read Later). Shows as Starred in the sidebar.
+  /// The Saved area as a whole (iPhone Saved tab root listing Starred and Read Later): the umbrella,
+  /// not SyncStore's `isSavedForLater`. Its sidebar row is the area's first (`ShellSidebar.row(for:)`).
   case saved
+  /// Starred items (SyncStore `ItemState.isStarred`).
   case starred
+  /// Read Later: SyncStore `ItemState.isSavedForLater`.
   case readLater
   case settings
 
@@ -87,18 +77,26 @@ public enum ShellDestination: Hashable, Sendable {
     }
   }
 
-  /// UI-test identifier. Never spoken, so not localized.
-  public var accessibilityID: String {
+  /// Stable name inside identifiers (`folder.<id>` for folders).
+  public var accessibilityName: String {
     switch self {
-    case .today: "shell.destination.today"
-    case .following: "shell.destination.following"
-    case .folder(let id): "shell.destination.folder.\(id)"
-    case .saved: "shell.destination.saved"
-    case .starred: "shell.destination.starred"
-    case .readLater: "shell.destination.readLater"
-    case .settings: "shell.destination.settings"
+    case .today: "today"
+    case .following: "following"
+    case .folder(let id): "folder.\(id)"
+    case .saved: "saved"
+    case .starred: "starred"
+    case .readLater: "readLater"
+    case .settings: "settings"
     }
   }
+
+  // UI-test identifiers, one prefix per role. Never spoken, so not localized.
+  /// The screen.
+  public var accessibilityID: String { "shell.destination.\(accessibilityName)" }
+  /// Its sidebar row.
+  public var sidebarAccessibilityID: String { "shell.sidebar.\(accessibilityName)" }
+  /// A link to it from another screen (iPhone Saved list).
+  public var linkAccessibilityID: String { "shell.link.\(accessibilityName)" }
 }
 
 /// A folder row, mapped by the app from `SyncStore.Folder` so this module stays free of SwiftData.

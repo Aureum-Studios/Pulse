@@ -11,14 +11,15 @@ struct ContentView: View {
   let refresh: RefreshEnvironment
   /// Per window, so each Mac window / iPad scene keeps its own place.
   @State private var navigation = ShellNavigation()
-  @Query(sort: [SortDescriptor(\Folder.sortOrder), SortDescriptor(\Folder.name)]) private var folders: [Folder]
+  /// Unsorted: `ShellSidebar` owns the folder order.
+  @Query private var folders: [Folder]
   #if os(macOS)
   /// Read-only here; restarts the window timer when Settings changes the interval.
   @AppStorage(RefreshEnvironment.intervalKey) private var interval: RefreshInterval = .hourly
   #endif
 
   var body: some View {
-    let shellFolders = folders.map { ShellFolder(id: $0.id, name: $0.name, sortOrder: $0.sortOrder) }
+    let shellFolders = folders.map(ShellFolder.init)
     AppShellView(navigation: navigation, folders: shellFolders) { destination in
       ShellScreen(destination: destination, folders: shellFolders, refresh: refresh)
     } detail: {
@@ -33,5 +34,12 @@ struct ContentView: View {
       await refresh.windowTimerLoop().run()
     }
     #endif
+  }
+}
+
+extension ShellFolder {
+  /// The shell's copy of a library folder (AppShell stays free of SwiftData).
+  init(_ folder: Folder) {
+    self.init(id: folder.id, name: folder.name, sortOrder: folder.sortOrder)
   }
 }

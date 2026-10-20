@@ -1,3 +1,5 @@
+import Foundation
+
 /// One sidebar section: a tab's title over its rows.
 public struct ShellSidebarSection: Hashable, Identifiable, Sendable {
   public let tab: ShellTab
@@ -6,19 +8,41 @@ public struct ShellSidebarSection: Hashable, Identifiable, Sendable {
 }
 
 /// iPad/Mac sidebar (AUR-47): Today; Following (all, then folders); Saved (Starred, Read Later);
-/// Settings.
+/// Settings. `items(for:folders:)` is the one source for each area's rows: the sidebar, the iPhone
+/// Saved list and `row(for:)` all read it.
 public enum ShellSidebar {
   public static func sections(folders: [ShellFolder]) -> [ShellSidebarSection] {
-    let sorted = folders.sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
-    return ShellTab.allCases.map { tab in
-      let items: [ShellDestination] =
-        switch tab {
-        case .today: [.today]
-        case .following: [.following] + sorted.map { .folder(id: $0.id) }
-        case .saved: [.starred, .readLater]
-        case .settings: [.settings]
-        }
-      return ShellSidebarSection(tab: tab, items: items)
+    ShellTab.allCases.map { ShellSidebarSection(tab: $0, items: items(for: $0, folders: folders)) }
+  }
+
+  /// The rows of one area, in order.
+  public static func items(for tab: ShellTab, folders: [ShellFolder]) -> [ShellDestination] {
+    switch tab {
+    case .today: [.today]
+    case .following: [.following] + sorted(folders).map { .folder(id: $0.id) }
+    case .saved: [.starred, .readLater]
+    case .settings: [.settings]
+    }
+  }
+
+  /// The sidebar row for a destination: itself, or for a tab root that isn't a row (`.saved`) the
+  /// area's first row.
+  public static func row(for destination: ShellDestination) -> ShellDestination {
+    guard destination == destination.tab.root else { return destination }
+    let rows = items(for: destination.tab, folders: [])
+    return rows.contains(destination) ? destination : rows.first ?? destination
+  }
+
+  /// The one folder order: sort order, then name as Finder sorts it (case- and diacritic-
+  /// insensitive, numbers by value), then id so equal names stay put.
+  static func sorted(_ folders: [ShellFolder]) -> [ShellFolder] {
+    folders.sorted { a, b in
+      if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
+      switch a.name.localizedStandardCompare(b.name) {
+      case .orderedAscending: return true
+      case .orderedDescending: return false
+      case .orderedSame: return a.id < b.id
+      }
     }
   }
 }

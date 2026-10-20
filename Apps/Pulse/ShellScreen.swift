@@ -10,8 +10,13 @@ struct ShellScreen: View {
   let refresh: RefreshEnvironment
 
   var body: some View {
-    screen
-      .navigationTitle(destination.title(folders: folders))
+    if destination == .settings {
+      // SettingsView sets its own title (it's also the macOS Settings window).
+      screen
+    } else {
+      screen
+        .navigationTitle(destination.title(folders: folders))
+    }
   }
 
   @ViewBuilder private var screen: some View {
@@ -24,11 +29,11 @@ struct ShellScreen: View {
     case .saved:
       // iPhone Saved tab root; the sidebar lists Starred / Read Later directly.
       List {
-        ForEach([ShellDestination.starred, .readLater], id: \.self) { item in
+        ForEach(ShellSidebar.items(for: .saved, folders: folders), id: \.self) { item in
           NavigationLink(value: item) {
             Label(item.title(folders: folders), systemImage: item.systemImage)
           }
-          .accessibilityIdentifier("shell.link.\(item.accessibilityID)")
+          .accessibilityIdentifier(item.linkAccessibilityID)
         }
       }
       .accessibilityIdentifier(destination.accessibilityID)

@@ -12,8 +12,18 @@ final class AppShellSmokeTests: XCTestCase {
     static let skip = "onboarding.choice.skip"
     static let reader = "shell.reader.placeholder"
     static func destination(_ name: String) -> String { "shell.destination.\(name)" }
-    static func sidebar(_ name: String) -> String { "shell.sidebar.shell.destination.\(name)" }
-    static func link(_ name: String) -> String { "shell.link.shell.destination.\(name)" }
+    static func sidebar(_ name: String) -> String { "shell.sidebar.\(name)" }
+    static func link(_ name: String) -> String { "shell.link.\(name)" }
+  }
+
+  /// Tab bar order (`ShellTab.allCases`). SwiftUI doesn't put identifiers on tab-bar buttons, so
+  /// taps go by position; the labels are asserted once, in English (the language is pinned).
+  private enum Tab: Int {
+    case today, following, saved, settings
+  }
+
+  private func tap(_ tab: Tab) {
+    app.tabBars.firstMatch.buttons.element(boundBy: tab.rawValue).tap()
   }
 
   private let timeout: TimeInterval = 15
@@ -24,7 +34,7 @@ final class AppShellSmokeTests: XCTestCase {
     continueAfterFailure = false
     XCUIDevice.shared.orientation = .portrait
     app = XCUIApplication()
-    app.launchArguments += ["-PulseResetFirstRun"]
+    app.launchArguments += ["-PulseResetFirstRun", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     let skip = app.buttons[ID.skip]
     XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown", file: file, line: line)
@@ -57,15 +67,15 @@ final class AppShellSmokeTests: XCTestCase {
     XCTAssertTrue(tabBar.waitForExistence(timeout: timeout))
     XCTAssertEqual(tabBar.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Following", "Saved", "Settings"])
 
-    tabBar.buttons["Following"].tap()
+    tap(.following)
     assertShows(ID.destination("following"))
-    tabBar.buttons["Saved"].tap()
+    tap(.saved)
     assertShows(ID.destination("saved"))
     app.buttons[ID.link("starred")].tap()
     assertShows(ID.destination("starred"))
-    tabBar.buttons["Settings"].tap()
+    tap(.settings)
     assertShows(ID.destination("settings"))
-    tabBar.buttons["Today"].tap()
+    tap(.today)
     assertShows(ID.home)
   }
 
@@ -74,7 +84,7 @@ final class AppShellSmokeTests: XCTestCase {
     launchPastOnboarding()
     let tabBar = app.tabBars.firstMatch
     XCTAssertTrue(tabBar.waitForExistence(timeout: timeout))
-    tabBar.buttons["Saved"].tap()
+    tap(.saved)
     app.buttons[ID.link("readLater")].tap()
     assertShows(ID.destination("readLater"))
 
@@ -82,9 +92,9 @@ final class AppShellSmokeTests: XCTestCase {
     defer { XCUIDevice.shared.orientation = .portrait }
     XCTAssertTrue(tabBar.waitForExistence(timeout: timeout), "tab bar gone in landscape")
     assertShows(ID.destination("readLater"))
-    tabBar.buttons["Today"].tap()
+    tap(.today)
     assertShows(ID.home)
-    tabBar.buttons["Saved"].tap()
+    tap(.saved)
     assertShows(ID.destination("readLater"))
   }
 
@@ -99,6 +109,7 @@ final class AppShellSmokeTests: XCTestCase {
       assertShows(ID.sidebar(name))
     }
     assertShows(ID.reader)
+    XCTAssertFalse(app.tabBars.firstMatch.exists, "tab bar shown in the split view")
 
     element(ID.sidebar("following")).tap()
     assertShows(ID.destination("following"))
