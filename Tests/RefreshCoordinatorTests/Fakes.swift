@@ -50,6 +50,9 @@ actor FakeFeedRefresher: FeedRefreshing {
 
   var waitingCount: Int { gate.count }
 
+  /// Changes which feeds fail from now on (e.g. a broken feed that recovers).
+  func setFailing(_ ids: Set<String>) { failing = ids }
+
   private func open(_ id: UUID) {
     if let i = gate.firstIndex(where: { $0.0 == id }) { gate.remove(at: i).1.resume() }
   }
