@@ -98,6 +98,46 @@ struct SharedWorkDutyTests {
     #expect(owners.filter { $0 }.count == 1)
   }
 
+  // AUR-75 B6: `departed` is what keeps a caller that left from ever seeing the result (README:86,
+  // SharedWork :13, :60-61). The end state of the B4 race, for a starter and for a joiner.
+  @Test func aCallerThatLeftNeverGetsTheResultLater() async throws {
+    let gate = Gate()
+    let work = SharedWork<Int> {
+      await gate.wait()
+      return 1
+    }
+    let starterTicket = try #require(work.join())
+    let joinerTicket = try #require(work.join())
+    let survivor = try #require(work.join())
+    let starter = Task { await work.value(starterTicket) }
+    let joiner = Task { await work.value(joinerTicket) }
+    starter.cancel()
+    joiner.cancel()
+    #expect(await starter.value == nil)
+    #expect(await joiner.value == nil)
+    await gate.open()
+    #expect(await work.value(survivor) == 1)
+    #expect(await work.value(starterTicket) == nil)
+    #expect(await work.value(joinerTicket) == nil)
+    #expect(work.owesDuty(survivor))
+  }
+
+  // AUR-75 B6: a cancel that lands after the result is a no-op, so that caller still gets the value
+  // and keeps its duty (otherwise nobody would own the step).
+  @Test func aCallerCancelledAfterTheResultStillGetsItAndKeepsTheDuty() async throws {
+    let work = SharedWork<Int> { 1 }
+    let ticket = try #require(work.join())
+    #expect(await eventually { work.isFinished })
+    let late = Task { () -> (Int?, Bool) in
+      withUnsafeCurrentTask { $0?.cancel() }
+      let v = await work.value(ticket)
+      return (v, v != nil && work.owesDuty(ticket))
+    }
+    let (v, owes) = await late.value
+    #expect(v == 1)
+    #expect(owes)
+  }
+
   @Test func aJoinerLeavingHandsNothingOn() async throws {
     let gate = Gate()
     let work = SharedWork<Int> {
