@@ -12,13 +12,17 @@ public enum RefreshTrigger: Sendable, Equatable {
   /// macOS in-app timer while a window is open.
   case macTimer
   case retryNow(feedID: String)
+  /// First-run onboarding finished with new feeds (AUR-74). Automatic: FeedHealth backoff applies
+  /// (a new feed has no history, so it's due). If it joins a batch that started before the new
+  /// feeds were in the library, it then fetches the feeds that batch didn't cover.
+  case firstRunFinished
 
   /// The user asked for this refresh, so FeedHealth backoff doesn't apply (AUR-71):
   /// `FeedHealthTracker.isDue(_:at:userInitiated:)` decides.
   public var isUserInitiated: Bool {
     switch self {
     case .pullToRefresh, .retryNow: true
-    case .launch, .backgroundTask, .macTimer: false
+    case .launch, .backgroundTask, .macTimer, .firstRunFinished: false
     }
   }
 }

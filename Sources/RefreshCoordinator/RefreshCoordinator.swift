@@ -32,6 +32,9 @@ public struct UnlimitedRefreshPermits: RefreshPermitting {
 ///   the step (AUR-75; which one depends on scheduling, so the step's trigger can vary). So a
 ///   written feed reaches the step whenever a caller still waiting saw it succeed; if every
 ///   caller cancels, no step runs for it, even if the refresher still wrote.
+/// - `.firstRunFinished` (AUR-74) never starts a second batch either: one that joins a running
+///   batch then fetches the library's feeds that batch didn't cover (added after it read the
+///   feed list), the same way, and runs the step for them if it owes one of those fetches' step.
 /// - Every fetch (batch, catch-up or Retry Now) takes one of `maxConcurrentFeeds` slots, then
 ///   runs inside the injected per-host `permits`.
 /// - A feed is never fetched twice at once: a second request for an in-flight feed joins it.
@@ -110,7 +113,27 @@ public actor RefreshCoordinator {
     if trigger.isUserInitiated, !report.skippedForBackoff.isEmpty {
       await catchUpSkippedForBackoff(&report)
     }
+    // First run's new feeds may postdate a batch it joined (AUR-74).
+    if trigger == .firstRunFinished {
+      await catchUpUncovered(&report)
+    }
     return report
+  }
+
+  /// Fetches the feeds in the library that `report`'s batch neither fetched nor skipped (they
+  /// were added after it read the feed list). Empty when this caller started the batch. The
+  /// batch already ran its own step for the feeds it covered (in `runBatch`, whoever started or
+  /// left it), so this runs the step once more, with a report holding only the caught-up feeds,
+  /// only if it owes the step of at least one of those fetches: it started one, or inherited one
+  /// from a starter that was cancelled (AUR-75). A fetch it merely joined leaves the step to that
+  /// fetch's owner, so no feed's step runs twice.
+  private func catchUpUncovered(_ report: inout RefreshReport) async {
+    let covered = report.succeeded.union(report.failed.keys).union(report.skippedForBackoff)
+    let uncovered = await feeds().filter { !covered.contains($0.id) }
+    guard !uncovered.isEmpty else { return }
+    let (caughtUp, owesStep) = await fetch(uncovered, for: report.trigger)
+    if owesStep { await finish(caughtUp) }
+    report.merge(uncovered: caughtUp)
   }
 
   /// A user-initiated caller that joined an automatic batch fetches the feeds that batch skipped
@@ -262,6 +285,14 @@ extension RefreshReport {
     succeeded.formUnion(other.succeeded)
     failed.merge(other.failed) { _, new in new }
     skippedForBackoff = other.skippedForBackoff
+    wasCancelled = wasCancelled || other.wasCancelled
+  }
+
+  /// Folds in the report of fetching feeds this report's batch never saw (AUR-74).
+  fileprivate mutating func merge(uncovered other: RefreshReport) {
+    succeeded.formUnion(other.succeeded)
+    failed.merge(other.failed) { _, new in new }
+    skippedForBackoff.formUnion(other.skippedForBackoff)
     wasCancelled = wasCancelled || other.wasCancelled
   }
 }

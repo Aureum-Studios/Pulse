@@ -15,7 +15,8 @@ import SyncStoreOPML
 ///   ``FeedSubscriptions/insertFeedIfAbsent(_:in:)``. A feed that is already in the library counts
 ///   as success (a retry after a cancelled load re-subscribes it). A page advertising several feeds
 ///   subscribes the first one it lists: first run has no chooser (the in-app Add Feed flow will
-///   offer one). Fetched items are dropped; the next refresh stores them.
+///   offer one). Fetched items are dropped: ``onboardingDidFinish()`` refreshes the new feeds
+///   through `RefreshCoordinator` (AUR-74), which also covers OPML imports (never fetched here).
 /// - OPML: `OPMLService.importOPML` through `SyncStoreOPMLLibrary`. Succeeds when the file left at
 ///   least one of its feeds in the library (added or already there); throws ``ImportError/noFeeds``
 ///   otherwise, so the flow shows "Couldn’t load any feeds".
@@ -45,10 +46,21 @@ public final class FirstRunLibrary {
     self.didChangeLibrary = didChangeLibrary
   }
 
-  /// AUR-74 (not implemented yet).
+  /// Whether this first run added at least one feed that wasn't in the library (AUR-74).
+  public private(set) var addedFeeds = false
+
+  /// Call once first-run onboarding finished (any way: load done or Skip). If it added at least
+  /// one new feed, runs one `.firstRunFinished` refresh pass so the new feeds' items are stored
+  /// right away (AUR-74); otherwise (Skip with nothing added, only feeds already in the library,
+  /// no coordinator) does nothing and returns `nil`. The pass goes through `RefreshCoordinator`,
+  /// so its rules apply: bounded concurrency, per-host permits, FeedHealth, joining a pass already
+  /// running, the post-refresh step. A feed a skipped load adds after this call waits for the
+  /// next refresh.
   @discardableResult
   public func onboardingDidFinish() async -> RefreshReport? {
-    nil
+    guard addedFeeds, let refresh else { return nil }
+    addedFeeds = false
+    return await refresh.refresh(.firstRunFinished)
   }
 
   public func subscribe(_ url: URL) async throws {
@@ -68,6 +80,7 @@ public final class FirstRunLibrary {
       return
     }
     if try FeedSubscriptions.insertFeedIfAbsent(SubscribedFeed(feed), in: context) {
+      addedFeeds = true
       didChangeLibrary()
     }
   }
@@ -76,6 +89,7 @@ public final class FirstRunLibrary {
   public func importOPML(_ data: Data) async throws -> OPMLImportSummary {
     let summary = try await OPMLService(store: SyncStoreOPMLLibrary(context: context)).importOPML(data)
     let inLibrary = summary.added > 0 || summary.skippedEntries.contains { $0.reason == .alreadySubscribed }
+    if summary.added > 0 { addedFeeds = true }
     if summary.added > 0 || summary.foldersCreated > 0 || summary.membershipsCreated > 0 {
       didChangeLibrary()
     }

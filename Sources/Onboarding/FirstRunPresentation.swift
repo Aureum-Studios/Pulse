@@ -44,6 +44,8 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
 /// - Dismissal waits for the view: ``didAnnounce(_:)`` is called by `OnboardingView` right after
 ///   it posted a step's VoiceOver announcement. Only the `.finished` one ("You’re all set")
 ///   dismisses, so the host never removes the view in the same transaction that sets `.finished`.
+/// - That dismissal (and only it: not a gate skip) calls `onFinished` once, whichever way the flow
+///   finished (load done or Skip). The app refreshes the new feeds from it (AUR-74).
 @MainActor
 @Observable
 public final class FirstRunPresentation {
@@ -62,11 +64,17 @@ public final class FirstRunPresentation {
   public let model: OnboardingModel
 
   @ObservationIgnored private let store: any FirstRunCompletionStoring
+  @ObservationIgnored private let onFinished: @MainActor () -> Void
   @ObservationIgnored private var isResolving = false
 
-  public init(store: any FirstRunCompletionStoring, model: OnboardingModel = OnboardingModel()) {
+  public init(
+    store: any FirstRunCompletionStoring,
+    model: OnboardingModel = OnboardingModel(),
+    onFinished: @escaping @MainActor () -> Void = {}
+  ) {
     self.store = store
     self.model = model
+    self.onFinished = onFinished
     self.phase = store.isCompleted ? .dismissed : .deciding
   }
 
@@ -114,5 +122,6 @@ public final class FirstRunPresentation {
     guard phase == .onboarding, step == .finished, model.step == .finished else { return }
     store.markCompleted()
     phase = .dismissed
+    onFinished()
   }
 }
