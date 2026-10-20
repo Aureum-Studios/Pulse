@@ -1,0 +1,294 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "onboarding.allFailed.body" : {
+      "comment" : "Explanation when every first feed failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your connection or the address, then try again. You can also skip and add feeds later."
+          }
+        }
+      }
+    },
+    "onboarding.allFailed.title" : {
+      "comment" : "Every first feed failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load any feeds"
+          }
+        }
+      }
+    },
+    "onboarding.cancel" : {
+      "comment" : "Close a first-run sheet without choosing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "onboarding.choice.opml" : {
+      "comment" : "Choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import OPML"
+          }
+        }
+      }
+    },
+    "onboarding.choice.pasteURL" : {
+      "comment" : "Choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste a URL"
+          }
+        }
+      }
+    },
+    "onboarding.choice.skip" : {
+      "comment" : "Choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip for now"
+          }
+        }
+      }
+    },
+    "onboarding.choice.starter" : {
+      "comment" : "Choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick starter topics"
+          }
+        }
+      }
+    },
+    "onboarding.finished.announcement" : {
+      "comment" : "VoiceOver: onboarding finished",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re all set"
+          }
+        }
+      }
+    },
+    "onboarding.loading.progress" : {
+      "comment" : "Progress: feeds tried so far of total",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld feeds"
+          }
+        }
+      }
+    },
+    "onboarding.loading.progressWithFailures" : {
+      "comment" : "Progress: feeds tried of total, and how many failed so far",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld feeds · %3$lld couldn’t be added"
+          }
+        }
+      }
+    },
+    "onboarding.loading.title" : {
+      "comment" : "Shown while first feeds load",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading your first feeds…"
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.add" : {
+      "comment" : "Subscribe to the pasted address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.error.credentials" : {
+      "comment" : "Paste URL: user:password@ in the address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the user name and password from the address."
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.error.empty" : {
+      "comment" : "Paste URL: nothing entered",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a site or feed address."
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.error.malformed" : {
+      "comment" : "Paste URL: not an address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That doesn’t look like a web address."
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.error.unsupportedScheme" : {
+      "comment" : "Paste URL: e.g. file: or ftp:",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only http and https addresses are supported."
+          }
+        }
+      }
+    },
+    "onboarding.pasteURL.placeholder" : {
+      "comment" : "Paste URL field placeholder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site or feed address"
+          }
+        }
+      }
+    },
+    "onboarding.retry" : {
+      "comment" : "Retry after all first feeds failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        }
+      }
+    },
+    "onboarding.starter.confirm" : {
+      "comment" : "Subscribe to the picked starter feeds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add feeds"
+          }
+        }
+      }
+    },
+    "onboarding.starter.loadFailed" : {
+      "comment" : "Starter catalog failed to load",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load starter topics."
+          }
+        }
+      }
+    },
+    "onboarding.starter.title" : {
+      "comment" : "Starter picker title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starter topics"
+          }
+        }
+      }
+    },
+    "onboarding.sync.message" : {
+      "comment" : "First-run note: sync is iCloud, no third-party account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your subscriptions sync across your devices with iCloud. No account to create, no sign-in."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.body" : {
+      "comment" : "First-run welcome explanation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse turns the sites and feeds you follow into a magazine for your feeds: a calm, readable front page that updates itself."
+          }
+        }
+      }
+    },
+    "onboarding.welcome.title" : {
+      "comment" : "First-run welcome title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welcome to Pulse"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
