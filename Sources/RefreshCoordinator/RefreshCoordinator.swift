@@ -26,7 +26,10 @@ public struct UnlimitedRefreshPermits: RefreshPermitting {
 /// - Automatic triggers (launch, background task, Mac timer) skip feeds in FeedHealth backoff;
 ///   user-initiated ones (pull-to-refresh, Retry Now) fetch them (`RefreshTrigger.isUserInitiated`,
 ///   AUR-71). A pull that joins an automatic batch then catches up the feeds that batch skipped,
-///   and runs the post-refresh step again for them if it started one of those fetches.
+///   and runs the post-refresh step again for them if it owes one of those fetches' step.
+/// - A fetch's starter owes its post-refresh step. If the starter is cancelled while another
+///   caller still waits, the fetch goes on and one waiter that gets its result inherits the step
+///   (AUR-75), so a written feed always reaches the step.
 /// - Every fetch (batch, catch-up or Retry Now) takes one of `maxConcurrentFeeds` slots, then
 ///   runs inside the injected per-host `permits`.
 /// - A feed is never fetched twice at once: a second request for an in-flight feed joins it.
@@ -110,12 +113,12 @@ public actor RefreshCoordinator {
 
   /// A user-initiated caller that joined an automatic batch fetches the feeds that batch skipped
   /// for backoff. As with Retry Now, it runs the post-refresh step (with its own report holding
-  /// only those feeds) only if it started at least one of those fetches itself.
+  /// only those feeds) only if it owes the step of at least one of those fetches.
   private func catchUpSkippedForBackoff(_ report: inout RefreshReport) async {
     let ids = report.skippedForBackoff
     let skipped = await feeds().filter { ids.contains($0.id) }
-    let (caughtUp, startedAny) = await fetch(skipped, for: report.trigger)
-    if startedAny { await finish(caughtUp) }
+    let (caughtUp, owesStep) = await fetch(skipped, for: report.trigger)
+    if owesStep { await finish(caughtUp) }
     report.merge(catchUp: caughtUp)
   }
 
@@ -124,9 +127,9 @@ public actor RefreshCoordinator {
     guard let feed = await feeds().first(where: { $0.id == id }) else {
       return RefreshReport(trigger: trigger)
     }
-    let (report, started) = await fetch([feed], for: trigger)
+    let (report, owesStep) = await fetch([feed], for: trigger)
     // A Retry Now that joined another fetch (e.g. the batch's) leaves the step to its owner.
-    if started { await finish(report) }
+    if owesStep { await finish(report) }
     return report
   }
 
@@ -139,12 +142,12 @@ public actor RefreshCoordinator {
 
   /// Fetches the `candidates` that are due for `trigger` through `fetchOnce`; the rest go to
   /// `skippedForBackoff`. FeedHealth decides due-ness: a user-initiated trigger ignores backoff.
-  /// `startedAny` is false when every fetch joined one someone else started.
+  /// `owesStep` is false when this call owes the post-refresh step for none of its fetches.
   private func fetch(
     _ candidates: [RefreshFeed], for trigger: RefreshTrigger
-  ) async -> (report: RefreshReport, startedAny: Bool) {
+  ) async -> (report: RefreshReport, owesStep: Bool) {
     var report = RefreshReport(trigger: trigger)
-    var startedAny = false
+    var owesStep = false
     let at = now()
     var due: [RefreshFeed] = []
     for feed in candidates {
@@ -158,16 +161,16 @@ public actor RefreshCoordinator {
     await withTaskGroup(of: (String, FeedOutcome, Bool).self) { group in
       for feed in due {
         group.addTask { [self] in
-          let (outcome, started) = await self.fetchOnce(feed)
-          return (feed.id, outcome, started)
+          let (outcome, owes) = await self.fetchOnce(feed)
+          return (feed.id, outcome, owes)
         }
       }
-      for await (id, outcome, started) in group {
+      for await (id, outcome, owes) in group {
         report.record(id, outcome)
-        startedAny = startedAny || started
+        owesStep = owesStep || owes
       }
     }
-    return (report, startedAny)
+    return (report, owesStep)
   }
 
   /// Post-refresh step (AUR-38). A cancelled refresh still runs it once at least one feed was
@@ -178,14 +181,16 @@ public actor RefreshCoordinator {
   }
 
   /// Joins the in-flight fetch of `feed` or starts one. Health is recorded once per fetch.
-  /// `started` is false when this call joined a fetch someone else started.
-  private func fetchOnce(_ feed: RefreshFeed) async -> (outcome: FeedOutcome, started: Bool) {
+  /// `owesStep`: this call started the fetch, or joined it and inherited the step from a starter
+  /// that was cancelled before it finished (AUR-75).
+  private func fetchOnce(_ feed: RefreshFeed) async -> (outcome: FeedOutcome, owesStep: Bool) {
     let (shared, ticket, started) = joinOrStart(&fetches[feed.id]) { [self] identity in
       let outcome = await self.performFetch(feed)
       await self.finishFetch(feed.id, outcome, identity)
       return outcome
     }
-    return (await shared.value(ticket) ?? .cancelled, started)
+    guard let outcome = await shared.value(ticket) else { return (.cancelled, started) }
+    return (outcome, started || shared.inheritsFromStarter(ticket))
   }
 
   /// Joins `slot`'s work if it's still joinable, else starts new work there and joins that.

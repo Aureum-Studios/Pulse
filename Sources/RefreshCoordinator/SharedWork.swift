@@ -8,6 +8,9 @@ import Foundation
 /// immediately, so the coordinator actor can pick and join a running work item with no
 /// suspension in between; `value(_:)` then awaits it. A cancelled caller returns `nil` at once
 /// instead of waiting for the work to drain.
+///
+/// The first caller to join is the starter. If it leaves before the work finishes, one caller
+/// that is still waiting inherits whatever the starter owed for the result (AUR-75).
 final class SharedWork<Value: Sendable>: @unchecked Sendable {
   struct Ticket: Sendable { fileprivate let id: UUID }
   /// Reference token the operation can hold without retaining its own `SharedWork`.
@@ -20,6 +23,9 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
   private var members: Set<UUID> = []
   private var continuations: [UUID: CheckedContinuation<Value?, Never>] = [:]
   private var cancelled = false
+  private var starter: UUID?
+  private var starterLeft = false
+  private var inherited = false
 
   init(identity: Identity = Identity(), _ operation: @escaping @Sendable () async -> Value) {
     self.identity = identity
@@ -41,6 +47,7 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
     lock.withLock {
       guard !cancelled else { return nil }
       let id = UUID()
+      if starter == nil { starter = id }
       if result == nil { members.insert(id) }
       return Ticket(id: id)
     }
@@ -63,6 +70,16 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
     }
   }
 
+  /// For a joiner that got the value: `true` for exactly one such caller, and only when the
+  /// starter left before the work finished, so that caller takes over the starter's duty.
+  func inheritsFromStarter(_ ticket: Ticket) -> Bool {
+    lock.withLock {
+      guard result != nil, starterLeft, !inherited, ticket.id != starter else { return false }
+      inherited = true
+      return true
+    }
+  }
+
   /// For a caller with nothing to coordinate: join + value.
   func value() async -> Value? {
     guard let ticket = join() else { return nil }
@@ -74,6 +91,7 @@ final class SharedWork<Value: Sendable>: @unchecked Sendable {
       lock.withLock {
         // Late or repeated cancels (already finished / already left) leave no trace.
         guard result == nil, members.remove(id) != nil else { return (nil, nil) }
+        if id == starter { starterLeft = true }
         let c = continuations.removeValue(forKey: id)
         guard members.isEmpty else { return (c, nil) }
         cancelled = true
