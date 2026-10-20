@@ -259,8 +259,9 @@ struct ShellNavigationTests {
     nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
     nav.sidebarSelection = .folder(id: "a")
     #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
+    // All Following is a pushed row on iPhone (PQ2), so picking it keeps its feed list on top.
     nav.sidebarSelection = .following
-    #expect(nav.path(for: .following) == [])
+    #expect(nav.path(for: .following) == [.following])
   }
 
   @Test func aDeletedFolderCutsTheStackBelowIt() {
