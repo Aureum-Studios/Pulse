@@ -252,5 +252,6 @@ struct OnboardingRoutingCopyTests {
     #expect(OnboardingCopy.starterLoadFailed == "Couldn’t load starter topics.")
     #expect(OnboardingCopy.pasteURLPlaceholder == "Site or feed address")
     #expect(OnboardingCopy.pasteURLAddTitle == "Add")
+    #expect(OnboardingCopy.decidingLabel == "Checking for your feeds")
   }
 }
