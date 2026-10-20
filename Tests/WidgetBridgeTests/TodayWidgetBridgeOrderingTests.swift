@@ -26,13 +26,14 @@ struct TodayWidgetBridgeOrderingTests {
     #expect(await eventually { await library.arrivedAtGate == 1 })
     await library.set([item("old"), item("new", minutesAgo: 0.5)])  // a later refresh wrote "new"
     let second = Task { await bridge.refreshDidWrite() }
-    #expect(await eventually { await library.calls == 2 })
+    // Without serialisation the second compose finishes here, before the first is released.
+    _ = await eventually { (try? store.read())?.cards.isEmpty == false }
     await library.release(1)
     await first.value
     await second.value
 
     let snapshot = try #require(try store.read())
-    #expect(([snapshot.hero?.itemID] + snapshot.cards.map(\.itemID)).contains("new"),
-            "stale compose overwrote newer snapshot")
+    let ids = [snapshot.hero?.itemID].compactMap { $0 } + snapshot.cards.map(\.itemID)
+    #expect(ids.contains("new"), "stale compose overwrote newer snapshot")
   }
 }
