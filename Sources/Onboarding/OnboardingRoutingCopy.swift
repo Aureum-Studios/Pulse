@@ -23,6 +23,11 @@ extension OnboardingCopy {
     NSLocalizedString("onboarding.pasteURL.placeholder", value: "Site or feed address", comment: "Paste URL field placeholder")
   }
 
+  /// VoiceOver label of the spinner shown while launch decides whether to show first run.
+  public static var decidingLabel: String {
+    NSLocalizedString("onboarding.deciding", value: "Checking for your feeds", comment: "Launch spinner while checking iCloud for an existing library")
+  }
+
   public static var pasteURLAddTitle: String {
     NSLocalizedString("onboarding.pasteURL.add", value: "Add", comment: "Subscribe to the pasted address")
   }

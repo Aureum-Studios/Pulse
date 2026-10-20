@@ -13,12 +13,15 @@ struct RootView: View {
       case .dismissed:
         ContentView(refresh: refresh)
       case .deciding:
-        // First launch only, while the gate confirms a sync round; never shown again once decided.
-        Color.clear
+        // First launch only, while the gate confirms a sync round (capped, see
+        // FirstRunPresentation.decisionTimeout). The decision itself is started by
+        // FirstRunComposition, once per launch.
+        ProgressView()
+          .accessibilityLabel(Text(verbatim: OnboardingCopy.decidingLabel))
+          .accessibilityIdentifier(OnboardingAccessibilityID.deciding)
       case .onboarding:
         OnboardingHost(router: firstRun.router, onAnnounced: { presentation.didAnnounce($0) })
       }
     }
-    .task { await firstRun.resolve() }
   }
 }

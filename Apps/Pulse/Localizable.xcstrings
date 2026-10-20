@@ -85,6 +85,18 @@
         }
       }
     },
+    "onboarding.deciding" : {
+      "comment" : "Launch spinner while checking iCloud for an existing library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking for your feeds"
+          }
+        }
+      }
+    },
     "onboarding.finished.announcement" : {
       "comment" : "VoiceOver: onboarding finished",
       "extractionState" : "manual",

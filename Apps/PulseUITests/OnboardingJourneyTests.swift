@@ -16,6 +16,7 @@ final class OnboardingJourneyTests: XCTestCase {
     static let allFailed = "onboarding.allFailed"
     static let retry = "onboarding.retry"
     static let allFailedSkip = "onboarding.allFailed.skip"
+    static let loadingSkip = "onboarding.loading.skip"
     static let starter = "onboarding.choice.starter"
     static let opml = "onboarding.choice.importOPML"
     static let pasteURL = "onboarding.choice.pasteURL"
@@ -89,6 +90,27 @@ final class OnboardingJourneyTests: XCTestCase {
     let relaunched = launch(resetFirstRun: false)
     XCTAssertTrue(element(relaunched, ID.home).waitForExistence(timeout: timeout))
     XCTAssertFalse(element(relaunched, ID.root).exists)
+  }
+
+  // MARK: - Skip while loading (r1): a slow load never traps first run
+
+  func testSkipWhileLoadingGoesStraightToTheApp() {
+    let app = launch(stub: .succeed)
+    assertWelcome(app)
+    app.buttons[ID.starter].tap()
+    let technology = element(app, ID.category("technology"))
+    XCTAssertTrue(technology.waitForExistence(timeout: timeout))
+    technology.tap()
+    app.buttons[ID.starterConfirm].tap()
+
+    let skip = app.buttons[ID.loadingSkip]
+    if !skip.waitForExistence(timeout: timeout) {
+      attachHierarchy(app)
+      XCTFail("no Skip while loading")
+    }
+    skip.tap()
+    XCTAssertTrue(element(app, ID.home).waitForExistence(timeout: timeout), "app not shown")
+    XCTAssertFalse(element(app, ID.root).exists, "onboarding still shown")
   }
 
   // MARK: - Starter topics

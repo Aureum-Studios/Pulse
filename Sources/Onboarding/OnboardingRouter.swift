@@ -52,7 +52,7 @@ public final class OnboardingRouter {
   public private(set) var starterCatalogFailed = false
   public private(set) var pasteRejection: PastedFeedURL.Rejection?
   /// The injected OPML pick + import, when `pickOPML` is set (tests await it).
-  public private(set) var pendingWork: Task<Void, Never>?
+  private(set) var pendingWork: Task<Void, Never>?
 
   @ObservationIgnored private let actions: OnboardingActions
   @ObservationIgnored private var isLoadingCatalog = false

@@ -26,18 +26,21 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
     defaults.set(true, forKey: Self.key)
   }
 
-  /// Debug / UI tests only: run first-run onboarding again.
-  public func reset() {
-    defaults.removeObject(forKey: Self.key)
-  }
+  #if DEBUG
+    /// Debug builds only (UI tests, QA): run first-run onboarding again.
+    public func reset() {
+      defaults.removeObject(forKey: Self.key)
+    }
+  #endif
 }
 
 /// Whether the host shows first-run onboarding (AUR-70).
 ///
 /// `deciding → onboarding | dismissed`, `onboarding → dismissed`.
 /// - A device that finished (or skipped) onboarding before starts `dismissed`; the gate isn't asked.
-/// - Otherwise the host calls ``resolve(shouldShowOnboarding:)`` once with `OnboardingGate`; a skip
-///   decision (the library already has feeds) also counts as done.
+/// - Otherwise the host calls ``resolve(timeout:shouldShowOnboarding:)`` once per launch with
+///   `OnboardingGate`; a skip decision (the library already has feeds) also counts as done. The
+///   wait is capped at ``decisionTimeout``; past it onboarding shows, the same as any gate failure.
 /// - Dismissal waits for the view: ``didAnnounce(_:)`` is called by `OnboardingView` right after
 ///   it posted a step's VoiceOver announcement. Only the `.finished` one ("You’re all set")
 ///   dismisses, so the host never removes the view in the same transaction that sets `.finished`.
@@ -49,6 +52,10 @@ public final class FirstRunPresentation {
     case onboarding
     case dismissed
   }
+
+  /// How long launch waits for the gate (one confirmed iCloud sync round) before showing
+  /// onboarding anyway. Open question for Osniel: 10 s is a placeholder, not a product decision.
+  public static let decisionTimeout: Duration = .seconds(10)
 
   public private(set) var phase: Phase
   /// The flow shown while `phase == .onboarding`.
@@ -63,11 +70,36 @@ public final class FirstRunPresentation {
     self.phase = store.isCompleted ? .dismissed : .deciding
   }
 
-  /// Asks the gate once (`true` = show onboarding). Ignored unless deciding.
-  public func resolve(shouldShowOnboarding: () async -> Bool) async {
+  /// Asks the gate once (`true` = show onboarding) and returns as soon as the phase is decided:
+  /// on the gate's answer, or after `timeout` with onboarding shown. A late answer is ignored.
+  /// The gate keeps running past the timeout and is never cancelled: its sync round is shared,
+  /// and cancelling the owner fails the round for every joiner. Ignored unless deciding and not
+  /// already resolving.
+  public func resolve(
+    timeout: Duration = FirstRunPresentation.decisionTimeout,
+    shouldShowOnboarding: @escaping @MainActor () async -> Bool
+  ) async {
     guard phase == .deciding, !isResolving else { return }
     isResolving = true
-    let show = await shouldShowOnboarding()
+    let (answers, answer) = AsyncStream<Bool>.makeStream()
+    Task {
+      answer.yield(await shouldShowOnboarding())
+      answer.finish()
+    }
+    let timer = Task {
+      try? await Task.sleep(for: timeout)
+      if !Task.isCancelled { answer.yield(true) }
+    }
+    var show = true
+    for await first in answers {
+      show = first
+      break
+    }
+    timer.cancel()
+    decide(showOnboarding: show)
+  }
+
+  private func decide(showOnboarding show: Bool) {
     guard phase == .deciding else { return }
     if show {
       phase = .onboarding

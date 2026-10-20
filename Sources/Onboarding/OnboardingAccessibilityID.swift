@@ -6,6 +6,9 @@ public enum OnboardingAccessibilityID {
   public static let allFailed = "onboarding.allFailed"
   public static let retry = "onboarding.retry"
   public static let allFailedSkip = "onboarding.allFailed.skip"
+  public static let loadingSkip = "onboarding.loading.skip"
+  /// Launch spinner while the first-run decision is pending.
+  public static let deciding = "onboarding.deciding"
 
   public static func choice(_ choice: OnboardingChoice) -> String {
     "onboarding.choice.\(choice.rawValue)"

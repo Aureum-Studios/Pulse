@@ -14,11 +14,7 @@ struct PulseApp: App {
     let sync = SyncComposition()
     _sync = State(initialValue: sync)
     _refresh = State(initialValue: RefreshEnvironment(container: sync.modelContainer))
-    var arguments: [String] = []
-    #if DEBUG
-      arguments = ProcessInfo.processInfo.arguments
-    #endif
-    _firstRun = State(initialValue: FirstRunComposition(sync: sync, arguments: arguments))
+    _firstRun = State(initialValue: FirstRunComposition(sync: sync))
   }
 
   var body: some Scene {

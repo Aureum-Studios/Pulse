@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// First-run screen (AUR-42): welcome, equal starter/OPML tiles, always-visible Paste URL / Skip,
-/// progress while first feeds load, all-failed explanation with retry, iCloud sync note.
+/// progress (with Skip) while first feeds load, all-failed explanation with retry, iCloud sync note.
 /// Bound to the `@Observable` `OnboardingModel`; choices are routed to the host via `onChoose`
 /// (Skip and Try again are handled on the model directly).
 ///
@@ -40,6 +40,12 @@ public struct OnboardingView: View {
         EmptyView()
       case .loading(let progress):
         ProgressSection(progress: progress)
+        // Never trap first run behind a slow network: Skip stays available while loading.
+        Button { model.skip() } label: {
+          Text(verbatim: OnboardingChoice.skip.title).frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier(OnboardingAccessibilityID.loadingSkip)
       case .allFailed:
         allFailed
       }

@@ -10,37 +10,32 @@ import SyncStore
 /// First-run onboarding wiring (AUR-70). Wiring only: the policy lives in `FirstRunPresentation`
 /// (when to show / dismiss), `OnboardingGate` (AUR-43: skip when the library already has feeds
 /// after a confirmed sync round), `OnboardingRouter` (ways in) and `FirstRunLibrary` (writes).
+///
+/// The first-run decision is launch-scoped: `init` starts it once per process (like the launch
+/// refresh), not a window's `.task`, so a second window (macOS) or a re-created view never asks
+/// again or cancels the shared sync round.
 @MainActor
 final class FirstRunComposition {
-  /// Debug builds: forget that first run finished, so onboarding runs again (UI tests, QA).
-  static let resetArgument = "-PulseResetFirstRun"
-  /// Debug builds: `succeed` / `fail` replaces subscribe and OPML import with offline fakes that
-  /// never touch the network or the library, and the OPML file picker with a canned file
-  /// (UI journey tests).
-  static let stubArgument = "-PulseOnboardingStub"
-
   let presentation: FirstRunPresentation
   let router: OnboardingRouter
-  private let controller: SyncAvailabilityController
-  private let container: ModelContainer
 
-  init(sync: SyncComposition, arguments: [String]) {
-    controller = sync.controller
-    container = sync.modelContainer
+  init(sync: SyncComposition) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
-    if arguments.contains(Self.resetArgument) { store.reset() }
+    var actions = Self.libraryActions(sync: sync)
+    #if DEBUG
+      Self.applyLaunchArguments(ProcessInfo.processInfo.arguments, store: store, actions: &actions)
+    #endif
     presentation = FirstRunPresentation(store: store)
-    router = OnboardingRouter(
-      model: presentation.model,
-      actions: Self.stubActions(arguments: arguments) ?? Self.libraryActions(sync: sync))
-  }
+    router = OnboardingRouter(model: presentation.model, actions: actions)
 
-  /// Asks the gate once per process while undecided; no-op once decided.
-  func resolve() async {
-    let controller = controller
-    let presence = LibrarySubscriptionPresence(context: container.mainContext)
-    await presentation.resolve {
-      await OnboardingGate.decide(rounds: controller, presence: presence) == .showOnboarding
+    let presentation = presentation
+    let controller = sync.controller
+    let presence = LibrarySubscriptionPresence(context: sync.modelContainer.mainContext)
+    // Capped at FirstRunPresentation.decisionTimeout; no-op when first run finished before.
+    Task {
+      await presentation.resolve {
+        await OnboardingGate.decide(rounds: controller, presence: presence) == .showOnboarding
+      }
     }
   }
 
@@ -57,9 +52,25 @@ final class FirstRunComposition {
       subscribe: { try await library.subscribe($0) },
       importOPML: { _ = try await library.importOPML($0) })
   }
+}
 
-  private static func stubActions(arguments: [String]) -> OnboardingActions? {
-    #if DEBUG
+#if DEBUG
+  // Debug-only launch arguments (UI tests, QA). Release builds don't read them.
+  extension FirstRunComposition {
+    /// Forget that first run finished, so onboarding runs again.
+    static let resetArgument = "-PulseResetFirstRun"
+    /// `succeed` / `fail` replaces subscribe and OPML import with offline fakes that never touch
+    /// the network or the library, and the OPML file picker with a canned file.
+    static let stubArgument = "-PulseOnboardingStub"
+
+    fileprivate static func applyLaunchArguments(
+      _ arguments: [String], store: UserDefaultsFirstRunCompletionStore, actions: inout OnboardingActions
+    ) {
+      if arguments.contains(resetArgument) { store.reset() }
+      if let stub = stubActions(arguments: arguments) { actions = stub }
+    }
+
+    private static func stubActions(arguments: [String]) -> OnboardingActions? {
       guard let index = arguments.firstIndex(of: stubArgument), index + 1 < arguments.count else { return nil }
       let succeed: Bool
       switch arguments[index + 1] {
@@ -79,8 +90,6 @@ final class FirstRunComposition {
         subscribe: { _ in try await work(.seconds(3)) },
         importOPML: { _ in try await work(.seconds(3)) },
         pickOPML: { .success(Data("<opml version=\"2.0\"/>".utf8)) })
-    #else
-      return nil
-    #endif
+    }
   }
-}
+#endif
