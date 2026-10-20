@@ -24,6 +24,9 @@
 		A70F0000000000000000B002 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70F0000000000000000F002 /* RootView.swift */; };
 		A70F0000000000000000B003 /* Onboarding in Frameworks */ = {isa = PBXBuildFile; productRef = A70F0000000000000000D003 /* Onboarding */; };
 		A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70F0000000000000000F011 /* OnboardingJourneyTests.swift */; };
+		A70F0000000000000000B004 /* OnboardingLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = A70F0000000000000000D004 /* OnboardingLibrary */; };
+		A70F0000000000000000B005 /* StarterCatalog in Frameworks */ = {isa = PBXBuildFile; productRef = A70F0000000000000000D005 /* StarterCatalog */; };
+		A70F0000000000000000B006 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A70F0000000000000000F006 /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +42,7 @@
 		A70F0000000000000000F002 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		A70F0000000000000000F010 /* PulseUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PulseUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A70F0000000000000000F011 /* OnboardingJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingJourneyTests.swift; sourceTree = "<group>"; };
+		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +58,8 @@
 				5024563D1C977796CEC6C4D2 /* FeedRefreshPipeline in Frameworks */,
 				69CB165197E173B96333A3CA /* RefreshPresentation in Frameworks */,
 				A70F0000000000000000B003 /* Onboarding in Frameworks */,
+				A70F0000000000000000B004 /* OnboardingLibrary in Frameworks */,
+				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -87,6 +93,7 @@
 				F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */,
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
+				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
 			sourceTree = "<group>";
@@ -134,6 +141,7 @@
 			buildPhases = (
 				D70CFAE236269B6E146109F4 /* Sources */,
 				1C9078D005D61D91A0E0C7F8 /* Frameworks */,
+				A70F0000000000000000E020 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -149,6 +157,8 @@
 				70F52336322A4AE1C579607C /* FeedRefreshPipeline */,
 				41767AD295CC2442F95D28A6 /* RefreshPresentation */,
 				A70F0000000000000000D003 /* Onboarding */,
+				A70F0000000000000000D004 /* OnboardingLibrary */,
+				A70F0000000000000000D005 /* StarterCatalog */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -225,6 +235,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A70F0000000000000000E020 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A70F0000000000000000B006 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		D70CFAE236269B6E146109F4 /* Sources */ = {
@@ -555,6 +576,14 @@
 		A70F0000000000000000D003 /* Onboarding */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Onboarding;
+		};
+		A70F0000000000000000D004 /* OnboardingLibrary */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OnboardingLibrary;
+		};
+		A70F0000000000000000D005 /* StarterCatalog */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StarterCatalog;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

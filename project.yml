@@ -47,6 +47,10 @@ targets:
         product: RefreshPresentation
       - package: PulsePackage
         product: Onboarding
+      - package: PulsePackage
+        product: OnboardingLibrary
+      - package: PulsePackage
+        product: StarterCatalog
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

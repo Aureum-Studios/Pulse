@@ -16,11 +16,7 @@ struct RootView: View {
         // First launch only, while the gate confirms a sync round; never shown again once decided.
         Color.clear
       case .onboarding:
-        OnboardingView(
-          model: presentation.model,
-          onChoose: { _ in },
-          onAnnounced: { presentation.didAnnounce($0) }
-        )
+        OnboardingHost(router: firstRun.router, onAnnounced: { presentation.didAnnounce($0) })
       }
     }
     .task { await firstRun.resolve() }
