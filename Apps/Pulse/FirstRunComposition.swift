@@ -73,9 +73,10 @@ final class FirstRunComposition {
       }
       return OnboardingActions(
         loadStarterCatalog: { try await BundledStarterCatalogProvider().loadCatalog() },
-        // Long enough for UI tests to observe progress after a sheet's dismiss animation.
-        subscribe: { _ in try await work(.milliseconds(1500)) },
-        importOPML: { _ in try await work(.milliseconds(1500)) },
+        // Long enough for UI tests to observe progress: XCUITest waits for the sheet's dismiss
+        // animation and the keyboard to settle (~2 s) before it queries again.
+        subscribe: { _ in try await work(.seconds(3)) },
+        importOPML: { _ in try await work(.seconds(3)) },
         pickOPML: { .success(Data("<opml version=\"2.0\"/>".utf8)) })
     #else
       return nil
