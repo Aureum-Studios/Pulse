@@ -119,7 +119,9 @@ struct ReferenceOnlyRefetchTests {
     let firstTask = Task { await loader.open(first, cachedContent: nil) }
     await slow.waitUntilRequested()
     let secondContent = ReaderContent(html: "<p>second</p>")
-    await loader.open(Self.reference(id: "second"), cachedContent: secondContent)
+    let secondOpen = Task { await loader.open(Self.reference(id: "second"), cachedContent: secondContent) }
+    guard await Self.waitUntil(loader, shows: .content(secondContent)) else { return }
+    await secondOpen.value
     await slow.finish(with: .success(ReaderContent(html: "<p>first</p>")))
     await firstTask.value
     #expect(loader.state == .content(secondContent))
@@ -246,7 +248,9 @@ struct ReferenceOnlyRefetchTests {
     let retryTask = Task { await loader.retry() }
     await fetcher.waitUntilRequested(count: 2)
     let other = ReaderContent(html: "<p>b</p>")
-    await loader.open(Self.reference(id: "b"), cachedContent: other)
+    let otherOpen = Task { await loader.open(Self.reference(id: "b"), cachedContent: other) }
+    guard await Self.waitUntil(loader, shows: .content(other)) else { return }
+    await otherOpen.value
     retryTask.cancel()
     await fetcher.finish(1, with: .failure(CancellationError()))
     await retryTask.value
