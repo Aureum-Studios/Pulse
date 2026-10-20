@@ -186,14 +186,17 @@ public enum OnboardingStep: Sendable, Equatable {
 
 /// First-run state machine:
 /// `welcome → loading → finished | allFailed`, `allFailed → welcome (retry) | finished (skip)`,
-/// `welcome → finished (skip)`, and cancellation returns `loading → welcome`.
+/// `welcome → finished (skip)`, `loading → finished (skip)`, and cancellation returns
+/// `loading → welcome`. After a skip while loading, the request in flight finishes in the
+/// background (a feed it adds stays) and its outcome, failure or cancellation, is ignored.
 /// Loads start only from `welcome`, so a double tap or a second way in is ignored while one runs.
 /// Subscribing/importing are injected (FeedFetching `subscribe`, `OPMLService.importOPML`).
 @MainActor
 @Observable
 public final class OnboardingModel {
   public private(set) var step: OnboardingStep = .welcome
-  /// Final progress of the last load that ran to completion (nil after retry or cancel).
+  /// Final progress of the last load: when it completed, or when Skip ended it early (nil after
+  /// retry or cancel).
   public private(set) var lastProgress: FirstFeedsProgress?
 
   /// Failures in the current or last completed load.
@@ -207,11 +210,15 @@ public final class OnboardingModel {
 
   public init() {}
 
-  /// Allowed from `welcome` and `allFailed`; ignored while loading.
+  /// Allowed from `welcome`, `loading` and `allFailed`. Skipping a load finishes at once: the
+  /// request in flight completes in the background (a feed it adds stays), nothing after it runs.
   public func skip() {
     switch step {
     case .welcome, .allFailed: step = .finished
-    case .loading, .finished: break
+    case .loading(let progress):
+      lastProgress = progress
+      step = .finished
+    case .finished: break
     }
   }
 
@@ -242,6 +249,7 @@ public final class OnboardingModel {
       } catch {
         progress = FirstFeedsProgress(attempted: progress.attempted + 1, succeeded: progress.succeeded, total: urls.count)
       }
+      guard isLoading else { return true }  // skipped meanwhile
       if Task.isCancelled { return cancelLoad() }
       step = .loading(progress)
     }
@@ -264,6 +272,7 @@ public final class OnboardingModel {
     } catch {
       progress = FirstFeedsProgress(attempted: 1, succeeded: 0, total: nil)
     }
+    guard isLoading else { return true }  // skipped meanwhile
     if Task.isCancelled { return cancelLoad() }
     complete(progress)
     return true
@@ -280,7 +289,12 @@ public final class OnboardingModel {
   /// If cancellation lands after the last subscribe succeeded, those feeds stay subscribed; a
   /// retry re-subscribes them, which is safe because subscribe de-duplicates by feed identity.
   private func cancelLoad() -> Bool {
-    step = .welcome
+    if isLoading { step = .welcome }  // a skip already finished the flow
     return true
+  }
+
+  private var isLoading: Bool {
+    if case .loading = step { return true }
+    return false
   }
 }

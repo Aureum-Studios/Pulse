@@ -133,3 +133,18 @@ jobs:
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | xcbeautify --renderer github-actions
+
+      # Compiles the PulseUITests bundle (AUR-70 onboarding journey) so a break in the UI tests
+      # fails CI. Running them needs a booted simulator; that stays a local / Mac step.
+      - name: Build Pulse UI tests (iOS)
+        if: matrix.platform == 'iOS'
+        run: |
+          xcodebuild build-for-testing \
+            -project Pulse.xcodeproj \
+            -scheme Pulse \
+            -configuration Debug \
+            -destination "${{ matrix.destination }}" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions

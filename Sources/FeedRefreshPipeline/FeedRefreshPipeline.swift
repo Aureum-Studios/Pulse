@@ -4,6 +4,7 @@ import Foundation
 import RefreshCoordinator
 import SwiftData
 import SyncStore
+import SyncStoreFeedFetching
 
 // Apple platforms only (SwiftData, FeedKit/CryptoKit). Composition of RefreshCoordinator:
 // FeedFetching for the network, SyncStore's `FeedLibraryWriting` for persistence.
@@ -99,7 +100,7 @@ public struct SyncStoreFeedRefresher: FeedRefreshing {
       title: feed.title,
       siteURL: feed.siteURL?.absoluteString,
       iconURL: feed.iconURL?.absoluteString,
-      format: StoredFeedFormat(rawValue: feed.format.rawValue),
+      format: StoredFeedFormat(feed.format),
       entries: feed.items.map {
         FeedRefreshContent.Entry(
           id: $0.id, title: $0.title, link: $0.link?.absoluteString, author: $0.author,

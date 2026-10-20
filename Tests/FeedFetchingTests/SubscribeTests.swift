@@ -120,6 +120,47 @@ struct SubscribeTests {
     #expect(feed.title == "Pulse JSON Fixture")
   }
 
+  // MARK: - Scheme allowlist (AUR-70)
+
+  @Test
+  func nonWebSchemesThrowInvalidURLWithoutFetching() async {
+    for raw in ["ftp://example.com/feed.xml", "file:///etc/passwd", "file://localhost/etc/passwd", "gopher://example.com/"] {
+      let fake = FakeHTTPTransport(error: URLError(.unsupportedURL))
+      let client = FeedFetchingClient(transport: fake)
+      do {
+        _ = try await client.subscribe(to: URL(string: raw)!)
+        Issue.record("expected invalidURL for \(raw)")
+      } catch let error as SubscribeError {
+        #expect(error == .invalidURL)
+      } catch {
+        Issue.record("unexpected error \(error)")
+      }
+      #expect(fake.requestCount == 0)
+    }
+  }
+
+  @Test
+  func htmlAlternateWithNonWebSchemeIsNotFetched() async {
+    let html = """
+    <html><head>
+      <link rel="alternate" type="application/rss+xml" title="Local" href="file:///etc/passwd">
+    </head></html>
+    """
+    let fake = FakeHTTPTransport(responses: [
+      homeURL: TestHTTPResponse.make(url: homeURL, data: Data(html.utf8), contentType: "text/html"),
+    ])
+    let client = FeedFetchingClient(transport: fake)
+    do {
+      _ = try await client.subscribe(to: homeURL)
+      Issue.record("expected notAFeed")
+    } catch let error as SubscribeError {
+      #expect(error == .notAFeed)
+    } catch {
+      Issue.record("unexpected error \(error)")
+    }
+    #expect(fake.requestedURLs == [homeURL])
+  }
+
   // MARK: - Duplicate detection
 
   @Test

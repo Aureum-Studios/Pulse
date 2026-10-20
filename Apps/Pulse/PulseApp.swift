@@ -10,10 +10,13 @@ import SyncAvailabilityUI
 final class AppSession {
   let sync: SyncComposition
   let refresh: RefreshEnvironment
+  /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
+  let firstRun: FirstRunComposition
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
+    firstRun = FirstRunComposition(sync: sync)
   }
 }
 
@@ -37,7 +40,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        ContentView(refresh: session.refresh)
+        RootView(firstRun: session.firstRun, refresh: session.refresh)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }

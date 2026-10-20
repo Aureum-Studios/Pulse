@@ -29,6 +29,7 @@ struct ContentView: View {
 
     private var feedList: some View {
         List {}
+            .accessibilityIdentifier("pulse.home")
             .refreshable {
                 await refresh.coordinator.refresh(.pullToRefresh)
             }

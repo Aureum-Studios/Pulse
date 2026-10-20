@@ -1,4 +1,5 @@
 import Foundation
+import WebLink
 
 /// Owns paste-URL subscribe flow: duplicate policy, direct parse, HTML discovery routing,
 /// and single-candidate follow-up. Mapping to `SubscribeOutcome` / `SubscribeError` lives here.
@@ -15,7 +16,8 @@ struct FeedSubscribeOrchestrator: Sendable {
     to url: URL,
     existingNormalizedFeedIDs: Set<String>
   ) async throws -> SubscribeOutcome {
-    guard url.scheme != nil, url.host != nil else {
+    // http(s) with a host only (AUR-70): never hand `file:`, `ftp:` etc. to the transport.
+    guard WebURLPolicy.isWebURL(url) else {
       throw SubscribeError.invalidURL
     }
 
