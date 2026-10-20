@@ -51,7 +51,7 @@ private final class Fixture {
   private(set) lazy var library = FirstRunLibrary(
     context: context,
     client: FeedFetchingClient(transport: transport),
-    didChangeLibrary: { [unowned self] in changes += 1 }
+    didChangeLibrary: { [unowned self] in changes += 1 }  // synchronous notification (B1)
   )
 
   init() throws {
@@ -104,6 +104,37 @@ struct FirstRunLibrarySubscribeTests {
     fixture.transport.serve("https://example.com/comments.xml", rss("Comments"), contentType: "application/rss+xml")
     try await fixture.library.subscribe(URL(string: "https://example.com")!)
     #expect(try fixture.feeds().map(\.normalizedURL) == ["https://example.com/posts.xml"])
+  }
+
+  /// The change hook is a notification, not an awaited sync round: it's a plain synchronous
+  /// closure, so a slow iCloud round can never hold up first run.
+  @Test func changeHookIsASynchronousNotification() async throws {
+    let fixture = try Fixture()
+    fixture.transport.serve("https://example.com/feed.xml", rss("Example"), contentType: "application/rss+xml")
+    let hook: @MainActor () -> Void = {}
+    let library = FirstRunLibrary(
+      context: fixture.context, client: FeedFetchingClient(transport: fixture.transport), didChangeLibrary: hook)
+    try await library.subscribe(URL(string: "https://example.com/feed.xml")!)
+    #expect(try fixture.feeds().count == 1)
+  }
+
+  @Test func eachFetchSkipsFeedsAlreadyInTheLibrary() async throws {
+    // A page whose first advertised feed is already subscribed: that counts as success.
+    let fixture = try Fixture()
+    fixture.context.insert(Feed(normalizedURL: "https://example.com/posts.xml"))
+    try fixture.context.save()
+    fixture.transport.serve(
+      "https://example.com",
+      """
+      <html><head>
+        <link rel="alternate" type="application/rss+xml" href="/posts.xml">
+        <link rel="alternate" type="application/rss+xml" href="/comments.xml">
+      </head></html>
+      """,
+      contentType: "text/html")
+    try await fixture.library.subscribe(URL(string: "https://example.com")!)
+    #expect(try fixture.feeds().count == 1)
+    #expect(fixture.changes == 0)
   }
 
   @Test func failedFetchThrowsAndWritesNothing() async throws {
