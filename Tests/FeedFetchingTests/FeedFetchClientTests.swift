@@ -167,6 +167,25 @@ struct FeedFetchClientTests {
     }
   }
 
+  /// AUR-70: a feed server can't bounce the client to a local file or another non-web scheme.
+  @Test
+  func redirectToNonWebSchemeThrowsWithoutFollowing() async throws {
+    let url = URL(string: "https://example.com/feed.xml")!
+    for location in ["file:///etc/passwd", "ftp://example.com/feed.xml", "data:text/xml,<rss/>"] {
+      let fake = FakeHTTPTransport(
+        response: FakeHTTPHelpers.response(url: url, status: 302, headers: ["Location": location])
+      )
+      let client = FeedFetchingClient(transport: fake)
+      do {
+        _ = try await client.fetch(url: url, validators: nil)
+        Issue.record("expected httpStatus throw for \(location)")
+      } catch let error as FeedFetchError {
+        #expect(error == .httpStatus(302))
+      }
+      #expect(fake.requests.count == 1)
+    }
+  }
+
   @Test
   func http500ThrowsHTTPStatus() async throws {
     let url = URL(string: "https://example.com/feed.xml")!
