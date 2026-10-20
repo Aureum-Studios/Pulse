@@ -10,9 +10,10 @@ import Foundation
 /// determine) are left to the Settings row because sync resumes on its own.
 public struct LocalOnlyModeNotice: Sendable, Equatable {
   /// The subset of status messages that put the app in local-only mode, including a session the
-  /// host disabled sync for (AUR-69).
+  /// host disabled sync for (AUR-69). `.localStoreUnavailable` isn't one: nothing produces it
+  /// since AUR-72.
   public static let messages: Set<SyncStatusSummary.Message> = [
-    .neverSignedIn, .signedOut, .restricted, .localStoreUnavailable, .deviceIdentityUnavailable,
+    .neverSignedIn, .signedOut, .restricted, .deviceIdentityUnavailable,
   ]
 
   public let message: SyncStatusSummary.Message

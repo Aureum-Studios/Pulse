@@ -1,4 +1,5 @@
 import LibraryLoading
+import RefreshCoordinator
 import SwiftData
 import SwiftUI
 import SyncAvailabilityUI
@@ -10,58 +11,50 @@ final class AppSession {
   let sync: SyncComposition
   let refresh: RefreshEnvironment
 
-  /// `isRetry`: opened from the error screen's Retry, after launch finished.
-  init(isRetry: Bool) throws {
+  init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
-    refresh = RefreshEnvironment(container: sync.modelContainer, registersBackgroundTask: !isRetry)
+    refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
   }
 }
 
 @main
 struct PulseApp: App {
-  // If the store can't be opened, every window shows the data-load error screen (AUR-72).
-  @State private var library: LibraryLoader<AppSession>
+  // If the store can't be opened, every scene shows the data-load error screen (AUR-72).
+  @State private var loader: LibraryLoader<AppSession>
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
-    _library = State(initialValue: LibraryLoader(load: AppSession.init(isRetry:)))
+    // Launch-scoped, registered once before launch finishes even if the store fails to open
+    // (iOS only accepts BGTask handlers then). A session attaches its runner when it loads,
+    // at launch or after Try Again; until then background tasks complete with failure.
+    let backgroundRefresh = BackgroundRefreshForwarder()
+    #if os(iOS)
+    BGTaskRefreshScheduler.register(forwarder: backgroundRefresh)
+    #endif
+    _loader = State(initialValue: LibraryLoader { try AppSession(backgroundRefresh: backgroundRefresh) })
   }
 
   var body: some Scene {
     WindowGroup {
-      RootView(library: library)
+      LibraryGate(loader) { session in
+        ContentView(refresh: session.refresh)
+          .localOnlyNotice(session.sync.controller)
+          // Every window (several on macOS) activates; SyncLifecycle runs the work once.
+          .onAppear { session.sync.lifecycle.activate() }
+          .modelContainer(session.sync.modelContainer)
+      }
     }
     #if os(iOS)
       .onChange(of: scenePhase) { _, phase in
-        if phase == .background { library.library?.refresh.scheduleNextBackgroundRefresh() }
+        if phase == .background { loader.session?.refresh.scheduleNextBackgroundRefresh() }
       }
     #endif
     #if os(macOS)
     Settings {
-      if let session = library.library {
+      LibraryGate(loader) { session in
         SettingsView(refresh: session.refresh)
-      } else {
-        LibraryLoadErrorView(retry: library.retry)
       }
     }
     #endif
-  }
-}
-
-/// The app, or the data-load error screen (with Retry) when the library couldn't be opened.
-private struct RootView: View {
-  let library: LibraryLoader<AppSession>
-
-  var body: some View {
-    switch library.state {
-    case .loaded(let session):
-      ContentView(refresh: session.refresh)
-        .localOnlyNotice(session.sync.controller)
-        // Every window (several on macOS) activates; SyncLifecycle runs the work once.
-        .onAppear { session.sync.lifecycle.activate() }
-        .modelContainer(session.sync.modelContainer)
-    case .failed:
-      LibraryLoadErrorView(retry: library.retry)
-    }
   }
 }

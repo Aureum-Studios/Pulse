@@ -9,9 +9,9 @@ public enum SyncUnavailableReason: Sendable, Equatable {
 
 /// Why the host turned sync off for the whole session (AUR-69). Sync must not run, and edits must
 /// not be stamped, until the app restarts with the problem gone.
+/// (A library store that can't be opened is not a reason: since AUR-72 the app shows its data-load
+/// error screen instead of starting a session.)
 public enum SyncDisabledReason: Sendable, Equatable {
-  /// The on-device library couldn't be opened; the session runs on a temporary store.
-  case localStoreUnavailable
   /// No persisted device ID: syncing with a throwaway ID would add a new per-device entry to
   /// synced registers on every launch.
   case deviceIdentityUnavailable

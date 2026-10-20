@@ -6,8 +6,10 @@ import SwiftData
 import SyncStore
 
 /// App-wide refresh wiring (AUR-37): one coordinator for every trigger.
-/// - iOS/iPadOS: BGAppRefreshTask registered in `init` (before launch finishes), next request
-///   submitted at launch and when the app goes to the background.
+/// - iOS/iPadOS: BGAppRefreshTask. `PulseApp.init` registers a `BackgroundRefreshForwarder` once
+///   (before launch finishes, whether or not the store opens); this environment attaches its
+///   runner to it, and the next request is submitted at launch and when the app goes to the
+///   background.
 /// - macOS: system background activity, plus the in-window timer (`PeriodicRefreshLoop`).
 /// - Launch and pull-to-refresh are driven from `ContentView`.
 @MainActor
@@ -22,17 +24,14 @@ final class RefreshEnvironment {
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
-  /// `BGTaskScheduler` only accepts handlers before launch finishes, so a session opened later by
-  /// the data-load error screen's Retry (AUR-72) never registers or requests background refresh.
-  private let backgroundRefreshRegistered: Bool
   #elseif os(macOS)
   private let backgroundActivity: MacBackgroundActivityRefresh
   #endif
 
   /// `container` is the app's single store, opened by `SyncComposition` (`StoreOpener`), so
-  /// refresh writes land in the store that sync reads. Pass `registersBackgroundTask: false` after
-  /// launch has finished (iOS; see `backgroundRefreshRegistered`).
-  init(container: ModelContainer, registersBackgroundTask: Bool = true) {
+  /// refresh writes land in the store that sync reads. `backgroundRefresh` is the launch-scoped
+  /// BGTask target (iOS; macOS uses `NSBackgroundActivityScheduler` and ignores it).
+  init(container: ModelContainer, backgroundRefresh: BackgroundRefreshForwarder) {
     self.container = container
     // Explicit app-level choice: last-refresh time lives in the standard defaults (AUR-41).
     let lastRefreshStore = UserDefaultsLastRefreshStore(defaults: .standard)
@@ -52,7 +51,7 @@ final class RefreshEnvironment {
         RefreshEnvironment.log.error("BGAppRefreshTask submit failed: \(String(describing: error), privacy: .public)")
       })
     backgroundRunner = runner
-    backgroundRefreshRegistered = registersBackgroundTask && BGTaskRefreshScheduler.register(runner: runner)
+    backgroundRefresh.attach(runner)
     scheduleNextBackgroundRefresh()
     #elseif os(macOS)
     backgroundActivity = MacBackgroundActivityRefresh(coordinator: coordinator)
@@ -85,7 +84,6 @@ final class RefreshEnvironment {
 
   #if os(iOS)
   func scheduleNextBackgroundRefresh() {
-    guard backgroundRefreshRegistered else { return }
     do {
       try backgroundRunner.scheduleNext()
     } catch {
