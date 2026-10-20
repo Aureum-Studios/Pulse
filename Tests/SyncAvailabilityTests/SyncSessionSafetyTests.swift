@@ -61,6 +61,10 @@ struct DisabledSyncSessionTests {
     let store = SyncStatusSummary.Message.localStoreUnavailable.defaultText
     #expect(!store.contains("won't be saved"))
     #expect(!store.localizedCaseInsensitiveContains("temporary"))
+    // Never tells the user to restart the app (Osniel, AUR-72).
+    for word in ["relaunch", "quit", "restart"] {
+      #expect(!store.localizedCaseInsensitiveContains(word))
+    }
     #expect(LocalOnlyModeNotice(message: .localStoreUnavailable) == nil)
   }
 }

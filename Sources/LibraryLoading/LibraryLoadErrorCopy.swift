@@ -1,6 +1,7 @@
 import Foundation
 
-/// Error-screen copy (AUR-72). `NSLocalizedString` against `Bundle.main` (as `OnboardingCopy`), so
+/// Error-screen copy (AUR-72). Never tells the user to quit, relaunch or restart Pulse (Osniel's
+/// decision): Try Again is the only way to recover. `NSLocalizedString` against `Bundle.main` (as `OnboardingCopy`), so
 /// the app's string catalog owns translations and it still builds on Linux.
 public enum LibraryLoadErrorCopy {
   public static var title: String {
@@ -12,8 +13,8 @@ public enum LibraryLoadErrorCopy {
   public static var message: String {
     NSLocalizedString(
       "libraryLoad.error.message",
-      value: "Pulse couldn’t open your library. Please quit and relaunch Pulse. Your saved data hasn’t been changed.",
-      comment: "Error screen body: asks the user to relaunch the app")
+      value: "Pulse couldn’t open your library. Your saved data hasn’t been changed.",
+      comment: "Error screen body: the library couldn't be opened; Try Again is offered below")
   }
 
   public static var retry: String {

@@ -68,6 +68,52 @@ struct LibraryLoaderTests {
     #expect(store.attempts == 2)
   }
 
+  /// Repeated taps that keep failing always leave the error screen retryable, and the next
+  /// successful attempt loads.
+  @Test func repeatedFailedRetriesStayRetryableUntilOneSucceeds() {
+    let store = FakeStore(failing: [1, 2, 3, 4, 5])
+    let loader = LibraryLoader(load: store.open)
+
+    for expectedAttempt in 2...5 {
+      loader.retry()
+      guard case .failed(let error) = loader.state else {
+        Issue.record("expected .failed after attempt \(expectedAttempt), got \(loader.state)")
+        return
+      }
+      #expect((error as? StoreOpenFailed)?.attempt == expectedAttempt)
+    }
+    loader.retry()
+
+    #expect(loader.session == "session #6")
+    #expect(store.attempts == 6)
+  }
+
+  /// A tap that arrives while an attempt is still running is ignored rather than starting a
+  /// second, nested attempt; the screen stays retryable afterwards.
+  @Test func retryDuringAnInFlightAttemptIsIgnored() {
+    final class Box { var loader: LibraryLoader<String>? }
+    let box = Box()
+    var attempts = 0
+    let loader = LibraryLoader<String> {
+      attempts += 1
+      if attempts == 2 { box.loader?.retry() }  // tap while attempt 2 is in flight
+      if attempts <= 2 { throw StoreOpenFailed(attempt: attempts) }
+      return "session #\(attempts)"
+    }
+    box.loader = loader
+
+    loader.retry()
+    #expect(attempts == 2)
+    guard case .failed(let error) = loader.state else {
+      Issue.record("expected .failed, got \(loader.state)")
+      return
+    }
+    #expect((error as? StoreOpenFailed)?.attempt == 2)
+
+    loader.retry()
+    #expect(loader.session == "session #3")
+  }
+
   @Test func retryDoesNothingOnceLoaded() {
     let store = FakeStore()
     let loader = LibraryLoader(load: store.open)
@@ -80,11 +126,17 @@ struct LibraryLoaderTests {
 }
 
 struct LibraryLoadErrorCopyTests {
-  @Test func saysTheDataCouldNotBeLoadedAndAsksToRelaunch() {
+  @Test func saysTheDataCouldNotBeLoadedAndOffersOnlyTryAgain() {
     #expect(LibraryLoadErrorCopy.title == "Couldn’t Load Your Data")
-    #expect(LibraryLoadErrorCopy.message.contains("couldn’t open your library"))
-    #expect(LibraryLoadErrorCopy.message.contains("relaunch Pulse"))
-    #expect(LibraryLoadErrorCopy.message.contains("Your saved data hasn’t been changed"))
+    #expect(LibraryLoadErrorCopy.message == "Pulse couldn’t open your library. Your saved data hasn’t been changed.")
     #expect(LibraryLoadErrorCopy.retry == "Try Again")
+  }
+
+  /// Osniel: never ask the user to kill the app; Try Again is the only way to recover.
+  @Test(arguments: [LibraryLoadErrorCopy.title, LibraryLoadErrorCopy.message, LibraryLoadErrorCopy.retry])
+  func neverTellsTheUserToRestartTheApp(_ text: String) {
+    for word in ["relaunch", "quit", "restart", "reopen", "close"] {
+      #expect(!text.localizedCaseInsensitiveContains(word), "\(word) in \(text)")
+    }
   }
 }

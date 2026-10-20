@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Full-window screen shown instead of the app when the library couldn't be opened (AUR-72):
-/// says the data couldn't be loaded, asks the user to relaunch, and offers Try Again.
+/// says the data couldn't be loaded and offers Try Again, the only way to recover.
 public struct LibraryLoadErrorView: View {
   private let retry: @MainActor () -> Void
 
