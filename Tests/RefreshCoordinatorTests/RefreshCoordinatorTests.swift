@@ -24,6 +24,15 @@ private func makeCoordinator(
   )
 }
 
+/// A store where `id` failed at t0, so it is in backoff until t0 + 15 min.
+private func backedOffStore(_ id: String) -> FakeHealthStore {
+  let store = FakeHealthStore()
+  var h = FeedHealth()
+  FeedHealthTracker().recordFailure(&h, .timeout, at: t0)
+  store.setHealth(h, for: id)
+  return store
+}
+
 struct RefreshCoordinatorTests {
   @Test func oneFailingFeedDoesNotAbortTheBatch() async {
     let r = FakeFeedRefresher(failing: ["b"])
@@ -61,14 +70,11 @@ struct RefreshCoordinatorTests {
   }
 
   @Test func automaticTriggersSkipFeedsInBackoffButRetryNowDoesNot() async {
-    let store = FakeHealthStore()
-    var h = FeedHealth()
-    FeedHealthTracker().recordFailure(&h, .timeout, at: t0)  // next attempt t0 + 15 min
-    store.setHealth(h, for: "b")
+    let store = backedOffStore("b")
     let r = FakeFeedRefresher()
     let c = makeCoordinator(r, feeds: feeds("a", "b"), store: store)
 
-    for trigger in [RefreshTrigger.launch, .pullToRefresh, .backgroundTask, .macTimer] {
+    for trigger in [RefreshTrigger.launch, .backgroundTask, .macTimer] {
       let report = await c.refresh(trigger)
       #expect(report.skippedForBackoff == ["b"], "\(trigger)")
     }
@@ -77,6 +83,36 @@ struct RefreshCoordinatorTests {
     let retry = await c.refresh(.retryNow(feedID: "b"))
     #expect(retry.succeeded == ["b"])
     #expect(await r.calls.last == "b")
+    #expect(store.health(for: "b").isHealthy)
+  }
+
+  // AUR-71: a pull is user-initiated, so like Retry Now it ignores backoff.
+  @Test func pullToRefreshRefreshesFeedsInBackoff() async {
+    let store = backedOffStore("b")
+    let r = FakeFeedRefresher()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), store: store)
+    let report = await c.refresh(.pullToRefresh)
+    #expect(report.skippedForBackoff.isEmpty)
+    #expect(report.succeeded == ["a", "b"])
+    #expect(Set(await r.calls) == ["a", "b"])
+    #expect(store.health(for: "b").isHealthy)
+  }
+
+  // AUR-71: a pull that joins an automatic batch (which skipped "b") still refreshes "b".
+  @Test func pullJoiningAnAutomaticBatchStillRefreshesFeedsInBackoff() async {
+    let store = backedOffStore("b")
+    let r = FakeFeedRefresher(gated: true)
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    let (l, p) = await (launch.value, pull.value)
+    #expect(l.skippedForBackoff == ["b"] && l.succeeded == ["a"])
+    #expect(p.skippedForBackoff.isEmpty && p.succeeded == ["a", "b"])
+    #expect(p.trigger == .pullToRefresh)
+    #expect((await r.calls).sorted() == ["a", "b"])
     #expect(store.health(for: "b").isHealthy)
   }
 
