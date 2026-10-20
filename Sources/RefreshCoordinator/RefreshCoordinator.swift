@@ -97,7 +97,35 @@ public actor RefreshCoordinator {
       return cancelled
     }
     report.trigger = trigger
+    // A pull that joined an automatic batch still owes the feeds that batch skipped (AUR-71).
+    if trigger.isUserInitiated, !report.skippedForBackoff.isEmpty {
+      await refreshSkipped(&report)
+    }
     return report
+  }
+
+  /// Fetches, like Retry Now, the feeds a joined automatic batch skipped for backoff. As with
+  /// Retry Now, the post-refresh step runs only if this call started a fetch itself.
+  private func refreshSkipped(_ report: inout RefreshReport) async {
+    let ids = report.skippedForBackoff
+    report.skippedForBackoff = []
+    var extra = RefreshReport(trigger: report.trigger)
+    var startedAny = false
+    let skipped = await feeds().filter { ids.contains($0.id) }
+    await withTaskGroup(of: (String, FeedOutcome, Bool).self) { group in
+      for feed in skipped {
+        group.addTask { [self] in
+          let (outcome, started) = await self.fetchOnce(feed)
+          return (feed.id, outcome, started)
+        }
+      }
+      for await (id, outcome, started) in group {
+        extra.record(id, outcome)
+        report.record(id, outcome)
+        startedAny = startedAny || started
+      }
+    }
+    if startedAny { await finish(extra) }
   }
 
   private func retry(_ id: String) async -> RefreshReport {
@@ -119,9 +147,10 @@ public actor RefreshCoordinator {
   private func runBatch(_ trigger: RefreshTrigger) async -> RefreshReport {
     var report = RefreshReport(trigger: trigger)
     let at = now()
+    let userInitiated = trigger.isUserInitiated  // a pull ignores backoff (AUR-71)
     var due: [RefreshFeed] = []
     for feed in await feeds() {
-      if tracker.isDue(healthStore.health(for: feed.id), at: at) {
+      if tracker.isDue(healthStore.health(for: feed.id), at: at, userInitiated: userInitiated) {
         due.append(feed)
       } else {
         report.skippedForBackoff.insert(feed.id)

@@ -2,7 +2,8 @@ import FeedHealth
 import Foundation
 
 /// What asked for a refresh (stories 92–95). Automatic triggers respect FeedHealth backoff;
-/// `retryNow` (banner button) refreshes just that feed and ignores backoff.
+/// user-initiated ones (`pullToRefresh`, and `retryNow` from the banner button, which refreshes
+/// just that feed) ignore it. See `isUserInitiated`.
 public enum RefreshTrigger: Sendable, Equatable {
   case launch
   case pullToRefresh
@@ -11,6 +12,15 @@ public enum RefreshTrigger: Sendable, Equatable {
   /// macOS in-app timer while a window is open.
   case macTimer
   case retryNow(feedID: String)
+
+  /// The user asked for this refresh, so FeedHealth backoff doesn't apply (AUR-71):
+  /// `FeedHealthTracker.isDue(_:at:userInitiated:)` decides.
+  public var isUserInitiated: Bool {
+    switch self {
+    case .pullToRefresh, .retryNow: true
+    case .launch, .backgroundTask, .macTimer: false
+    }
+  }
 }
 
 /// The minimum the coordinator needs to know about a subscribed feed.
