@@ -51,6 +51,7 @@ private final class Fixture {
   private(set) lazy var library = FirstRunLibrary(
     context: context,
     client: FeedFetchingClient(transport: transport),
+    refreshNewFeeds: {},
     didChangeLibrary: { [unowned self] in changes += 1 }  // synchronous notification (B1)
   )
 
@@ -113,7 +114,8 @@ struct FirstRunLibrarySubscribeTests {
     fixture.transport.serve("https://example.com/feed.xml", rss("Example"), contentType: "application/rss+xml")
     let hook: @MainActor () -> Void = {}
     let library = FirstRunLibrary(
-      context: fixture.context, client: FeedFetchingClient(transport: fixture.transport), didChangeLibrary: hook)
+      context: fixture.context, client: FeedFetchingClient(transport: fixture.transport), refreshNewFeeds: {},
+      didChangeLibrary: hook)
     try await library.subscribe(URL(string: "https://example.com/feed.xml")!)
     #expect(try fixture.feeds().count == 1)
   }

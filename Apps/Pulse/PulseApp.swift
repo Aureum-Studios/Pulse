@@ -16,7 +16,7 @@ final class AppSession {
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
-    firstRun = FirstRunComposition(sync: sync)
+    firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
   }
 }
 

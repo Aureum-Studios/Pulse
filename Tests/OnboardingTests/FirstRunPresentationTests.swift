@@ -204,3 +204,36 @@ struct UserDefaultsFirstRunCompletionStoreTests {
     #expect(UserDefaultsFirstRunCompletionStore.key == "onboarding.firstRunCompleted")
   }
 }
+
+// MARK: - AUR-74: the app refreshes new feeds when onboarding is dismissed
+
+@MainActor
+struct FirstRunPresentationFinishTests {
+  @Test func dismissingAfterOnboardingCallsOnFinishedOnce() async {
+    var finished = 0
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished += 1 })
+    await presentation.resolve { true }
+    presentation.model.skip()
+    #expect(finished == 0)  // not before "You're all set" was announced
+    presentation.didAnnounce(.finished)
+    presentation.didAnnounce(.finished)
+    #expect(presentation.phase == .dismissed)
+    #expect(finished == 1)
+  }
+
+  @Test func gateSkipDoesNotCallOnFinished() async {
+    var finished = 0
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished += 1 })
+    await presentation.resolve { false }
+    #expect(presentation.phase == .dismissed)
+    #expect(finished == 0)
+  }
+
+  @Test func completedFirstRunNeverCallsOnFinished() {
+    var finished = 0
+    let presentation = FirstRunPresentation(
+      store: FakeCompletionStore(completed: true), onFinished: { finished += 1 })
+    presentation.didAnnounce(.finished)
+    #expect(finished == 0)
+  }
+}

@@ -14,12 +14,16 @@ import SyncStoreOPML
 ///   ``FeedSubscriptions/insertFeedIfAbsent(_:in:)``. A feed that is already in the library counts
 ///   as success (a retry after a cancelled load re-subscribes it). A page advertising several feeds
 ///   subscribes the first one it lists: first run has no chooser (the in-app Add Feed flow will
-///   offer one). Fetched items are dropped; the next refresh stores them.
+///   offer one). Fetched items are dropped: ``onboardingDidFinish()`` refreshes the new feeds
+///   through `refreshNewFeeds` (AUR-74), which also covers OPML imports (never fetched here).
 /// - OPML: `OPMLService.importOPML` through `SyncStoreOPMLLibrary`. Succeeds when the file left at
 ///   least one of its feeds in the library (added or already there); throws ``ImportError/noFeeds``
 ///   otherwise, so the flow shows "Couldn’t load any feeds".
 /// - `didChangeLibrary` is a synchronous notification after each write. The app hands sync a
 ///   fire-and-forget task from it: first run never waits for an iCloud round.
+/// - `refreshNewFeeds` refreshes the library after a first run that added feeds (AUR-74). The app
+///   runs one `RefreshCoordinator` pass with `.firstRunFinished`; it's required, so a call site
+///   can't silently drop the refresh.
 @MainActor
 public final class FirstRunLibrary {
   public enum ImportError: Error, Sendable, Equatable {
@@ -30,15 +34,32 @@ public final class FirstRunLibrary {
   private let context: ModelContext
   private let client: FeedFetchingClient
   private let didChangeLibrary: @MainActor () -> Void
+  private let refreshNewFeeds: @MainActor () async -> Void
+  /// Whether this first run added at least one feed that wasn't in the library (AUR-74).
+  private var addedFeeds = false
 
   public init(
     context: ModelContext,
     client: FeedFetchingClient,
+    refreshNewFeeds: @escaping @MainActor () async -> Void,
     didChangeLibrary: @escaping @MainActor () -> Void = {}
   ) {
     self.context = context
     self.client = client
+    self.refreshNewFeeds = refreshNewFeeds
     self.didChangeLibrary = didChangeLibrary
+  }
+
+  /// Call once first-run onboarding finished (any way: load done or Skip). If it added at least
+  /// one new feed, awaits `refreshNewFeeds` once so the new feeds' items are stored right away
+  /// (AUR-74); otherwise (Skip with nothing added, all failed, only feeds already in the library)
+  /// does nothing. In the app that is one `RefreshCoordinator` pass, so its rules apply: bounded
+  /// concurrency, per-host permits, FeedHealth, joining a pass already running, the post-refresh
+  /// step. A feed a skipped load adds after this call may wait for the next refresh.
+  public func onboardingDidFinish() async {
+    guard addedFeeds else { return }
+    addedFeeds = false
+    await refreshNewFeeds()
   }
 
   public func subscribe(_ url: URL) async throws {
@@ -58,6 +79,7 @@ public final class FirstRunLibrary {
       return
     }
     if try FeedSubscriptions.insertFeedIfAbsent(SubscribedFeed(feed), in: context) {
+      addedFeeds = true
       didChangeLibrary()
     }
   }
@@ -66,6 +88,7 @@ public final class FirstRunLibrary {
   public func importOPML(_ data: Data) async throws -> OPMLImportSummary {
     let summary = try await OPMLService(store: SyncStoreOPMLLibrary(context: context)).importOPML(data)
     let inLibrary = summary.added > 0 || summary.skippedEntries.contains { $0.reason == .alreadySubscribed }
+    if summary.added > 0 { addedFeeds = true }
     if summary.added > 0 || summary.foldersCreated > 0 || summary.membershipsCreated > 0 {
       didChangeLibrary()
     }
