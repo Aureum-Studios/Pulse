@@ -189,6 +189,89 @@ struct AfterRefreshTests {
     #expect(reports.first?.succeeded == ["b"] && reports.first?.wasCancelled == false)
   }
 
+  // AUR-75: the pull that started the catch-up fetch is cancelled while another pull waits on
+  // it. The surviving pull inherits the step, which runs exactly once with the written feed.
+  @Test func cancelledPullThatStartedTheCatchUpLeavesTheStepToTheSurvivingPull() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let list = HeldFeedList(feeds("a", "b"), holdingFromCall: 3)
+    let c = RefreshCoordinator(
+      feeds: { await list.get() },
+      refresher: r,
+      healthStore: store,
+      classify: { _ in .timeout },
+      now: { t0 },
+      afterRefresh: after
+    )
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull1 = Task { await Caller.$name.withValue("pull1") { await c.refresh(.pullToRefresh) } }
+    let pull2 = Task { await Caller.$name.withValue("pull2") { await c.refresh(.pullToRefresh) } }
+    #expect(await eventually { await c.batchWaiterCount == 3 })
+    await r.releaseFirst()  // "a"; the first pull to catch up starts "b", the other is held
+    #expect(await launch.value.succeeded == ["a"])
+    #expect(await eventually { await list.callers.count == 3 })
+    #expect(await eventually { await c.fetchWaiterCount("b") == 1 })
+    let starterName = await list.callers[1]
+    let (starter, joiner) = starterName == "pull1" ? (pull1, pull2) : (pull2, pull1)
+    await list.release()
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    starter.cancel()
+    #expect(await starter.value.wasCancelled)
+    await r.releaseAll()
+    let joined = await joiner.value
+    #expect(joined.succeeded == ["a", "b"] && !joined.wasCancelled)
+    #expect(await r.calls.filter { $0 == "b" }.count == 1)
+    #expect(await eventually { await after.reports.count == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .pullToRefresh])
+    #expect(reports.map(\.succeeded) == [["a"], ["b"]])
+  }
+
+  // AUR-75: same for Retry Now: the starter is cancelled, the joined Retry Now runs the step once.
+  @Test func cancelledRetryNowThatStartedTheFetchLeavesTheStepToTheSurvivingRetry() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after)
+    let first = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let second = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    first.cancel()
+    #expect(await first.value.wasCancelled)
+    await r.releaseAll()
+    let retried = await second.value
+    #expect(retried.succeeded == ["b"] && !retried.wasCancelled)
+    #expect(await r.calls == ["b"])
+    #expect(await eventually { await after.reports.count == 1 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.retryNow(feedID: "b")])
+    #expect(reports.map(\.succeeded) == [["b"]])
+  }
+
+  // AUR-75 keeps the AUR-38 guard: a shared fetch every caller cancelled wrote nothing, so no
+  // caller inherits a step.
+  @Test func sharedRetryNowFetchCancelledByEveryCallerSkipsTheStep() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after)
+    let first = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let second = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    first.cancel()
+    #expect(await first.value.wasCancelled)
+    second.cancel()
+    #expect(await second.value.wasCancelled)
+    #expect(await eventually { await c.finishedFetchCount == 1 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.isEmpty)
+  }
+
   @Test func batchHandsItsReportToTheAfterRefreshStepOnce() async {
     let after = RecordingAfterRefresh()
     let c = makeCoordinator(FakeFeedRefresher(failing: ["b"]), feeds: feeds("a", "b"), after: after)
@@ -324,4 +407,28 @@ private struct SelfCancellingRefresher: FeedRefreshing {
     await gate.wait()
     throw CancellationError()
   }
+}
+
+/// Names the task that calls the coordinator, so a test can tell callers apart.
+private enum Caller {
+  @TaskLocal static var name = ""
+}
+
+/// The coordinator's feed list. Records the `Caller` of each call; from call `holdingFromCall`
+/// on, each call waits until `release()`.
+private actor HeldFeedList {
+  private let list: [RefreshFeed]
+  private let holdingFromCall: Int
+  private let gate = Gate()
+  private(set) var callers: [String] = []
+  init(_ list: [RefreshFeed], holdingFromCall: Int) {
+    self.list = list
+    self.holdingFromCall = holdingFromCall
+  }
+  func get() async -> [RefreshFeed] {
+    callers.append(Caller.name)
+    if callers.count >= holdingFromCall { await gate.wait() }
+    return list
+  }
+  func release() async { await gate.open() }
 }
