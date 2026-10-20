@@ -22,9 +22,11 @@ final class FirstRunComposition {
 
   init(sync: SyncComposition) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
-    var actions = Self.libraryActions(sync: sync)
     #if DEBUG
-      Self.applyLaunchArguments(ProcessInfo.processInfo.arguments, store: store, actions: &actions)
+      let actions = Self.applyLaunchArguments(
+        ProcessInfo.processInfo.arguments, store: store, actions: Self.libraryActions(sync: sync))
+    #else
+      let actions = Self.libraryActions(sync: sync)
     #endif
     presentation = FirstRunPresentation(store: store)
     router = OnboardingRouter(model: presentation.model, actions: actions)
@@ -64,11 +66,12 @@ final class FirstRunComposition {
     /// the network or the library, and the OPML file picker with a canned file.
     static let stubArgument = "-PulseOnboardingStub"
 
+    /// Applies the reset flag and returns the stub actions when asked for, else `actions`.
     fileprivate static func applyLaunchArguments(
-      _ arguments: [String], store: UserDefaultsFirstRunCompletionStore, actions: inout OnboardingActions
-    ) {
+      _ arguments: [String], store: UserDefaultsFirstRunCompletionStore, actions: OnboardingActions
+    ) -> OnboardingActions {
       if arguments.contains(resetArgument) { store.reset() }
-      if let stub = stubActions(arguments: arguments) { actions = stub }
+      return stubActions(arguments: arguments) ?? actions
     }
 
     private static func stubActions(arguments: [String]) -> OnboardingActions? {
