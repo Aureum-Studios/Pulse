@@ -15,19 +15,110 @@ actor RecordingAfterRefresh: RefreshCompletionHandling {
 }
 
 private func makeCoordinator(
-  _ refresher: FakeFeedRefresher, feeds list: [RefreshFeed], after: RecordingAfterRefresh
+  _ refresher: FakeFeedRefresher, feeds list: [RefreshFeed], after: RecordingAfterRefresh,
+  store: FakeHealthStore = FakeHealthStore()
 ) -> RefreshCoordinator {
   RefreshCoordinator(
     feeds: { list },
     refresher: refresher,
-    healthStore: FakeHealthStore(),
+    healthStore: store,
     classify: { _ in .timeout },
     now: { t0 },
     afterRefresh: after
   )
 }
 
+/// A store where `id` failed at t0, so it is in backoff until t0 + 15 min. Returns its health.
+private func backedOff(_ id: String, in store: FakeHealthStore) -> FeedHealth {
+  var h = FeedHealth()
+  FeedHealthTracker().recordFailure(&h, .timeout, at: t0)
+  store.setHealth(h, for: id)
+  return h
+}
+
 struct AfterRefreshTests {
+  // AUR-71: the batch itself fetches a backed-off feed for a pull (no catch-up, one step).
+  @Test func soloPullFetchesBackedOffFeedsInTheBatchAndRunsTheStepOnce() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(FakeFeedRefresher(), feeds: feeds("a", "b"), after: after, store: store)
+    _ = await c.refresh(.pullToRefresh)
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.pullToRefresh])
+    #expect(reports.map(\.succeeded) == [["a", "b"]])
+    #expect(reports.first?.skippedForBackoff.isEmpty == true)
+  }
+
+  // AUR-71: a pull that joins an automatic batch catches up the feeds it skipped for backoff and
+  // runs the step again with its own report holding only those feeds.
+  @Test func pullJoiningAnAutomaticBatchRunsTheStepAgainForTheCaughtUpFeeds() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after, store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseAll()
+    _ = await (launch.value, pull.value)
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .pullToRefresh])
+    #expect(reports.map(\.succeeded) == [["a"], ["b"]])
+    #expect(reports.first?.skippedForBackoff == ["b"])
+    #expect(reports.last?.skippedForBackoff.isEmpty == true)
+  }
+
+  // AUR-71: two pulls on one automatic batch share the catch-up fetch, so one extra step.
+  @Test func twoPullsJoiningOneAutomaticBatchCatchUpOnceAndRunTheStepOnceForIt() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after, store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull1 = Task { await c.refresh(.pullToRefresh) }
+    let pull2 = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 3 })
+    await r.releaseFirst()  // "a"; both pulls then catch up "b", which stays gated
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    await r.releaseAll()
+    let (_, p1, p2) = await (launch.value, pull1.value, pull2.value)
+    #expect(p1.succeeded == ["a", "b"] && p2.succeeded == ["a", "b"])
+    #expect(await r.calls.filter { $0 == "b" }.count == 1)
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.launch, .pullToRefresh])
+    #expect(reports.map(\.succeeded) == [["a"], ["b"]])
+  }
+
+  // AUR-71: the AUR-38 guard holds on the catch-up path: a pull cancelled before its catch-up
+  // wrote anything skips the step, and the cancelled fetch isn't a failure.
+  @Test func pullCancelledDuringCatchUpSkipsTheStep() async {
+    let store = FakeHealthStore()
+    let before = backedOff("b", in: store)
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after, store: store)
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.releaseFirst()  // "a"
+    #expect(await launch.value.succeeded == ["a"])
+    #expect(await eventually { await r.calls.contains("b") })
+    #expect(await eventually { await c.fetchWaiterCount("b") == 1 })
+    pull.cancel()
+    let report = await pull.value
+    #expect(report.wasCancelled && report.trigger == .pullToRefresh)
+    #expect(await eventually { await c.finishedFetchCount == 2 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.map(\.trigger) == [.launch])
+    #expect(store.health(for: "b") == before)
+  }
+
   @Test func batchHandsItsReportToTheAfterRefreshStepOnce() async {
     let after = RecordingAfterRefresh()
     let c = makeCoordinator(FakeFeedRefresher(failing: ["b"]), feeds: feeds("a", "b"), after: after)

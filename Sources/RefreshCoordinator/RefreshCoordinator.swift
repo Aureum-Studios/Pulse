@@ -23,8 +23,12 @@ public struct UnlimitedRefreshPermits: RefreshPermitting {
 /// Runs refresh batches for every trigger with bounded concurrency and per-feed failure
 /// isolation (stories 92–95, 98–99).
 ///
-/// - Every fetch (batch or Retry Now) takes one of `maxConcurrentFeeds` slots, then runs inside
-///   the injected per-host `permits`.
+/// - Automatic triggers (launch, background task, Mac timer) skip feeds in FeedHealth backoff;
+///   user-initiated ones (pull-to-refresh, Retry Now) fetch them (`RefreshTrigger.isUserInitiated`,
+///   AUR-71). A pull that joins an automatic batch then catches up the feeds that batch skipped,
+///   and runs the post-refresh step again for them if it started one of those fetches.
+/// - Every fetch (batch, catch-up or Retry Now) takes one of `maxConcurrentFeeds` slots, then
+///   runs inside the injected per-host `permits`.
 /// - A feed is never fetched twice at once: a second request for an in-flight feed joins it.
 /// - A feed that throws is recorded in FeedHealth and the batch continues.
 /// - Overlapping batch triggers share one batch. The batch (and each feed fetch) is cancelled
@@ -99,45 +103,28 @@ public actor RefreshCoordinator {
     report.trigger = trigger
     // A pull that joined an automatic batch still owes the feeds that batch skipped (AUR-71).
     if trigger.isUserInitiated, !report.skippedForBackoff.isEmpty {
-      await refreshSkipped(&report)
+      await catchUpSkippedForBackoff(&report)
     }
     return report
   }
 
-  /// Fetches, like Retry Now, the feeds a joined automatic batch skipped for backoff. As with
-  /// Retry Now, the post-refresh step runs only if this call started a fetch itself.
-  private func refreshSkipped(_ report: inout RefreshReport) async {
+  /// A user-initiated caller that joined an automatic batch fetches the feeds that batch skipped
+  /// for backoff. As with Retry Now, it runs the post-refresh step (with its own report holding
+  /// only those feeds) only if it started at least one of those fetches itself.
+  private func catchUpSkippedForBackoff(_ report: inout RefreshReport) async {
     let ids = report.skippedForBackoff
-    report.skippedForBackoff = []
-    var extra = RefreshReport(trigger: report.trigger)
-    var startedAny = false
     let skipped = await feeds().filter { ids.contains($0.id) }
-    await withTaskGroup(of: (String, FeedOutcome, Bool).self) { group in
-      for feed in skipped {
-        group.addTask { [self] in
-          let (outcome, started) = await self.fetchOnce(feed)
-          return (feed.id, outcome, started)
-        }
-      }
-      for await (id, outcome, started) in group {
-        extra.record(id, outcome)
-        report.record(id, outcome)
-        startedAny = startedAny || started
-      }
-    }
-    if startedAny { await finish(extra) }
+    let (caughtUp, startedAny) = await fetch(skipped, for: report.trigger)
+    if startedAny { await finish(caughtUp) }
+    report.merge(catchUp: caughtUp)
   }
 
   private func retry(_ id: String) async -> RefreshReport {
-    var report = RefreshReport(trigger: .retryNow(feedID: id))
-    guard let feed = await feeds().first(where: { $0.id == id }) else { return report }
-    // User-initiated: FeedHealth decides that backoff doesn't apply.
-    guard tracker.isDue(healthStore.health(for: id), at: now(), userInitiated: true) else {
-      report.skippedForBackoff = [id]
-      return report
+    let trigger = RefreshTrigger.retryNow(feedID: id)
+    guard let feed = await feeds().first(where: { $0.id == id }) else {
+      return RefreshReport(trigger: trigger)
     }
-    let (outcome, started) = await fetchOnce(feed)
-    report.record(id, outcome)
+    let (report, started) = await fetch([feed], for: trigger)
     // A Retry Now that joined another fetch (e.g. the batch's) leaves the step to its owner.
     if started { await finish(report) }
     return report
@@ -145,27 +132,42 @@ public actor RefreshCoordinator {
 
   /// `trigger` is the one that started the batch; joiners re-stamp their own copy in `refresh`.
   private func runBatch(_ trigger: RefreshTrigger) async -> RefreshReport {
+    let (report, _) = await fetch(await feeds(), for: trigger)
+    await finish(report)
+    return report
+  }
+
+  /// Fetches the `candidates` that are due for `trigger` through `fetchOnce`; the rest go to
+  /// `skippedForBackoff`. FeedHealth decides due-ness: a user-initiated trigger ignores backoff.
+  /// `startedAny` is false when every fetch joined one someone else started.
+  private func fetch(
+    _ candidates: [RefreshFeed], for trigger: RefreshTrigger
+  ) async -> (report: RefreshReport, startedAny: Bool) {
     var report = RefreshReport(trigger: trigger)
+    var startedAny = false
     let at = now()
-    let userInitiated = trigger.isUserInitiated  // a pull ignores backoff (AUR-71)
     var due: [RefreshFeed] = []
-    for feed in await feeds() {
-      if tracker.isDue(healthStore.health(for: feed.id), at: at, userInitiated: userInitiated) {
+    for feed in candidates {
+      let health = healthStore.health(for: feed.id)
+      if tracker.isDue(health, at: at, userInitiated: trigger.isUserInitiated) {
         due.append(feed)
       } else {
         report.skippedForBackoff.insert(feed.id)
       }
     }
-    await withTaskGroup(of: (String, FeedOutcome).self) { group in
+    await withTaskGroup(of: (String, FeedOutcome, Bool).self) { group in
       for feed in due {
-        group.addTask { [self] in (feed.id, await self.fetchOnce(feed).outcome) }
+        group.addTask { [self] in
+          let (outcome, started) = await self.fetchOnce(feed)
+          return (feed.id, outcome, started)
+        }
       }
-      for await (id, outcome) in group {
+      for await (id, outcome, started) in group {
         report.record(id, outcome)
+        startedAny = startedAny || started
       }
     }
-    await finish(report)
-    return report
+    return (report, startedAny)
   }
 
   /// Post-refresh step (AUR-38). A cancelled refresh still runs it once at least one feed was
@@ -241,5 +243,14 @@ extension RefreshReport {
     case .failure(let cls): failed[id] = cls
     case .cancelled: wasCancelled = true
     }
+  }
+
+  /// Folds in the report of a catch-up that re-attempted this report's `skippedForBackoff`
+  /// feeds: their results are added and only what the catch-up still skipped stays skipped.
+  fileprivate mutating func merge(catchUp other: RefreshReport) {
+    succeeded.formUnion(other.succeeded)
+    failed.merge(other.failed) { _, new in new }
+    skippedForBackoff = other.skippedForBackoff
+    wasCancelled = wasCancelled || other.wasCancelled
   }
 }
