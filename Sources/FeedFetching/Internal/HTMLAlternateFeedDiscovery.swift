@@ -20,7 +20,8 @@ enum HTMLAlternateFeedDiscovery {
       guard isFeedCandidate(mimeType: mimeType, href: hrefRaw) else { continue }
 
       guard let resolved = URL(string: hrefRaw, relativeTo: baseURL)?.absoluteURL,
-            WebURLPolicy.isWebURL(resolved)  // a page can't point the client at file:, ftp: etc.
+            WebURLPolicy.isWebURL(resolved),  // a page can't point the client at file:, ftp: etc.
+            resolved.user == nil, resolved.password == nil  // ...or hand it credentials to send
       else { continue }
       let normalized = FeedURLNormalizer.normalize(resolved)
       guard seenNormalized.insert(normalized).inserted else { continue }

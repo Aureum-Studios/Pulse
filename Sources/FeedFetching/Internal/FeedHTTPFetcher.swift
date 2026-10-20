@@ -19,6 +19,8 @@ struct FeedHTTPFetcher: Sendable {
     url: URL,
     validators: CacheValidators? = nil
   ) async throws -> FeedFetchResult {
+    // Same rule as every redirect hop: callers other than subscribe (refresh, OPML) get it too.
+    guard WebURLPolicy.isWebURL(url) else { throw FeedFetchError.other("Unsupported URL") }
     var currentURL = url
     var permanentURL: URL?
     var redirectCount = 0
@@ -107,11 +109,14 @@ struct FeedHTTPFetcher: Sendable {
     if redirectCount > Self.maxRedirects {
       throw FeedFetchError.httpStatus(status)
     }
-    // Only http(s) hops (AUR-70): a server can't redirect the client to a local file etc.
+    // Only http(s) hops (AUR-70): a server can't redirect the client to a local file etc., can't
+    // downgrade https to http, and can't make the client send credentials it put in the URL.
     guard
       let location = transportResponse.response.value(forHTTPHeaderField: "Location"),
       let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL,
-      WebURLPolicy.isWebURL(nextURL)
+      WebURLPolicy.isWebURL(nextURL),
+      !(currentURL.scheme?.lowercased() == "https" && nextURL.scheme?.lowercased() == "http"),
+      nextURL.user == nil, nextURL.password == nil
     else {
       throw FeedFetchError.httpStatus(status)
     }
