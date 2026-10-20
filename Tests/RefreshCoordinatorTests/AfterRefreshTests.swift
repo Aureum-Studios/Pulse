@@ -272,6 +272,110 @@ struct AfterRefreshTests {
     #expect(await after.reports.isEmpty)
   }
 
+  // AUR-75 note (1): a cancelled batch that started a feed's fetch leaves the step to a Retry Now
+  // that joined it; the batch itself wrote nothing, so it skips its own step (AUR-38).
+  @Test func cancelledBatchThatStartedTheFetchLeavesTheStepToTheJoinedRetryNow() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a"), after: after)
+    let batch = Task { await c.refresh(.backgroundTask) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let retry = Task { await c.refresh(.retryNow(feedID: "a")) }
+    #expect(await eventually { await c.fetchWaiterCount("a") == 2 })
+    batch.cancel()
+    #expect(await batch.value.wasCancelled)
+    #expect(await eventually { await c.fetchWaiterCount("a") == 1 })
+    await r.releaseAll()
+    let retried = await retry.value
+    #expect(retried.succeeded == ["a"] && !retried.wasCancelled)
+    #expect(await eventually { await after.reports.count == 1 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.retryNow(feedID: "a")])
+    #expect(reports.map(\.succeeded) == [["a"]])
+  }
+
+  // AUR-75: with several survivors, exactly one inherits the cancelled starter's step.
+  @Test func cancelledRetryNowStarterWithTwoSurvivingRetriesRunsTheStepOnce() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after)
+    let first = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let second = Task { await c.refresh(.retryNow(feedID: "b")) }
+    let third = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 3 })
+    first.cancel()
+    #expect(await first.value.wasCancelled)
+    await r.releaseAll()
+    let (s2, s3) = await (second.value, third.value)
+    #expect(s2.succeeded == ["b"] && s3.succeeded == ["b"])
+    #expect(await r.calls == ["b"])
+    #expect(await eventually { await after.reports.count >= 1 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.map(\.succeeded) == [["b"]])
+  }
+
+  // AUR-75: only the starter leaving hands its step on; a cancelled joiner doesn't, so the
+  // surviving starter alone runs it.
+  @Test func cancelledJoinerLeavesTheStepWithTheSurvivingStarter() async {
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b"), after: after)
+    let first = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let second = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    let third = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 3 })
+    second.cancel()
+    #expect(await second.value.wasCancelled)
+    await r.releaseAll()
+    let (s1, s3) = await (first.value, third.value)
+    #expect(s1.succeeded == ["b"] && s3.succeeded == ["b"])
+    #expect(await eventually { await after.reports.count >= 1 })
+    for _ in 0..<50 { await Task.yield() }
+    #expect(await after.reports.map(\.succeeded) == [["b"]])
+  }
+
+  // AUR-75: a cancelled caller owes no step for a fetch it left, so a cancelled pull whose
+  // catch-up started "b" (inherited by a Retry Now) and joined "c" (owned by another Retry Now)
+  // runs no step of its own: each written feed reaches the step once, through its owner.
+  @Test func cancelledStarterOwesNoStepForTheFeedsItOnlyJoined() async {
+    let store = FakeHealthStore()
+    _ = backedOff("b", in: store)
+    _ = backedOff("c", in: store)
+    let r = FakeFeedRefresher(gated: true)
+    let after = RecordingAfterRefresh()
+    let c = makeCoordinator(r, feeds: feeds("a", "b", "c"), after: after, store: store)
+    let retryC = Task { await c.refresh(.retryNow(feedID: "c")) }
+    #expect(await eventually { await r.waitingCount == 1 })
+    let launch = Task { await c.refresh(.launch) }
+    #expect(await eventually { await r.waitingCount == 2 })
+    let pull = Task { await c.refresh(.pullToRefresh) }
+    #expect(await eventually { await c.batchWaiterCount == 2 })
+    await r.release("a")
+    #expect(await launch.value.succeeded == ["a"])
+    // The pull's catch-up starts "b" and joins the Retry Now's "c".
+    #expect(await eventually { await c.fetchWaiterCount("c") == 2 })
+    #expect(await eventually { await c.fetchWaiterCount("b") == 1 })
+    let retryB = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
+    await r.release("c")
+    #expect(await retryC.value.succeeded == ["c"])
+    #expect(await eventually { await after.reports.count == 2 })
+    pull.cancel()
+    #expect(await pull.value.wasCancelled)
+    await r.releaseAll()
+    #expect(await retryB.value.succeeded == ["b"])
+    #expect(await eventually { await after.reports.count >= 3 })
+    for _ in 0..<50 { await Task.yield() }
+    let reports = await after.reports
+    #expect(reports.map(\.trigger) == [.retryNow(feedID: "c"), .launch, .retryNow(feedID: "b")]
+      || reports.map(\.trigger) == [.launch, .retryNow(feedID: "c"), .retryNow(feedID: "b")])
+    #expect(reports.filter { $0.trigger == .pullToRefresh }.isEmpty)
+  }
+
   @Test func batchHandsItsReportToTheAfterRefreshStepOnce() async {
     let after = RecordingAfterRefresh()
     let c = makeCoordinator(FakeFeedRefresher(failing: ["b"]), feeds: feeds("a", "b"), after: after)
