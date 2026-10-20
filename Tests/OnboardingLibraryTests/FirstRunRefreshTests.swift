@@ -179,13 +179,21 @@ struct FirstRunRefreshTests {
     h.server.hold(synced)
     let coordinator = h.coordinator
     let launch = Task { await coordinator.refresh(.launch) }
-    for _ in 0..<2000 where h.server.waitingCount(synced) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+    var spins = 0
+    while h.server.waitingCount(synced) == 0, spins < 2000 {
+      spins += 1
+      try await Task.sleep(for: .milliseconds(1))
+    }
     #expect(h.server.waitingCount(synced) == 1)
 
     try await h.library.subscribe(URL(string: added)!)
     let library = h.library
     let finish = Task { await library.onboardingDidFinish() }
-    for _ in 0..<2000 where await coordinator.batchWaiterCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
+    spins = 0
+    while await coordinator.batchWaiterCount < 2, spins < 2000 {
+      spins += 1
+      try await Task.sleep(for: .milliseconds(1))
+    }
     #expect(await coordinator.batchWaiterCount == 2)
     h.server.release(synced)
 
