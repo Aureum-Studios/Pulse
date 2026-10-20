@@ -58,6 +58,11 @@ let package = Package(
             name: "WidgetBridge",
             targets: ["WidgetBridge"]
         ),
+        // Apple platforms only (SwiftData).
+        .library(
+            name: "SyncStoreToday",
+            targets: ["SyncStoreToday"]
+        ),
         .library(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
@@ -148,7 +153,10 @@ let package = Package(
         // PerHostConcurrencyLimiter as the permit. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "FeedRefreshPipeline",
-            dependencies: ["RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore", "SyncStoreFeedFetching"],
+            dependencies: [
+                "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore", "SyncStoreFeedFetching",
+                "SyncStoreToday", "TodayComposer", "WidgetBridge",
+            ],
             path: "Sources/FeedRefreshPipeline"
         ),
         // The one FeedFetching → SyncStore mapping (AUR-70): feed format and subscribe metadata.
@@ -197,6 +205,18 @@ let package = Package(
             name: "WidgetBridgeTests",
             dependencies: ["WidgetBridge", "TodayComposer"],
             path: "Tests/WidgetBridgeTests"
+        ),
+        // Today's inputs read from SyncStore (AUR-55): SwiftData rows → TodayComposer values, for
+        // the widget bridge (and the Today screen). Apple platforms only (SwiftData).
+        .target(
+            name: "SyncStoreToday",
+            dependencies: ["SyncStore", "TodayComposer"],
+            path: "Sources/SyncStoreToday"
+        ),
+        .testTarget(
+            name: "SyncStoreTodayTests",
+            dependencies: ["SyncStoreToday", "SyncStore", "TodayComposer"],
+            path: "Tests/SyncStoreTodayTests"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.
@@ -314,7 +334,10 @@ let package = Package(
         // Apple platforms only (SwiftData, FeedKit): the production refresh path end to end.
         .testTarget(
             name: "FeedRefreshPipelineTests",
-            dependencies: ["FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore"],
+            dependencies: [
+                "FeedRefreshPipeline", "RefreshCoordinator", "FeedFetching", "FeedHealth", "SyncStore",
+                "TodayComposer", "WidgetBridge",
+            ],
             path: "Tests/FeedRefreshPipelineTests"
         ),
         .testTarget(

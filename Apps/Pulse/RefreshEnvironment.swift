@@ -39,6 +39,9 @@ final class RefreshEnvironment {
     self.lastRefreshStore = lastRefreshStore
     var postRefresh = PostRefreshDependencies.app()
     postRefresh.lastRefresh = lastRefreshStore
+    // AUR-55: after each refresh, write the Today widget snapshot to the app group and reload the
+    // widget's timelines (a logged no-op while the app group entitlement is missing).
+    postRefresh.widgets = FeedRefreshPipeline.appWidgetBridge(container: container)
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container, postRefresh: postRefresh)
     self.coordinator = coordinator

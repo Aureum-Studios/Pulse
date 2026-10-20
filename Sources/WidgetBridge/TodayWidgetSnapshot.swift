@@ -90,7 +90,7 @@ public struct TodayWidgetCard: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// ``TodayEmptyState`` in a stable, Codable form (raw values are part of the stored format).
-public enum TodayWidgetEmptyState: String, Codable, Equatable, Sendable {
+public enum TodayWidgetEmptyState: String, Codable, Equatable, Sendable, CaseIterable {
   case noFeeds
   case noItems
   case allCaughtUp
