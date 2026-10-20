@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import ReaderPresentation
 
 actor ScriptedRefetcher: ReaderContentRefetching {
@@ -20,23 +21,26 @@ actor ScriptedRefetcher: ReaderContentRefetching {
 actor GatedRefetcher: ReaderContentRefetching {
   private(set) var requestedIDs: [String] = []
   private var pending: [Int: CheckedContinuation<ReaderContent?, any Error>] = [:]
-  private var requestWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
   func refetchContent(for reference: ReaderItemReference) async throws -> ReaderContent? {
     let index = requestedIDs.count
     requestedIDs.append(reference.id)
-    return try await withCheckedThrowingContinuation { continuation in
-      pending[index] = continuation
-      let ready = requestWaiters.filter { $0.count <= requestedIDs.count }
-      requestWaiters.removeAll { $0.count <= requestedIDs.count }
-      ready.forEach { $0.continuation.resume() }
-    }
+    return try await withCheckedThrowingContinuation { pending[index] = $0 }
   }
 
-  /// Waits until at least `count` requests have started.
-  func waitUntilRequested(count: Int = 1) async {
-    if requestedIDs.count >= count { return }
-    await withCheckedContinuation { requestWaiters.append((count, $0)) }
+  /// Waits until at least `count` requests have started. Bounded: a request that never starts (e.g.
+  /// a regression that makes `retry()` a no-op) records a failure instead of hanging the run.
+  func waitUntilRequested(
+    count: Int = 1, timeout: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation
+  ) async {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
+    while requestedIDs.count < count {
+      guard ContinuousClock.now < deadline else {
+        Issue.record("only \(requestedIDs.count) of \(count) re-fetch requests started", sourceLocation: sourceLocation)
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(1))
+    }
   }
 
   /// Finishes the most recent pending request (or request `index`, 0-based).

@@ -200,6 +200,9 @@ let package = Package(
             dependencies: ["Onboarding", "StarterCatalog"],
             path: "Tests/OnboardingTests"
         ),
+        // Primary ReaderPresentation suite (AUR-39, ReaderPresentationSuiteTests): sanitize keeps
+        // structure, Open Original, paging + filters, text size/appearance/RTL in the document, and
+        // reference-only re-fetch → Open Original messaging. Pure Swift, so it runs on Linux too.
         .testTarget(
             name: "ReaderPresentationTests",
             dependencies: ["ReaderPresentation", "TodayComposer"],
