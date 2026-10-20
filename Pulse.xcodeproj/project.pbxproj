@@ -28,6 +28,9 @@
 		A70F0000000000000000B004 /* OnboardingLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = A70F0000000000000000D004 /* OnboardingLibrary */; };
 		A70F0000000000000000B005 /* StarterCatalog in Frameworks */ = {isa = PBXBuildFile; productRef = A70F0000000000000000D005 /* StarterCatalog */; };
 		A70F0000000000000000B006 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A70F0000000000000000F006 /* Localizable.xcstrings */; };
+		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
+		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
+		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -44,6 +47,8 @@
 		A70F0000000000000000F010 /* PulseUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PulseUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A70F0000000000000000F011 /* OnboardingJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingJourneyTests.swift; sourceTree = "<group>"; };
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
+		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -62,6 +67,7 @@
 				A70F0000000000000000B004 /* OnboardingLibrary in Frameworks */,
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
+				A47F0000000000000000B003 /* AppShell in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -95,6 +101,7 @@
 				F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */,
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
+				A47F0000000000000000F001 /* ShellScreen.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -130,6 +137,7 @@
 			isa = PBXGroup;
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
+				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -162,6 +170,7 @@
 				A70F0000000000000000D004 /* OnboardingLibrary */,
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
+				A47F0000000000000000D003 /* AppShell */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -263,6 +272,7 @@
 				C4B67D5764F20028890CA92D /* RefreshSettingsSection.swift in Sources */,
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
+				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -271,6 +281,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
+				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -571,6 +582,10 @@
 		A1F0072000000000000000D1 /* LibraryLoading */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LibraryLoading;
+		};
+		A47F0000000000000000D003 /* AppShell */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AppShell;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;
