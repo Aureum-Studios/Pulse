@@ -20,10 +20,12 @@ actor RecordingWidgetBridge: WidgetBridging {
   func refreshDidWrite() async { handOffs += 1 }
 }
 
+/// In-memory library subscribed to `feeds` (default: the shared `feedID`), with the unread badge
+/// setting as given. Shared by the pipeline suites.
 @MainActor
-private func makeContainer(showUnreadBadge: Bool = true) throws -> ModelContainer {
+func makeContainer(feeds: [String] = [feedID], showUnreadBadge: Bool = true) throws -> ModelContainer {
   let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
-  container.mainContext.insert(Feed(normalizedURL: feedID))
+  for id in feeds { container.mainContext.insert(Feed(normalizedURL: id)) }
   try SyncStoreSchema.settings(in: container.mainContext).showUnreadBadge = showUnreadBadge
   try container.mainContext.save()
   return container

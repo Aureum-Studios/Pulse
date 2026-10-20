@@ -14,8 +14,10 @@ import Testing
 
 private let goodID = "https://good.example/feed"
 private let badID = "https://bad.example/feed"
+private let goodHost = URL(string: goodID)!.host!
+private let badHost = URL(string: badID)!.host!
 
-/// `good.example` serves two items; `bad.example` answers 503. Counts requests per host.
+/// The good feed's host serves two items; the bad feed's host answers 503. Counts requests per host.
 private final class TwoHostTransport: HTTPTransport, @unchecked Sendable {
   private let lock = NSLock()
   private var hits: [String: Int] = [:]
@@ -25,7 +27,7 @@ private final class TwoHostTransport: HTTPTransport, @unchecked Sendable {
     guard let url = request.url else { throw URLError(.badURL) }
     let host = url.host ?? ""
     lock.withLock { hits[host, default: 0] += 1 }
-    let ok = host == "good.example"
+    let ok = host == goodHost
     return HTTPTransportResponse(
       data: ok ? rss([("1", "One"), ("2", "Two")]) : Data(),
       response: HTTPURLResponse(
@@ -34,7 +36,7 @@ private final class TwoHostTransport: HTTPTransport, @unchecked Sendable {
   }
 }
 
-private final class Clock: @unchecked Sendable {
+private final class TestClock: @unchecked Sendable {
   private let lock = NSLock()
   private var value: Date
   init(_ start: Date) { value = start }
@@ -43,19 +45,9 @@ private final class Clock: @unchecked Sendable {
 }
 
 @MainActor
-private func makeLibrary() throws -> ModelContainer {
-  let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
-  container.mainContext.insert(Feed(normalizedURL: goodID))
-  container.mainContext.insert(Feed(normalizedURL: badID))
-  try SyncStoreSchema.settings(in: container.mainContext).showUnreadBadge = true
-  try container.mainContext.save()
-  return container
-}
-
-@MainActor
 struct RefreshHealthSeamTests {
   @Test func aFailingFeedDoesNotKeepTheOthersResultsFromTheStoreOrWidgets() async throws {
-    let container = try makeLibrary()
+    let container = try makeContainer(feeds: [goodID, badID])
     let health = InMemoryRefreshHealthStore()
     let badge = RecordingBadge()
     let widgets = RecordingWidgetBridge()
@@ -80,10 +72,10 @@ struct RefreshHealthSeamTests {
   }
 
   @Test func aFeedPastTheBannerThresholdStaysSubscribedAndKeepsBeingRetried() async throws {
-    let container = try makeLibrary()
+    let container = try makeContainer(feeds: [goodID, badID])
     let health = InMemoryRefreshHealthStore()
     let transport = TwoHostTransport()
-    let clock = Clock(t0)
+    let clock = TestClock(t0)
     let widgets = RecordingWidgetBridge()
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container,
@@ -92,15 +84,18 @@ struct RefreshHealthSeamTests {
       now: { clock.now },
       postRefresh: PostRefreshDependencies(badge: RecordingBadge(), widgets: widgets))
 
-    let tracker = FeedHealthTracker()  // the policy makeCoordinator uses
+    // makeCoordinator takes no tracker, so the default FeedHealth policy applies; the banner is read
+    // under that same policy.
+    let defaultPolicy = FeedHealthTracker(policy: .default)
     for _ in 0..<6 {
       if let next = health.health(for: badID).nextAttemptAt { clock.set(next) }
       let report = await coordinator.refresh(.backgroundTask)
       #expect(report.failed.keys.sorted() == [badID])
     }
 
-    #expect(transport.requests(to: "bad.example") == 6)
-    #expect(tracker.banner(for: health.health(for: badID))?.consecutiveFailures == 6)
+    #expect(transport.requests(to: badHost) == 6)
+    #expect(health.health(for: badID).consecutiveFailures == 6)
+    #expect(defaultPolicy.banner(for: health.health(for: badID))?.consecutiveFailures == 6)
     let subscribed = try ModelContext(container).fetch(FetchDescriptor<Feed>()).map(\.normalizedURL)
     #expect(Set(subscribed) == [goodID, badID])
     #expect(try await FeedLibraryWriter(modelContainer: container).subscribedFeedIDs().contains(badID))

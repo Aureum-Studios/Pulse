@@ -47,7 +47,9 @@ private struct Rig {
   func banner(_ id: String) -> FeedHealthBanner? { tracker.banner(for: health(id)) }
   func advance(to date: Date) { clock.mutate { $0 = date } }
 
-  /// Moves the clock to when `id` is next due, then runs an automatic refresh.
+  /// Moves the clock to when `id` is next due (if it is in backoff), then refreshes with `trigger`.
+  /// At that moment every trigger fetches the feed, so the result doesn't depend on whether the
+  /// trigger honours backoff.
   @discardableResult
   func refreshWhenDue(_ id: String, _ trigger: RefreshTrigger = .backgroundTask) async -> RefreshReport {
     if let next = health(id).nextAttemptAt { advance(to: next) }
@@ -84,7 +86,8 @@ struct RefreshTriggerSeamTests {
     #expect(task.completed.value == [true])
   }
 
-  // AC: failure isolation. A feed that keeps failing never stops, delays or marks other feeds.
+  // AC: failure isolation. A feed that keeps failing never stops other feeds being fetched or
+  // marks them unhealthy, and they keep being refreshed while it waits out its backoff.
   @Test func aFeedThatKeepsFailingDoesNotAffectTheOthers() async {
     let rig = Rig(["a", "b", "c"], failing: ["b"])
     for _ in 0..<4 {
@@ -99,12 +102,28 @@ struct RefreshTriggerSeamTests {
     #expect(rig.health("b").consecutiveFailures == 4)
     // Healthy feeds are refreshed while the failing one waits out its backoff.
     rig.advance(to: rig.now + 1)
-    let report = await rig.coordinator.refresh(.pullToRefresh)
+    let report = await rig.coordinator.refresh(.backgroundTask)
     #expect(report.succeeded == ["a", "c"])
     #expect(report.skippedForBackoff == ["b"])
     // Every batch still reached the post-refresh step with the successful feeds.
     #expect(await rig.after.reports.allSatisfy { $0.succeeded == ["a", "c"] })
     #expect(await rig.after.reports.count == 5)
+  }
+
+  // AC: failure isolation, deterministically: a feed that fails while the others are still being
+  // fetched doesn't cancel or fail them.
+  @Test func aFeedFailingMidBatchDoesNotCancelTheFeedsStillFetching() async {
+    let rig = Rig(["a", "b", "c"], failing: ["b"], gated: true)
+    let batch = Task { await rig.coordinator.refresh(.launch) }
+    #expect(await eventually { await rig.refresher.waitingCount == 3 })
+    await rig.refresher.release("b")
+    #expect(await eventually { rig.health("b").consecutiveFailures == 1 })
+    for _ in 0..<50 { await Task.yield() }  // room for a fail-fast batch to (wrongly) cancel a / c
+    await rig.refresher.releaseAll()
+    let report = await batch.value
+    #expect(report.succeeded == ["a", "c"] && report.failed == ["b": .httpStatus(503)])
+    #expect(!report.wasCancelled)
+    #expect(rig.health("a").isHealthy && rig.health("c").isHealthy)
   }
 
   // AC: concurrency is bounded. Retry Now shares the same bound as a running batch.
@@ -157,7 +176,7 @@ struct FeedHealthEscalationSeamTests {
       // Just before it is due, every automatic trigger leaves it alone.
       let fetched = await rig.calls(to: "b")
       rig.advance(to: next - 1)
-      for trigger in [RefreshTrigger.launch, .pullToRefresh, .backgroundTask, .macTimer] {
+      for trigger in [RefreshTrigger.launch, .backgroundTask, .macTimer] {
         #expect(await rig.coordinator.refresh(trigger).skippedForBackoff == ["b"])
       }
       #expect(await rig.calls(to: "b") == fetched)
@@ -177,9 +196,9 @@ struct FeedHealthEscalationSeamTests {
     #expect(rig.health("b").nextAttemptAt == nil)
     #expect(rig.banner("b") == nil)
     // No longer in backoff: refreshed again straight away.
-    #expect(await rig.coordinator.refresh(.pullToRefresh).succeeded == ["b"])
+    #expect(await rig.coordinator.refresh(.backgroundTask).succeeded == ["b"])
     await rig.refresher.setFailing(["b"])
-    await rig.coordinator.refresh(.pullToRefresh)
+    await rig.coordinator.refresh(.backgroundTask)
     #expect(rig.health("b").consecutiveFailures == 1)
     #expect(rig.health("b").nextAttemptAt == rig.now + 60)
     #expect(rig.banner("b") == nil)
