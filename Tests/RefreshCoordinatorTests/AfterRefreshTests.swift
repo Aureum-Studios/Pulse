@@ -303,6 +303,7 @@ struct AfterRefreshTests {
     let first = Task { await c.refresh(.retryNow(feedID: "b")) }
     #expect(await eventually { await r.waitingCount == 1 })
     let second = Task { await c.refresh(.retryNow(feedID: "b")) }
+    #expect(await eventually { await c.fetchWaiterCount("b") == 2 })
     let third = Task { await c.refresh(.retryNow(feedID: "b")) }
     #expect(await eventually { await c.fetchWaiterCount("b") == 3 })
     first.cancel()
@@ -341,7 +342,7 @@ struct AfterRefreshTests {
   // AUR-75: a cancelled caller owes no step for a fetch it left, so a cancelled pull whose
   // catch-up started "b" (inherited by a Retry Now) and joined "c" (owned by another Retry Now)
   // runs no step of its own: each written feed reaches the step once, through its owner.
-  @Test func cancelledStarterOwesNoStepForTheFeedsItOnlyJoined() async {
+  @Test func cancelledPullOwesNoStepForItsCatchUpFetches() async {
     let store = FakeHealthStore()
     _ = backedOff("b", in: store)
     _ = backedOff("c", in: store)

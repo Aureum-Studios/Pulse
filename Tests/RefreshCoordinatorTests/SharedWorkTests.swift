@@ -76,6 +76,28 @@ struct SharedWorkDutyTests {
     #expect(!work.owesDuty(second))  // asked once more: still one owner in total
   }
 
+  // B4: a starter whose task was already cancelled as it entered `value(_:)` ran `leave` first;
+  // if the work then finished before its body took the lock, it still saw the result. This
+  // reaches that end state deterministically with a later `value(starter)`: still one owner.
+  @Test func aStarterThatLeftMakesNoSecondOwnerEvenIfItStillSeesTheResult() async throws {
+    let gate = Gate()
+    let work = SharedWork<Int> {
+      await gate.wait()
+      return 1
+    }
+    let starterTicket = try #require(work.join())
+    let starter = Task { await work.value(starterTicket) }
+    #expect(await eventually { work.waiterCount == 1 })
+    let survivor = try #require(work.join())
+    starter.cancel()
+    #expect(await starter.value == nil)
+    await gate.open()
+    #expect(await work.value(survivor) == 1)
+    let starterSaw = await work.value(starterTicket) != nil  // the race's end state at 1a24f25
+    let owners = [starterSaw && work.owesDuty(starterTicket), work.owesDuty(survivor)]
+    #expect(owners.filter { $0 }.count == 1)
+  }
+
   @Test func aJoinerLeavingHandsNothingOn() async throws {
     let gate = Gate()
     let work = SharedWork<Int> {
