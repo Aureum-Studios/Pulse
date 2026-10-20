@@ -63,6 +63,8 @@ final class SyncComposition {
       session = healthy
       disabledReason = nil
     } else {
+      // Placeholder until a retry saves the ID. It ignores a debug-forced status on purpose: a
+      // disabled session reports `.disabled` whatever the account says.
       session = RecoveredSyncSession(
         engine: SyncEngine(
           context: modelContainer.mainContext, transport: UnavailableSyncTransport(), deviceID: Self.inertDeviceID),

@@ -60,8 +60,12 @@ public final class SyncAvailabilityController {
   public private(set) var disabledReason: SyncDisabledReason?
   /// Re-attempts what disabled sync (AUR-76), e.g. saving the device sync ID; throws while it's
   /// still broken. Called once per trigger (``retryDisabledSync()``, ``refreshAccountStatus()``,
-  /// ``syncNow()``), never in a loop.
+  /// ``syncNow()``), never in a loop; a success is always followed by the launch-style account
+  /// check and a round.
   @ObservationIgnored private let recoverDisabledSession: (@MainActor () throws -> RecoveredSyncSession)?
+  /// Bumped when recovery swaps the engine and account provider, so an account answer from the
+  /// replaced provider that arrives afterwards is dropped (AUR-76 r1).
+  @ObservationIgnored private var sessionGeneration = 0
 
   /// The engine reported the network unreachable although the reachability monitor did not.
   /// Cleared by the next reachability update or ``syncNow()``.
@@ -111,7 +115,9 @@ public final class SyncAvailabilityController {
   /// session first retries what disabled it (AUR-76).
   public func refreshAccountStatus() async {
     recoverIfDisabled()
+    let generation = sessionGeneration
     let latest = await accountStatusProvider.accountStatus()
+    guard generation == sessionGeneration else { return }
     await apply(accountStatus: latest)
   }
 
@@ -179,7 +185,11 @@ public final class SyncAvailabilityController {
 
   /// Explicit retry (pull-to-refresh, foreground, timer).
   public func syncNow() async {
-    recoverIfDisabled()
+    // One recovery path for every trigger: recover, then check the account as at launch.
+    if disabledReason != nil {
+      await retryDisabledSync()
+      return
+    }
     transportReportedOffline = false
     recomputeState()
     await syncIfPossible()
@@ -213,6 +223,7 @@ public final class SyncAvailabilityController {
     guard let session = try? recoverDisabledSession() else { return }
     engine = session.engine
     accountStatusProvider = session.accountStatusProvider
+    sessionGeneration += 1
     // Resolve the account against the new provider as at launch, not as a transition from the
     // placeholder status the disabled session used.
     accountStatus = nil

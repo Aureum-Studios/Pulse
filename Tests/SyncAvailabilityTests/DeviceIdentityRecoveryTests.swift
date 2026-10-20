@@ -17,6 +17,56 @@ private final class RoundCountingEngine: SyncRoundRunning {
 
 private struct SaveFailed: Error {}
 
+/// Records the order of engine calls, for account-switch safety through recovery.
+@MainActor
+private final class OrderEngine: SyncRoundRunning {
+  var log: [String] = []
+  var failRebaseline = false
+  func captureLocalChanges() throws -> Int { log.append("capture"); return 0 }
+  func runSyncRound() async throws { log.append("round") }
+  func pendingChangeCount() throws -> Int { 0 }
+  func prepareForDifferentAccount() throws {
+    log.append("rebaseline")
+    if failRebaseline { throw SaveFailed() }
+  }
+}
+
+/// Placeholder provider whose `.couldNotDetermine` answer is held until the test releases it.
+private final class GatedAccountStatusProvider: CloudAccountStatusProviding, @unchecked Sendable {
+  private let lock = NSLock()
+  private var waiter: CheckedContinuation<Void, Never>?
+  private var released = false
+
+  var isWaiting: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return waiter != nil
+  }
+
+  func accountStatus() async -> CloudAccountStatus {
+    await withCheckedContinuation { continuation in
+      lock.lock()
+      if released {
+        lock.unlock()
+        continuation.resume()
+        return
+      }
+      waiter = continuation
+      lock.unlock()
+    }
+    return .couldNotDetermine
+  }
+
+  func release() {
+    lock.lock()
+    released = true
+    let waiter = waiter
+    self.waiter = nil
+    lock.unlock()
+    waiter?.resume()
+  }
+}
+
 /// Stand-in for `DeviceIdentityStore.loadOrCreate()` plus the host building a real session.
 @MainActor
 private final class IdentityRecovery {
@@ -71,7 +121,7 @@ struct DeviceIdentityRecoveryTests {
   func noStatusMessageTellsTheUserToRestartTheApp(_ message: SyncStatusSummary.Message) {
     let texts = [message.defaultText] + [LocalOnlyModeNotice(message: message)?.retryTitle].compactMap { $0 }
     for text in texts {
-      for word in ["relaunch", "quit", "restart", "reopen", "close", "kill"] {
+      for word in ["relaunch", "quit", "restart", "reopen", "close", "kill", "launch again", "open pulse again"] {
         #expect(!text.localizedCaseInsensitiveContains(word), "\(word) in \(text)")
       }
     }
@@ -106,6 +156,99 @@ struct DeviceIdentityRecoveryTests {
     await controller.localChangesDidOccur()
     #expect(recovery.healedEngine.captures == 1)
     #expect(inert.captures == 0)
+  }
+
+  /// r1 B1: `syncNow()` recovers through the same path, so it ends in a real round, not `.unknown`.
+  @Test
+  func syncNowThatSavesTheIDTurnsSyncBackOn() async {
+    let recovery = IdentityRecovery(failuresLeft: 1)
+    let controller = disabledController(recovery, inert: RoundCountingEngine())
+    await controller.start()
+    #expect(controller.state == .disabled(.deviceIdentityUnavailable))
+
+    await controller.syncNow()
+
+    #expect(controller.disabledReason == nil)
+    #expect(controller.state == .available)
+    #expect(controller.accountStatus == .available(accountID: "A"))
+    #expect(recovery.healedEngine.rounds == 1)
+    #expect(controller.localOnlyNotice == nil)
+  }
+
+  /// r1 B2: an account check that started on the placeholder and answers after another trigger
+  /// recovered must not switch the recovered session back off.
+  @Test
+  func latePlaceholderAccountAnswerAfterRecoveryIsDropped() async {
+    let recovery = IdentityRecovery(failuresLeft: 1)
+    let placeholder = GatedAccountStatusProvider()
+    let controller = SyncAvailabilityController(
+      accountStatusProvider: placeholder,
+      engine: RoundCountingEngine(),
+      disabledReason: .deviceIdentityUnavailable,
+      recoverDisabledSession: recovery.recover
+    )
+    let launch = Task { await controller.start() }  // attempt 1 fails, then awaits the placeholder
+    while !placeholder.isWaiting { await Task.yield() }
+
+    await controller.retryDisabledSync()  // attempt 2 recovers and syncs
+    #expect(controller.state == .available)
+
+    placeholder.release()
+    await launch.value
+
+    #expect(controller.state == .available)
+    #expect(controller.accountStatus == .available(accountID: "A"))
+    #expect(recovery.healedEngine.rounds == 1)
+  }
+
+  /// Recovery into a different Apple ID than the last synced one rebaselines before any round.
+  @Test
+  func recoveryIntoADifferentAccountRebaselinesBeforeSyncing() async {
+    let healed = OrderEngine()
+    let controller = SyncAvailabilityController(
+      accountStatusProvider: FixedCloudAccountStatusProvider(.couldNotDetermine),
+      engine: OrderEngine(),
+      persistence: InMemorySyncAvailabilityPersistence(
+        SyncAvailabilitySnapshot(lastKnownAccountID: "A", hasEverHadAccount: true)),
+      disabledReason: .deviceIdentityUnavailable,
+      recoverDisabledSession: {
+        RecoveredSyncSession(
+          engine: healed, accountStatusProvider: FixedCloudAccountStatusProvider(.available(accountID: "B")))
+      }
+    )
+    await controller.retryDisabledSync()
+
+    #expect(healed.log == ["rebaseline", "round"])
+    #expect(controller.lastKnownAccountID == "B")
+    #expect(controller.lastTransition == .switchedAccounts(from: "A", to: "B"))
+  }
+
+  /// A failed rebaseline after recovery never syncs into the new account on stale state.
+  @Test
+  func recoveryWithAFailedRebaselineNeverSyncsIntoTheNewAccount() async {
+    let healed = OrderEngine()
+    healed.failRebaseline = true
+    let persistence = InMemorySyncAvailabilityPersistence(
+      SyncAvailabilitySnapshot(lastKnownAccountID: "A", hasEverHadAccount: true))
+    let controller = SyncAvailabilityController(
+      accountStatusProvider: FixedCloudAccountStatusProvider(.couldNotDetermine),
+      engine: OrderEngine(),
+      persistence: persistence,
+      disabledReason: .deviceIdentityUnavailable,
+      recoverDisabledSession: {
+        RecoveredSyncSession(
+          engine: healed, accountStatusProvider: FixedCloudAccountStatusProvider(.available(accountID: "B")))
+      }
+    )
+    await controller.retryDisabledSync()
+    #expect(!healed.log.contains("round"))
+    #expect(controller.lastKnownAccountID == "A")
+    #expect(persistence.load()?.lastKnownAccountID == "A")
+
+    healed.failRebaseline = false
+    await controller.syncNow()
+    #expect(healed.log == ["rebaseline", "rebaseline", "round"])
+    #expect(controller.lastKnownAccountID == "B")
   }
 
   /// Self-heal: the foreground / account refresh retries the save on its own.
