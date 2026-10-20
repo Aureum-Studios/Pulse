@@ -230,6 +230,54 @@ struct OnboardingRouterTests {
     #expect(model.step == .finished)
   }
 
+  // r1: pin the guards mutation testing found unpinned.
+
+  @Test func choicesAreIgnoredWhileASheetIsOpen() {
+    let model = OnboardingModel()
+    let router = OnboardingRouter(model: model, actions: Recorder().actions())
+    router.choose(.starter)
+    router.choose(.pasteURL)
+    router.choose(.importOPML)
+    router.choose(.skip)
+    #expect(router.sheet == .starterPicker)
+    #expect(!router.isImportingOPML)
+    #expect(model.step == .welcome)
+  }
+
+  @Test func choicesAreIgnoredWhileTheImporterIsOpen() {
+    let model = OnboardingModel()
+    let router = OnboardingRouter(model: model, actions: Recorder().actions())
+    router.choose(.importOPML)
+    router.choose(.starter)
+    router.choose(.pasteURL)
+    router.choose(.skip)
+    #expect(router.sheet == nil)
+    #expect(router.isImportingOPML)
+    #expect(model.step == .welcome)
+  }
+
+  @Test func reopeningPasteURLClearsTheOldRejection() async {
+    let router = OnboardingRouter(model: OnboardingModel(), actions: Recorder().actions())
+    router.choose(.pasteURL)
+    await router.submitPastedURL("file:///etc/passwd")
+    #expect(router.pasteRejection != nil)
+    router.dismissSheet()
+    router.choose(.pasteURL)
+    #expect(router.pasteRejection == nil)
+  }
+
+  @Test func confirmStarterNeedsThePickerOpen() async {
+    let recorder = Recorder()
+    let model = OnboardingModel()
+    let router = OnboardingRouter(model: model, actions: recorder.actions())
+    await router.loadStarterCatalog()
+    router.toggleCategory("tech")
+    #expect(router.canConfirmStarter)
+    await router.confirmStarter()
+    #expect(recorder.subscribed.isEmpty)
+    #expect(model.step == .welcome)
+  }
+
   @Test func choicesAreIgnoredOffWelcome() async {
     let recorder = Recorder()
     recorder.failSubscribe = true

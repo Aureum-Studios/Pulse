@@ -31,6 +31,27 @@ struct PastedFeedURLTests {
     #expect(accepted("example.com:8080/feed") == "https://example.com:8080/feed")
   }
 
+  // r1: pin the edges mutation testing found unpinned.
+
+  @Test func whitespaceInsideTheAddressIsMalformed() {
+    #expect(rejection("https://example.com/fe ed") == .malformed)
+    #expect(rejection("example.com/fe\ted") == .malformed)
+  }
+
+  @Test func bareLocalhostGetsHTTPS() {
+    #expect(accepted("localhost/rss") == "https://localhost/rss")
+    #expect(accepted("LocalHost:8080/rss") == "https://LocalHost:8080/rss")
+  }
+
+  @Test func bareHostNeedsATwoLetterTLD() {
+    #expect(rejection("a.b") == .malformed)
+    #expect(accepted("a.bc") == "https://a.bc")
+  }
+
+  @Test func nonASCIIBareHostIsMalformed() {
+    #expect(rejection("bücher.de/feed") == .malformed)
+  }
+
   @Test func feedSchemesRewriteLikeOPMLImport() {
     #expect(accepted("feed://example.com/rss") == "http://example.com/rss")
     #expect(accepted("feed:https://example.com/rss") == "https://example.com/rss")
