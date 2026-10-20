@@ -35,23 +35,21 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
     self.emptyState = emptyState
   }
 
-  /// The hero plus the first `cardLimit` other cards of `layout`, in display order
-  /// (``TodayLayout/orderedItemIDs``: duplicates dropped, first wins). Cards a section cap hid
-  /// are not included. A negative limit is treated as 0.
+  /// The hero plus the next `cardLimit` cards of ``TodayLayout/orderedCards`` (Today's one order
+  /// rule: display order, duplicates dropped, hero first whenever there are cards). Cards a section
+  /// cap hid are not included. A negative limit is treated as 0.
   public init(layout: TodayLayout, cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit) {
-    var seen = Set<String>()
-    let ordered = layout.allCards.filter { seen.insert($0.itemID).inserted }
-    let hero = layout.hero.map(TodayWidgetCard.init(card:))
-    let rest = ordered.dropFirst(layout.hero == nil ? 0 : 1).prefix(max(0, cardLimit))
     self.init(
       generatedAt: layout.generatedAt,
-      hero: hero,
-      cards: rest.map(TodayWidgetCard.init(card:)),
+      hero: layout.hero.map(TodayWidgetCard.init(card:)),
+      cards: layout.orderedCards.dropFirst().prefix(max(0, cardLimit)).map(TodayWidgetCard.init(card:)),
       emptyState: layout.emptyState.map(TodayWidgetEmptyState.init))
   }
 
-  /// Item ids in widget order: hero first, then cards.
-  public var itemIDs: [String] { (hero.map { [$0.itemID] } ?? []) + cards.map(\.itemID) }
+  /// Everything but ``generatedAt``: two snapshots with the same content draw the same widget.
+  func hasSameContent(as other: TodayWidgetSnapshot) -> Bool {
+    version == other.version && hero == other.hero && cards == other.cards && emptyState == other.emptyState
+  }
 }
 
 /// One article in the widget. Only what a widget row draws, plus the ids a deep link needs.
@@ -63,7 +61,8 @@ public struct TodayWidgetCard: Codable, Equatable, Sendable, Identifiable {
   public var title: String?
   /// Feed name to show (``TodayCard/sourceName``: trimmed, nil when blank).
   public var source: String?
-  /// A usable http(s) image URL, or nil for a text-forward card (``TodayCard/isTextOnly``).
+  /// A usable http(s) image URL (``TodayCard/isTextOnly`` false) without any user name or
+  /// password, or nil for a text-forward card.
   public var imageURL: String?
   /// Today's effective date for the item (``TodayCard/date``).
   public var date: Date
@@ -85,7 +84,18 @@ public struct TodayWidgetCard: Codable, Equatable, Sendable, Identifiable {
   public init(card: TodayCard) {
     self.init(
       itemID: card.itemID, feedID: card.feedID, title: card.title, source: card.sourceName,
-      imageURL: WebURLPolicy.webURL(from: card.imageURL)?.absoluteString, date: card.date)
+      imageURL: Self.shareableImageURL(card.imageURL), date: card.date)
+  }
+
+  /// ``WebURLPolicy``'s web URL with credentials removed, so they never reach the shared file.
+  static func shareableImageURL(_ raw: String?) -> String? {
+    guard let url = WebURLPolicy.webURL(from: raw) else { return nil }
+    guard url.user != nil || url.password != nil,
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return url.absoluteString }
+    components.user = nil
+    components.password = nil
+    return components.url?.absoluteString
   }
 }
 

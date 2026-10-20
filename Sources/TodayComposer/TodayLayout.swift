@@ -16,12 +16,18 @@ public struct TodayLayout: Equatable, Sendable {
     (hero.map { [$0] } ?? []) + sections.flatMap(\.cards)
   }
 
-  /// ``allCards`` item ids, duplicates removed (first occurrence wins). The one identity/order rule
-  /// for Today: ``TodayScrollSession`` and Today reader paging (`ReaderPagingContext`) both use it.
-  public var orderedItemIDs: [String] {
+  /// ``allCards`` with duplicate item ids removed (first occurrence wins). The one identity/order
+  /// rule for Today: ``orderedItemIDs`` (``TodayScrollSession``, Today reader paging) and the widget
+  /// snapshot (AUR-55) all derive from it. When there are cards the hero is first: the composer
+  /// only produces sections when it picked a hero.
+  public var orderedCards: [TodayCard] {
     var seen = Set<String>()
-    return allCards.map(\.itemID).filter { seen.insert($0).inserted }
+    return allCards.filter { seen.insert($0.itemID).inserted }
   }
+
+  /// ``orderedCards`` item ids. ``TodayScrollSession`` and Today reader paging
+  /// (`ReaderPagingContext`) use it.
+  public var orderedItemIDs: [String] { orderedCards.map(\.itemID) }
 
   public init(generatedAt: Date, hero: TodayCard?, sections: [TodaySection], emptyState: TodayEmptyState? = nil) {
     self.generatedAt = generatedAt
