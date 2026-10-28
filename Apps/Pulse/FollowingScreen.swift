@@ -15,7 +15,7 @@ struct FollowingScreen: View {
   /// Unsorted: `FollowingGrid` owns the order.
   @Query private var feeds: [Feed]
   @Query private var states: [ItemState]
-  @Query private var settings: [Settings]
+  @Query private var settings: [SyncStore.Settings]
   /// Device-local, like the window's place; one choice for every Following grid.
   @AppStorage(FollowingScreen.sortKey) private var sort: FollowingSort = .name
 

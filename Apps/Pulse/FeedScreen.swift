@@ -13,7 +13,7 @@ struct FeedScreen: View {
   @Query private var feeds: [Feed]
   @Query private var items: [Item]
   @Query private var states: [ItemState]
-  @Query private var settings: [Settings]
+  @Query private var settings: [SyncStore.Settings]
   /// Per visit: every feed opens on All.
   @State private var filter: FeedDetailFilter = .all
 
