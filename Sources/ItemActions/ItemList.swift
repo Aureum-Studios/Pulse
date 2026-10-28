@@ -72,6 +72,7 @@ public struct ItemList<RowContent: View>: View {
       }
       .accessibilityIdentifier("itemList.confirm.hide")
       Button(ItemActionsCopy.cancel, role: .cancel) { model.cancelPending() }
+        .accessibilityIdentifier("itemList.confirm.cancel")
     } message: { pending in
       Text(pending.message)
     }

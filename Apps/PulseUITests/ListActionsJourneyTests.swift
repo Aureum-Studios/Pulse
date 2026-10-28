@@ -151,7 +151,14 @@ final class ListActionsJourneyTests: XCTestCase {
 
     element(ID.bulkHide).tap()
     XCTAssertTrue(app.staticTexts["Hide 2 articles?"].waitForExistence(timeout: timeout), "confirmation shown")
-    app.buttons["Cancel"].firstMatch.tap()
+    // iOS 26 can present the dialog without its Cancel button (tap outside dismisses instead).
+    let cancel = app.buttons["itemList.confirm.cancel"].firstMatch
+    if cancel.waitForExistence(timeout: 2) {
+      cancel.tap()
+    } else {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    }
+    assertGone("Hide 2 articles?", "dialog dismissed")
     assertShows(ID.row(Seed.savedUnreadOne), "cancel keeps the articles")
     assertShows(ID.row(Seed.savedReadTwo))
 
@@ -200,7 +207,7 @@ final class ListActionsJourneyTests: XCTestCase {
     badge.switches.firstMatch.exists ? badge.switches.firstMatch.tap() : badge.tap()
     // Turning the badge on may ask for notification permission (system alert).
     let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-    if allow.waitForExistence(timeout: 5) { allow.tap() }
+    if allow.waitForExistence(timeout: timeout) { allow.tap() }
     XCTAssertTrue(badge.waitFor(value: "1", timeout: timeout), "badge toggle applies")
 
     let size = element(ID.cacheSize)
