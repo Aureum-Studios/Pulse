@@ -336,14 +336,15 @@ struct AddFeedView: View {
         .accessibilityIdentifier(ID.choice(index))
       }
     } header: {
-      Text(Copy.chooseFeedTitle)
+      // On the header, not the Section: a Section isn't an element, so its
+      // identifier would land on every row and hide each choice's own.
+      Text(Copy.chooseFeedTitle).accessibilityIdentifier(ID.chooser)
     } footer: {
       VStack(alignment: .leading, spacing: 6) {
         status
         Text(Copy.chooseFeedFooter)
       }
     }
-    .accessibilityIdentifier(ID.chooser)
   }
 
   @ViewBuilder private func result(_ text: String, systemImage: String) -> some View {
