@@ -137,9 +137,8 @@ struct UIDriver {
   /// Waits until `element` can take a tap, scrolling it up into view if it sits below the
   /// screen (a list row on a small phone), then taps it.
   private func tapWhenReady(_ element: XCUIElement, _ name: String, by step: Date, at site: CallSite) -> Bool {
-    nonisolated(unsafe) let target = element
-    nonisolated(unsafe) let app = app
-    let tappable = NSPredicate { _, _ in MainActor.assumeIsolated { Self.isTappable(target, in: app) } }
+    let app = app
+    let tappable = NSPredicate { _, _ in MainActor.assumeIsolated { Self.isTappable(element, in: app) } }
     while !wait(tappable, on: nil, by: min(step, deadline(2))) {
       guard Date() < step else {
         fail(element.exists ? "\(name) not enabled and hittable" : "\(name) missing", at: site)
