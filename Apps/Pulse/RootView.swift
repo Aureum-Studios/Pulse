@@ -5,13 +5,14 @@ import SwiftUI
 struct RootView: View {
   let firstRun: FirstRunComposition
   let refresh: RefreshEnvironment
+  let reader: ReaderComposition
 
   var body: some View {
     let presentation = firstRun.presentation
     Group {
       switch presentation.phase {
       case .dismissed:
-        ContentView(refresh: refresh)
+        ContentView(refresh: refresh, reader: reader)
       case .deciding:
         // First launch only, while the gate confirms a sync round (capped, see
         // FirstRunPresentation.decisionTimeout). The decision itself is started by

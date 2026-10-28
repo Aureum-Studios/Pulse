@@ -11,6 +11,7 @@ public enum ShellCopy {
   public static var readLater: String { localized("Read Later") }
   public static var settings: String { localized("Settings") }
   public static var appTitle: String { "Pulse" }
+  public static var article: String { localized("Article") }
   public static var noArticleSelected: String { localized("No Article Selected") }
 
   #if canImport(Darwin)

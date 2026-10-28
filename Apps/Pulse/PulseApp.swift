@@ -16,12 +16,16 @@ final class AppSession {
   /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
   /// yet; the reader UI should use it rather than the model methods.
   let libraryMutations: LibraryMutations
+  /// Saved lists and the reader (AUR-50).
+  let reader: ReaderComposition
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
+    // Before first run: a debug fixture seed must not count as a subscription.
+    reader = ReaderComposition(sync: sync)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
   }
 }
@@ -46,7 +50,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        RootView(firstRun: session.firstRun, refresh: session.refresh)
+        RootView(firstRun: session.firstRun, refresh: session.refresh, reader: session.reader)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }

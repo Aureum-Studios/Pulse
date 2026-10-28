@@ -55,6 +55,10 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: ReaderPresentation
+      - package: PulsePackage
+        product: SyncStoreReader
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

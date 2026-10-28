@@ -1,10 +1,11 @@
 import Observation
+import ReaderPresentation
 
 /// Per-window shell state (AUR-47): one stack per tab, read by both layouts, so switching between
 /// the tab bar and the sidebar (iPad Split View / Stage Manager) keeps where the user was.
 ///
 /// Tabs: each tab is a `NavigationStack` rooted at `tab.root` whose path is `path(for:)`; the
-/// stack is kept whole (AUR-50 pushes the reader on top) and survives switching tabs. Sidebar:
+/// stack is kept whole (the reader sits on top, AUR-50) and survives switching tabs. Sidebar:
 /// the row is the stack's first entry (or the root's row); picking a different row replaces the
 /// stack.
 ///
@@ -63,9 +64,52 @@ public final class ShellNavigation {
   public var sidebarSelection: ShellDestination? {
     get { splitDestination }
     set {
-      guard let newValue, newValue != path(for: selectedTab).first else { return }
+      // A reader at the bottom of the stack (Today) counts as the row it was opened from.
+      guard let newValue, newValue != path(for: selectedTab).first?.listDestination else { return }
       selection = newValue
     }
+  }
+
+  // MARK: - Saved + reader (AUR-50)
+
+  /// The Saved area's Starred / Read Later switch, in order: the Saved rows.
+  public static var savedSwitchOptions: [ShellDestination] { ShellSidebar.items(for: .saved, folders: []) }
+
+  /// Which list the Saved area shows (a bare Saved root shows Starred). Setting it switches lists
+  /// in place: the Saved stack becomes just that list (a reader open over the other list closes),
+  /// never a push, so flipping back and forth doesn't grow the stack. Non-Saved values are ignored.
+  public var savedSwitch: ShellDestination {
+    get { ShellSidebar.row(for: path(for: .saved).first ?? ShellTab.saved.root) }
+    set {
+      guard Self.savedSwitchOptions.contains(newValue) else { return }
+      selection = newValue
+    }
+  }
+
+  /// The article open in the selected tab: the top of its stack, if that's the reader. The split
+  /// view's detail column shows it; on iPhone it's the pushed screen.
+  public var reader: ReaderPagingContext<String>? {
+    guard case .reader(let context) = path(for: selectedTab).last else { return nil }
+    return context
+  }
+
+  /// Opens an article over the list it came from, in that list's tab (any tab), and selects the
+  /// tab. A reader already on top is replaced (swipe next/prev), never stacked. If the list isn't
+  /// on top of the stack (a bare Saved root showing Starred, a deep link) the tab navigates to it
+  /// first, so going compact or tapping Back lands on the list the reader pages through.
+  public func openReader(_ context: ReaderPagingContext<String>) {
+    let reader = ShellDestination.reader(context)
+    let tab = reader.tab
+    guard tabs.contains(tab) else { return }
+    var base = path(for: tab)
+    while base.last?.isReader == true { base.removeLast() }
+    let list = reader.listDestination
+    if base.last != list && !(base.isEmpty && list == tab.root) {
+      selection = list
+      base = path(for: tab)
+    }
+    stacks[tab] = base + [reader]
+    currentTab = tab
   }
 
   /// The tab's stack above its root.
@@ -78,7 +122,8 @@ public final class ShellNavigation {
   /// The whole path is rejected, for every tab, selected or not, if any entry belongs to another
   /// tab, or if the platform doesn't show `tab`: the stack stays as it was and the selected tab
   /// doesn't change. It's rejected silently (no Debug assertion), because tests pass bad paths on
-  /// purpose. AUR-50 needs a different membership rule, since the reader can sit on top of any tab.
+  /// purpose. The reader belongs to the tab of the list it was opened from (AUR-50), so a reader
+  /// from another tab's list is rejected too.
   ///
   /// Writing back a tab's unchanged path is a no-op: `TabView` keeps every tab's
   /// `NavigationStack` alive, and a hidden tab echoing its path must not take over the window.

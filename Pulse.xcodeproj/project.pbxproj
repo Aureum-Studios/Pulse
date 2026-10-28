@@ -31,6 +31,12 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A50F0000000000000000B001 /* ReaderComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50F0000000000000000F001 /* ReaderComposition.swift */; };
+		A50F0000000000000000B002 /* ReaderScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50F0000000000000000F002 /* ReaderScreen.swift */; };
+		A50F0000000000000000B003 /* SavedListScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50F0000000000000000F003 /* SavedListScreen.swift */; };
+		A50F0000000000000000B004 /* SavedReaderJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50F0000000000000000F004 /* SavedReaderJourneyTests.swift */; };
+		A50F0000000000000000B005 /* ReaderPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = A50F0000000000000000D005 /* ReaderPresentation */; };
+		A50F0000000000000000B006 /* SyncStoreReader in Frameworks */ = {isa = PBXBuildFile; productRef = A50F0000000000000000D006 /* SyncStoreReader */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +55,10 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A50F0000000000000000F001 /* ReaderComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderComposition.swift; sourceTree = "<group>"; };
+		A50F0000000000000000F002 /* ReaderScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScreen.swift; sourceTree = "<group>"; };
+		A50F0000000000000000F003 /* SavedListScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedListScreen.swift; sourceTree = "<group>"; };
+		A50F0000000000000000F004 /* SavedReaderJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedReaderJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +78,8 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A50F0000000000000000B005 /* ReaderPresentation in Frameworks */,
+				A50F0000000000000000B006 /* SyncStoreReader in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,6 +114,9 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A50F0000000000000000F001 /* ReaderComposition.swift */,
+				A50F0000000000000000F002 /* ReaderScreen.swift */,
+				A50F0000000000000000F003 /* SavedListScreen.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -138,6 +153,7 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A50F0000000000000000F004 /* SavedReaderJourneyTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -171,6 +187,8 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A50F0000000000000000D005 /* ReaderPresentation */,
+				A50F0000000000000000D006 /* SyncStoreReader */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -273,6 +291,9 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A50F0000000000000000B001 /* ReaderComposition.swift in Sources */,
+				A50F0000000000000000B002 /* ReaderScreen.swift in Sources */,
+				A50F0000000000000000B003 /* SavedListScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +303,7 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A50F0000000000000000B004 /* SavedReaderJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -586,6 +608,14 @@
 		A47F0000000000000000D003 /* AppShell */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppShell;
+		};
+		A50F0000000000000000D005 /* ReaderPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ReaderPresentation;
+		};
+		A50F0000000000000000D006 /* SyncStoreReader */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SyncStoreReader;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;

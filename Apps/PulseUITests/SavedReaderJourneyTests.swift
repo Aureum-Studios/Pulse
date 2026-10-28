@@ -1,0 +1,167 @@
+import XCTest
+
+/// Saved + reader journey (AUR-50): open an article from Starred → swipe next / previous through
+/// the list → star / save / mark unread from the reader → the item shows in the right Saved list
+/// after the Starred / Read Later switch. Seeds three Starred items with `-PulseSeedSavedFixture`
+/// (Debug only), newest first: One, Two, Three. The behaviour behind each control is unit-tested
+/// in `ReaderSessionTests`, `SyncStoreReaderTests` and `SavedReaderNavigationTests`.
+@MainActor
+final class SavedReaderJourneyTests: XCTestCase {
+  // Identifiers mirror the app (`ShellDestination.accessibilityID`, SavedListScreen, ReaderScreen).
+  private enum ID {
+    static let home = "pulse.home"
+    static let skip = "onboarding.choice.skip"
+    static let starred = "shell.destination.starred"
+    static let readLater = "shell.destination.readLater"
+    static let starredLink = "shell.link.starred"
+    static let star = "reader.star"
+    static let save = "reader.save"
+    static let toggleRead = "reader.toggleRead"
+    static let share = "reader.share"
+    static let openOriginal = "reader.openOriginal"
+    static let textLarger = "reader.textLarger"
+    static func row(_ n: Int) -> String { "saved.row.pulse.fixture.\(n)" }
+    static func sidebar(_ name: String) -> String { "shell.sidebar.\(name)" }
+  }
+
+  private let timeout: TimeInterval = 15
+  private var app: XCUIApplication!
+  private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+  private func launchPastOnboarding(file: StaticString = #filePath, line: UInt = #line) {
+    continueAfterFailure = false
+    XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+    app = XCUIApplication()
+    app.launchArguments += [
+      "-PulseResetFirstRun", "-PulseSeedSavedFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+    app.launch()
+    let skip = app.buttons[ID.skip]
+    XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown", file: file, line: line)
+    skip.tap()
+    XCTAssertTrue(element(ID.home).waitForExistence(timeout: timeout), "Today not shown", file: file, line: line)
+  }
+
+  override func tearDown() {
+    XCUIDevice.shared.orientation = .portrait
+    super.tearDown()
+  }
+
+  private func element(_ id: String) -> XCUIElement {
+    app.descendants(matching: .any)[id].firstMatch
+  }
+
+  private var article: XCUIElement { app.webViews.firstMatch }
+
+  private func assertShows(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+    if !element(id).waitForExistence(timeout: timeout) { failWithHierarchy("\(id) not shown", file: file, line: line) }
+  }
+
+  private func assertGone(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+    let gone = NSPredicate(format: "exists == false")
+    let result = XCTWaiter.wait(for: [expectation(for: gone, evaluatedWith: element(id))], timeout: timeout)
+    if result != .completed { failWithHierarchy("\(id) still shown", file: file, line: line) }
+  }
+
+  /// The reader shows `title` (its header `<h1>`, inside the web view).
+  private func assertReading(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+    if !article.staticTexts[title].waitForExistence(timeout: timeout) {
+      failWithHierarchy("reader not showing \(title)", file: file, line: line)
+    }
+  }
+
+  private func assertLabel(_ id: String, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+    let matches = NSPredicate(format: "label == %@", label)
+    let result = XCTWaiter.wait(for: [expectation(for: matches, evaluatedWith: app.buttons[id])], timeout: timeout)
+    if result != .completed {
+      failWithHierarchy("\(id) label \(app.buttons[id].label), expected \(label)", file: file, line: line)
+    }
+  }
+
+  private func failWithHierarchy(_ message: String, file: StaticString, line: UInt) {
+    let attachment = XCTAttachment(string: app.debugDescription)
+    attachment.name = "hierarchy"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    XCTFail(message, file: file, line: line)
+  }
+
+  /// Reader on item Two: opened (so marked read), swipes next / previous, then on One: save, unstar,
+  /// mark unread. Shared by both layouts.
+  private func readSwipeStarSaveFromTwo() {
+    assertReading("Fixture Two")
+    // Opening marks it read (story 74).
+    assertLabel(ID.toggleRead, "Mark as Unread")
+    for id in [ID.share, ID.openOriginal, ID.textLarger, ID.star, ID.save] { assertShows(id) }
+
+    article.swipeLeft()
+    assertReading("Fixture Three")
+    article.swipeRight()
+    assertReading("Fixture Two")
+    article.swipeRight()
+    assertReading("Fixture One")
+
+    assertLabel(ID.star, "Unstar")
+    assertLabel(ID.save, "Save for Later")
+    app.buttons[ID.save].tap()
+    assertLabel(ID.save, "Remove from Saved for Later")
+    app.buttons[ID.star].tap()
+    assertLabel(ID.star, "Star")
+    // Independent: unstarring kept it in Read Later.
+    assertLabel(ID.save, "Remove from Saved for Later")
+    app.buttons[ID.toggleRead].tap()
+    assertLabel(ID.toggleRead, "Mark as Read")
+  }
+
+  func testPhoneReaderSwipesStarsSavesAndTheItemShowsInSaved() throws {
+    try XCTSkipIf(isPad, "iPhone layout")
+    launchPastOnboarding()
+    app.tabBars.firstMatch.buttons.element(boundBy: 2).tap()  // Saved
+    app.buttons[ID.starredLink].tap()
+    assertShows(ID.starred)
+    for n in 1...3 { assertShows(ID.row(n)) }
+    app.buttons[ID.row(2)].tap()
+
+    readSwipeStarSaveFromTwo()
+
+    app.navigationBars.buttons.element(boundBy: 0).tap()  // back to Starred
+    assertShows(ID.starred)
+    assertGone(ID.row(1))
+    assertShows(ID.row(2))
+
+    app.segmentedControls.buttons["Read Later"].tap()
+    assertShows(ID.readLater)
+    assertShows(ID.row(1))
+    assertGone(ID.row(2))
+    app.buttons[ID.row(1)].tap()
+    assertReading("Fixture One")
+    assertLabel(ID.star, "Star")
+    assertLabel(ID.save, "Remove from Saved for Later")
+    // Opening it again marks it read again.
+    assertLabel(ID.toggleRead, "Mark as Unread")
+
+    // Remove from Read Later from the reader (story 62): the list empties.
+    app.buttons[ID.save].tap()
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    assertShows(ID.readLater)
+    assertGone(ID.row(1))
+    app.segmentedControls.buttons["Starred"].tap()
+    assertShows(ID.starred)
+    assertShows(ID.row(2))
+  }
+
+  func testPadReaderOpensInTheDetailColumnAndTheSwitchFollowsTheSidebar() throws {
+    try XCTSkipUnless(isPad, "iPad layout")
+    launchPastOnboarding()
+    element(ID.sidebar("starred")).tap()
+    assertShows(ID.starred)
+    app.buttons[ID.row(2)].tap()
+
+    readSwipeStarSaveFromTwo()
+
+    assertGone(ID.row(1))
+    app.segmentedControls.buttons["Read Later"].tap()
+    assertShows(ID.readLater)
+    assertShows(ID.row(1))
+  }
+}
