@@ -33,7 +33,7 @@ public enum FollowingSnapshot {
   }
 
   /// A feed's items for its screen (stories 51–53), hidden ones left out like everywhere else. Unread
-  /// uses `ReadState.isUnread`; `date` is the coverage date (`ReadState`'s rule), so the order is
+  /// uses `ReadState.isUnread`; `date` is `ReadState.coverageDate(for:)`, so the order is
   /// the one mark-all-read covers. `FeedDetail.rows` sorts and filters.
   public static func items(_ items: [Item], states: [ItemState], settings: Settings?) -> [FollowingItem] {
     let statesByItemID = index(states)
@@ -43,16 +43,10 @@ public enum FollowingSnapshot {
       return FollowingItem(
         id: item.id,
         title: FollowingItem.displayTitle(item.title),
-        date: coverageDate(item),
+        date: ReadState.coverageDate(for: item),
         isUnread: ReadState.isUnread(item, state: state, settings: settings),
         link: FollowingFeed.webURL(item.link))
     }
-  }
-
-  /// `min(published ?? updatedAt ?? firstSeenAt, firstSeenAt)`, as `ReadState.coverageDate`
-  /// (`coverageDate(for:)`, internal to SyncStore; parity pinned by `FollowingSnapshotTests`).
-  static func coverageDate(_ item: Item) -> Date {
-    min(item.published ?? item.updatedAt ?? item.firstSeenAt, item.firstSeenAt)
   }
 
   static func index(_ states: [ItemState]) -> [String: ItemState] {

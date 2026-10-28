@@ -98,9 +98,9 @@ struct FollowingSnapshotTests {
     let future = Item(id: "f", published: t0.addingTimeInterval(3600), firstSeenAt: t0)
     let updatedOnly = Item(id: "u", updatedAt: t0.addingTimeInterval(-60), firstSeenAt: t0)
     let undated = Item(id: "n", firstSeenAt: t0)
-    for item in [future, updatedOnly, undated] {
-      #expect(FollowingSnapshot.coverageDate(item) == ReadState.coverageDate(for: item))
-    }
-    #expect(FollowingSnapshot.coverageDate(future) == t0, "a future date is capped at first seen")
+    let items = [future, updatedOnly, undated]
+    let dates = FollowingSnapshot.items(items, states: [], settings: nil).map(\.date)
+    #expect(dates == items.map { ReadState.coverageDate(for: $0) })
+    #expect(dates.first == t0, "a future date is capped at first seen")
   }
 }

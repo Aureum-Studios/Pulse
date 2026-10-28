@@ -46,7 +46,8 @@ public final class FollowingActions {
   /// Stories 22, 57: one save for the whole choice. Starred and Read Later items stay
   /// (`FeedUnsubscription`). Ids already gone are skipped.
   public func unsubscribe(feedIDs: Set<String>) throws {
-    let feeds = try context.fetch(FetchDescriptor<Feed>()).filter { feedIDs.contains($0.normalizedURL) }
+    let ids = Array(feedIDs)
+    let feeds = try context.fetch(FetchDescriptor<Feed>(predicate: #Predicate { ids.contains($0.normalizedURL) }))
     guard !feeds.isEmpty else { return }
     try save {
       for feed in feeds { try FeedUnsubscription.unsubscribe(feed, in: context) }

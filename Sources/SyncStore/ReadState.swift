@@ -45,12 +45,13 @@ public enum ReadState {
     return !isRead(item, state: state, settings: settings)
   }
 
-  // MARK: - Internal policy
-
   /// The date compared against watermarks: `min(published ?? updatedAt ?? firstSeenAt, firstSeenAt)`.
-  static func coverageDate(for item: Item) -> Date {
+  /// Public so lists that order by it (Following's feed screen) use this rule, not a copy.
+  public static func coverageDate(for item: Item) -> Date {
     min(item.published ?? item.updatedAt ?? item.firstSeenAt, item.firstSeenAt)
   }
+
+  // MARK: - Internal policy
 
   /// The latest watermark that covers `coverageDate` (`coverageDate <= watermark`), or `nil` if
   /// none does. Compared at millisecond precision.
