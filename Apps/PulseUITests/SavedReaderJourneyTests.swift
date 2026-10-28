@@ -47,7 +47,8 @@ final class SavedReaderJourneyTests: XCTestCase {
     app.descendants(matching: .any)[id].firstMatch
   }
 
-  private var article: XCUIElement { app.webViews["reader.content"] }
+  /// The reader's content view (a container around the web view, so match any element type).
+  private var article: XCUIElement { app.descendants(matching: .any)["reader.content"].firstMatch }
 
   private func assertShows(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
     if !element(id).waitForExistence(timeout: timeout) { failWithHierarchy("\(id) not shown", file: file, line: line) }
