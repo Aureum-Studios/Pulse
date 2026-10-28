@@ -11,7 +11,7 @@ private let sample = TodayWidgetSnapshot(
   generatedAt: now,
   hero: TodayWidgetCard(
     itemID: "https://a.example/feed#1", feedID: "https://a.example/feed", title: "Héro “quoted”",
-    source: "Feed A", imageURL: "https://img.example/1.jpg", date: now.addingTimeInterval(-90.5)),
+    source: "Feed A", thumbnailFileName: "0f1e.jpg", date: now.addingTimeInterval(-90.5)),
   cards: [
     TodayWidgetCard(itemID: "2", feedID: "https://a.example/feed", title: nil, date: now.addingTimeInterval(-120))
   ])
@@ -67,7 +67,7 @@ struct WidgetSnapshotStoreTests {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(sample)) as? [String: Any])
     #expect(Set(json.keys) == ["version", "generatedAt", "hero", "cards"])
     let hero = try #require(json["hero"] as? [String: Any])
-    #expect(Set(hero.keys) == ["itemID", "feedID", "title", "source", "imageURL", "date"])
+    #expect(Set(hero.keys) == ["itemID", "feedID", "title", "source", "thumbnailFileName", "date"])
   }
 
   @Test func emptyStateRawValuesArePinned() {

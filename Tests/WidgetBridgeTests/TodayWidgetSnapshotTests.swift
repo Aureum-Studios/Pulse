@@ -90,16 +90,93 @@ struct TodayWidgetSnapshotTests {
     #expect(try await order("Etc/GMT-11") == ["hero", "z13", "a12"])  // today before yesterday
   }
 
-  /// Credentials never reach the shared file (r1 O7); the rest of the URL is kept.
-  @Test func imageURLCredentialsAreStripped() {
-    let withCredentials = TodayWidgetCard(card: TodayCard(
-      itemID: "x", feedID: "f1", imageURL: " https://user:pw@img.example:8443/a.jpg?s=1 ", date: now))
-    #expect(withCredentials.imageURL == "https://img.example:8443/a.jpg?s=1")
-    let userOnly = TodayWidgetCard(card: TodayCard(itemID: "x", feedID: "f1", imageURL: "http://me@img.example/a.png", date: now))
-    #expect(userOnly.imageURL == "http://img.example/a.png")
-    let plain = TodayWidgetCard(card: TodayCard(itemID: "x", feedID: "f1", imageURL: "https://img.example/a.png", date: now))
-    #expect(plain.imageURL == "https://img.example/a.png")
-    let unusable = TodayWidgetCard(card: TodayCard(itemID: "x", feedID: "f1", imageURL: "data:image/png;base64,AA", date: now))
-    #expect(unusable.imageURL == nil)
+  /// Thumbnail sources keep the http(s)-only rule and never carry credentials (r1 O7, PQ2); the
+  /// rest of the URL is kept.
+  @Test func thumbnailSourceURLsAreWebOnlyWithoutCredentials() {
+    func source(_ raw: String) -> String? { TodayWidgetSnapshot.thumbnailSourceURL(raw)?.absoluteString }
+    #expect(source(" https://user:pw@img.example:8443/a.jpg?s=1 ") == "https://img.example:8443/a.jpg?s=1")
+    #expect(source("http://me@img.example/a.png") == "http://img.example/a.png")
+    #expect(source("https://img.example/a.png") == "https://img.example/a.png")
+    #expect(source("data:image/png;base64,AA") == nil)
+    #expect(source("file:///etc/passwd") == nil)
+    #expect(source("javascript:alert(1)") == nil)
+  }
+
+  /// Only the hero and the first `cardLimit` cards with a usable image need a thumbnail (PQ2).
+  @Test func thumbnailSourcesAreTheHeroAndTheKeptCardsOnly() {
+    let cards = (1...6).map {
+      TodayCard(itemID: "i\($0)", feedID: "f1", imageURL: $0 == 3 ? "javascript:x" : "https://img.example/\($0).jpg",
+                date: now.addingTimeInterval(-Double($0) * 60))
+    }
+    let layout = TodayLayout(generatedAt: now, hero: cards[0], sections: [TodaySection(kind: .unfiled, cards: Array(cards.dropFirst()))])
+    let sources = TodayWidgetSnapshot.thumbnailSources(layout: layout, cardLimit: 3)
+    #expect(sources.map(\.itemID) == ["i1", "i2", "i4"])
+    #expect(sources.map(\.url.absoluteString) == ["https://img.example/1.jpg", "https://img.example/2.jpg", "https://img.example/4.jpg"])
+  }
+
+  /// r2 O1: a layout without a hero keeps its first card (no unconditional dropFirst).
+  @Test func aLayoutWithoutAHeroKeepsItsFirstCard() {
+    let layout = TodayLayout(
+      generatedAt: now, hero: nil,
+      sections: [TodaySection(kind: .unfiled, cards: [card("a", minutesAgo: 1), card("b", minutesAgo: 2)])])
+    let snapshot = TodayWidgetSnapshot(layout: layout, cardLimit: 5)
+    #expect(snapshot.hero == nil)
+    #expect(snapshot.cards.map(\.itemID) == ["a", "b"])
+  }
+
+  /// r2 B1: content equality is the whole snapshot except `generatedAt`, field by field.
+  @Test func sameContentIsEverythingButGeneratedAt() {
+    let base = TodayWidgetSnapshot(
+      generatedAt: now,
+      hero: TodayWidgetCard(itemID: "h", feedID: "f", title: "H", source: "S", thumbnailFileName: "h.jpg", date: now),
+      cards: [TodayWidgetCard(itemID: "c", feedID: "f", title: "C", date: now)],
+      emptyState: nil)
+    var later = base
+    later.generatedAt = now.addingTimeInterval(3600)
+    #expect(base.hasSameContent(as: later))
+
+    var variants: [String: TodayWidgetSnapshot] = [:]
+    var v = base; v.version = 2; variants["version"] = v
+    v = base; v.hero?.title = "H2"; variants["hero.title"] = v
+    v = base; v.hero?.thumbnailFileName = nil; variants["hero.thumbnailFileName"] = v
+    v = base; v.hero = nil; variants["hero"] = v
+    v = base; v.cards[0].source = "S2"; variants["cards[0].source"] = v
+    v = base; v.cards = []; variants["cards"] = v
+    v = base; v.emptyState = .allCaughtUp; variants["emptyState"] = v
+    for (field, variant) in variants {
+      #expect(!base.hasSameContent(as: variant), "\(field)")
+      #expect(!variant.hasSameContent(as: base), "\(field)")
+    }
+  }
+
+  /// r2 B1 (reviewer Q8): a change only in the hero reloads.
+  @Test func aHeroOnlyChangeReloads() async throws {
+    var hero = TodayItem(id: "a", feedID: "f1", title: "A", published: now.addingTimeInterval(-60), firstSeenAt: now.addingTimeInterval(-60))
+    let other = TodayItem(id: "b", feedID: "f1", title: "B", published: now.addingTimeInterval(-120), firstSeenAt: now.addingTimeInterval(-120))
+    let library = MutableTodayLibrary([hero, other])
+    let reloader = SpyTimelineReloader()
+    let bridge = TodayWidgetBridge(
+      library: library, store: InMemoryWidgetSnapshotStore(), reloader: reloader, clock: FixedTodayClock(now), calendar: calendar("UTC"))
+    let first = try await bridge.update()
+    hero.title = "A, edited"
+    library.set([hero, other])
+    let second = try await bridge.update()
+    #expect(first.cards == second.cards && first.hero != second.hero)
+    #expect(reloader.reloadedKinds.count == 2)
+  }
+
+  /// r2 B1 (reviewer Q9): a change only in the empty state (noItems → allCaughtUp) reloads.
+  @Test func anEmptyStateOnlyChangeReloads() async throws {
+    let library = MutableTodayLibrary([])
+    let reloader = SpyTimelineReloader()
+    let bridge = TodayWidgetBridge(
+      library: library, store: InMemoryWidgetSnapshotStore(), reloader: reloader, clock: FixedTodayClock(now), calendar: calendar("UTC"))
+    let first = try await bridge.update()
+    var read = TodayItem(id: "r", feedID: "f1", published: now.addingTimeInterval(-60), firstSeenAt: now.addingTimeInterval(-60))
+    read.isUnread = false
+    library.set([read])
+    let second = try await bridge.update()
+    #expect(first.emptyState == .noItems && second.emptyState == .allCaughtUp)
+    #expect(reloader.reloadedKinds.count == 2)
   }
 }

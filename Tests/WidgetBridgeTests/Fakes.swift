@@ -110,3 +110,44 @@ struct UnreadableSnapshotStore: WidgetSnapshotStoring {
   func read() throws -> TodayWidgetSnapshot? { throw FakeFailure() }
   func write(_ snapshot: TodayWidgetSnapshot) throws {}
 }
+
+/// A JPEG-looking body (starts with the JPEG magic bytes) for `url`.
+func jpegBody(_ url: URL) -> Data { Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(url.absoluteString.utf8) }
+
+/// Thumbnail download fake (PQ2, r2 B3): answers each URL with `body` (nil = the download fails),
+/// records every request and the most downloads it saw in flight at once.
+final class FakeThumbnailFetcher: ThumbnailFetching, @unchecked Sendable {
+  private let lock = NSLock()
+  private var requested: [String] = []
+  private var inFlight = 0
+  private var peak = 0
+  private let body: @Sendable (URL) -> ThumbnailResponse?
+  private let delay: UInt64
+
+  init(
+    delayNanoseconds: UInt64 = 0,
+    body: @escaping @Sendable (URL) -> ThumbnailResponse? = { ThumbnailResponse(data: jpegBody($0), contentType: "image/jpeg") }
+  ) {
+    self.body = body
+    delay = delayNanoseconds
+  }
+
+  var requests: [String] { lock.withLock { requested } }
+  var peakConcurrency: Int { lock.withLock { peak } }
+
+  func fetch(_ url: URL) async throws -> ThumbnailResponse {
+    lock.withLock {
+      requested.append(url.absoluteString)
+      inFlight += 1
+      peak = max(peak, inFlight)
+    }
+    if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+    lock.withLock { inFlight -= 1 }
+    guard let response = body(url) else { throw FakeFailure() }
+    return response
+  }
+}
+
+func temporaryDirectory(_ name: String) -> URL {
+  FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+}

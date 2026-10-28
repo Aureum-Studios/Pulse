@@ -78,7 +78,7 @@ struct TodayWidgetBridgeTests {
     let hero = try #require(written.hero)
     #expect(hero == TodayWidgetCard(
       itemID: "pic", feedID: "f1", title: "T-pic", source: "Feed One",
-      imageURL: "https://img.example/p.jpg", date: now.addingTimeInterval(-200 * 60)))
+      thumbnailFileName: nil, date: now.addingTimeInterval(-200 * 60)))  // no thumbnail store: no file
   }
 
   @Test func cardLimitIsConfigurableAndNegativeMeansHeroOnly() async throws {
@@ -107,7 +107,7 @@ struct TodayWidgetBridgeTests {
       feeds: [TodayFeed(id: "f1", title: "   ")],
       items: [item("a", minutesAgo: 1, image: "javascript:alert(1)")])
     let hero = try #require(try await bridge(library).update().hero)
-    #expect(hero.imageURL == nil)
+    #expect(hero.thumbnailFileName == nil)
     #expect(hero.source == nil)
   }
 
@@ -161,8 +161,9 @@ struct TodayWidgetBridgeTests {
     let json = try #require(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
     #expect(Set(json.keys) == ["version", "generatedAt", "hero", "cards"])
     let hero = try #require(json["hero"] as? [String: Any])
-    #expect(Set(hero.keys) == ["itemID", "feedID", "title", "source", "imageURL", "date"])
-    #expect(hero["imageURL"] as? String == "https://img.example/a.png")
+    // No thumbnail store, so no thumbnail; never the remote image URL (PQ2).
+    #expect(Set(hero.keys) == ["itemID", "feedID", "title", "source", "date"])
+    #expect(!raw.contains("img.example"))
     let cards = try #require(json["cards"] as? [[String: Any]])
     #expect(cards.map { $0["itemID"] as? String } == ["b"])
   }
