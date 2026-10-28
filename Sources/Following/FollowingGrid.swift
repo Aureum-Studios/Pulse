@@ -24,6 +24,16 @@ public enum FollowingScope: Hashable, Sendable {
   }
 }
 
+extension ShellDestination {
+  /// The grid a scope shows: the inverse of `FollowingScope.init?(_:)`.
+  public init(_ scope: FollowingScope) {
+    switch scope {
+    case .all: self = .following
+    case .folder(let id): self = .folder(id: id)
+    }
+  }
+}
+
 public struct FollowingSection: Hashable, Identifiable, Sendable {
   public let id: String
   /// `nil` for the single section sorted by name.

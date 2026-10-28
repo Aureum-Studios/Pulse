@@ -35,12 +35,3 @@ struct FollowingScreen: View {
       }
   }
 }
-
-extension ShellDestination {
-  init(_ scope: FollowingScope) {
-    switch scope {
-    case .all: self = .following
-    case .folder(let id): self = .folder(id: id)
-    }
-  }
-}
