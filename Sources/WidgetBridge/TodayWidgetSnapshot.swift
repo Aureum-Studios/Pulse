@@ -7,7 +7,8 @@ import WebLink
 /// it never fetches feeds or opens the library (story 115).
 ///
 /// Compact on purpose: no summaries, HTML, sections or hidden cards. Each card carries its item
-/// and feed ids, so a tap can deep-link into the article (AUR-56).
+/// and feed ids, so a tap can deep-link into the article (AUR-56), and at most a local thumbnail
+/// file name (no URLs). Format version 1 includes `thumbnailFileName`.
 public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
   /// Bumped on any incompatible change to the stored shape; a reader skips other versions.
   public static let currentVersion = 1
@@ -36,19 +37,60 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   /// The hero plus the next `cardLimit` cards of ``TodayLayout/orderedCards`` (Today's one order
-  /// rule: display order, duplicates dropped, hero first whenever there are cards). Cards a section
-  /// cap hid are not included. A negative limit is treated as 0.
-  public init(layout: TodayLayout, cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit) {
+  /// rule: display order, duplicates dropped). The hero is taken out by item id, so a layout
+  /// without a hero keeps its first card. Cards a section cap hid are not included. A negative
+  /// limit is treated as 0. `thumbnails` maps item ids to local thumbnail file names (see
+  /// ``thumbnailSources(layout:cardLimit:)`` and ``FileThumbnailStore``); a card without one is
+  /// text-only.
+  public init(
+    layout: TodayLayout, cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit, thumbnails: [String: String] = [:]
+  ) {
+    func card(_ card: TodayCard) -> TodayWidgetCard {
+      TodayWidgetCard(card: card, thumbnailFileName: thumbnails[card.itemID])
+    }
     self.init(
       generatedAt: layout.generatedAt,
-      hero: layout.hero.map(TodayWidgetCard.init(card:)),
-      cards: layout.orderedCards.dropFirst().prefix(max(0, cardLimit)).map(TodayWidgetCard.init(card:)),
+      hero: layout.hero.map(card),
+      cards: Self.keptCards(layout, cardLimit: cardLimit).map(card),
       emptyState: layout.emptyState.map(TodayWidgetEmptyState.init))
   }
 
   /// Everything but ``generatedAt``: two snapshots with the same content draw the same widget.
+  /// Compares the whole value, so a field added later counts without touching this.
   func hasSameContent(as other: TodayWidgetSnapshot) -> Bool {
-    version == other.version && hero == other.hero && cards == other.cards && emptyState == other.emptyState
+    var same = other
+    same.generatedAt = generatedAt
+    return self == same
+  }
+
+  /// One image to download for the snapshot: the card's item id and its web URL.
+  public struct ThumbnailSource: Equatable, Sendable {
+    public var itemID: String
+    public var url: URL
+  }
+
+  /// The images the snapshot built from `layout` can show: the hero's and the kept cards', in
+  /// that order, for cards with a usable web image (``thumbnailSourceURL(_:)``).
+  public static func thumbnailSources(layout: TodayLayout, cardLimit: Int = defaultCardLimit) -> [ThumbnailSource] {
+    ([layout.hero].compactMap { $0 } + keptCards(layout, cardLimit: cardLimit)).compactMap { card in
+      thumbnailSourceURL(card.imageURL).map { ThumbnailSource(itemID: card.itemID, url: $0) }
+    }
+  }
+
+  /// ``WebURLPolicy``'s http(s) URL with any user name or password removed, so a thumbnail is
+  /// never fetched with credentials; nil for anything else (data:, file:, javascript:, ...).
+  public static func thumbnailSourceURL(_ raw: String?) -> URL? {
+    guard let url = WebURLPolicy.webURL(from: raw) else { return nil }
+    guard url.user != nil || url.password != nil,
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return url }
+    components.user = nil
+    components.password = nil
+    return components.url
+  }
+
+  private static func keptCards(_ layout: TodayLayout, cardLimit: Int) -> ArraySlice<TodayCard> {
+    layout.orderedCards.filter { $0.itemID != layout.hero?.itemID }.prefix(max(0, cardLimit))
   }
 }
 
@@ -61,9 +103,10 @@ public struct TodayWidgetCard: Codable, Equatable, Sendable, Identifiable {
   public var title: String?
   /// Feed name to show (``TodayCard/sourceName``: trimmed, nil when blank).
   public var source: String?
-  /// A usable http(s) image URL (``TodayCard/isTextOnly`` false) without any user name or
-  /// password, or nil for a text-forward card.
-  public var imageURL: String?
+  /// The card's thumbnail: a bare file name in the app group's `Thumbnails` folder
+  /// (``FileThumbnailStore``), never a URL, so the widget never touches the network. Nil for a
+  /// text-only card. Only names passing ``isSafeThumbnailFileName(_:)`` are written or read.
+  public var thumbnailFileName: String?
   /// Today's effective date for the item (``TodayCard/date``).
   public var date: Date
 
@@ -71,31 +114,28 @@ public struct TodayWidgetCard: Codable, Equatable, Sendable, Identifiable {
 
   public init(
     itemID: String, feedID: String, title: String? = nil, source: String? = nil,
-    imageURL: String? = nil, date: Date
+    thumbnailFileName: String? = nil, date: Date
   ) {
     self.itemID = itemID
     self.feedID = feedID
     self.title = title
     self.source = source
-    self.imageURL = imageURL
+    self.thumbnailFileName = thumbnailFileName
     self.date = date
   }
 
-  public init(card: TodayCard) {
+  public init(card: TodayCard, thumbnailFileName: String? = nil) {
     self.init(
       itemID: card.itemID, feedID: card.feedID, title: card.title, source: card.sourceName,
-      imageURL: Self.shareableImageURL(card.imageURL), date: card.date)
+      thumbnailFileName: thumbnailFileName, date: card.date)
   }
 
-  /// ``WebURLPolicy``'s web URL with credentials removed, so they never reach the shared file.
-  static func shareableImageURL(_ raw: String?) -> String? {
-    guard let url = WebURLPolicy.webURL(from: raw) else { return nil }
-    guard url.user != nil || url.password != nil,
-      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-    else { return url.absoluteString }
-    components.user = nil
-    components.password = nil
-    return components.url?.absoluteString
+  /// A bare file name: non-empty, not `.` / `..` or any name starting with `..`, no path
+  /// separators (`/`, `\\`) and no control characters, so it can't leave the Thumbnails folder.
+  public static func isSafeThumbnailFileName(_ name: String) -> Bool {
+    !name.isEmpty && name != "." && !name.hasPrefix("..")
+      && !name.contains("/") && !name.contains("\\")
+      && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
   }
 }
 

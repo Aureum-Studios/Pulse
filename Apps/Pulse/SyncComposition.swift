@@ -13,6 +13,9 @@ final class SyncComposition {
   let controller: SyncAvailabilityController
   /// Single owner of `start()` + monitoring; every window calls `activate()`.
   let lifecycle: SyncLifecycle
+  /// Sync rounds that applied remote changes, and `LibraryMutations`, tell this (AUR-55). Built
+  /// before the widget bridge exists; `AppSession` connects it once refresh built the bridge.
+  let libraryChanges = LibraryChangeRelay()
 
   /// Set `PULSE_CLOUDKIT` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS` only together with the
   /// iCloud/CloudKit entitlement: `CKContainer` traps without it. Without it the app is local-only.
@@ -48,9 +51,11 @@ final class SyncComposition {
     // launch and, while it fails, again on Try Again / foreground / account change (AUR-76).
     let identity = DeviceIdentityStore(directory: supportDirectory)
     let container = modelContainer
+    let libraryChanges = libraryChanges
     let makeSession: @MainActor () throws -> RecoveredSyncSession = {
       do {
-        return Self.session(deviceID: try identity.loadOrCreate(), source: source, container: container)
+        return Self.session(
+          deviceID: try identity.loadOrCreate(), source: source, container: container, libraryChanges: libraryChanges)
       } catch {
         logger.error("Device sync ID couldn't be persisted; sync off until a retry saves it: \(error, privacy: .private)")
         throw error
@@ -85,7 +90,8 @@ final class SyncComposition {
 
   /// Engine and account source for a session with a persisted device ID.
   private static func session(
-    deviceID: String, source: CloudAccountSource, container: ModelContainer
+    deviceID: String, source: CloudAccountSource, container: ModelContainer,
+    libraryChanges: any LibraryChangeObserving
   ) -> RecoveredSyncSession {
     let accountProvider: any CloudAccountStatusProviding
     let transport: any SyncTransport
@@ -99,7 +105,8 @@ final class SyncComposition {
       transport = UnavailableSyncTransport()
     }
     return RecoveredSyncSession(
-      engine: SyncEngine(context: container.mainContext, transport: transport, deviceID: deviceID),
+      engine: SyncEngine(
+        context: container.mainContext, transport: transport, deviceID: deviceID, libraryChanges: libraryChanges),
       accountStatusProvider: accountProvider
     )
   }

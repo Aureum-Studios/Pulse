@@ -16,7 +16,8 @@ public enum SyncEngineError: Error, Equatable, Sendable {
 /// A sync round is: capture local edits → fetch remote changes → capture again (edits made while
 /// fetching) → merge each remote record into its shadow and apply the result locally → restore
 /// any kept (starred/saved) item that is missing locally from its synced reference → save
-/// (shadows + models + change token in one save) → post-apply ``FolderMergeStep`` (AUR-67): merge
+/// (shadows + models + change token in one save) → tell `libraryChanges` if remote changes were
+/// applied → post-apply ``FolderMergeStep`` (AUR-67): merge
 /// folders whose names match ignoring case and spacing into one, whether created on separate
 /// devices or by renaming a folder into a taken name (also on a single device); the losers become
 /// forwarding tombstones via ``FolderRecord/mergedInto``; capture what that and any redirected late
@@ -39,21 +40,26 @@ public final class SyncEngine {
   private let transport: any SyncTransport
   private let capture: SyncChangeCapture
   private let now: @Sendable () -> Date
+  private let libraryChanges: (any LibraryChangeObserving)?
   private var isSyncing = false
 
   /// - Parameters:
   ///   - deviceID: Stable, unique per installation (used for deterministic tie-breaks). Persist it
   ///     somewhere that is not restored onto other devices from backups.
   ///   - now: Clock used to stamp edits whose model doesn't record when they happened.
+  ///   - libraryChanges: Told after a round's save when it applied remote changes (AUR-55: the
+  ///     Today widget follows reads, hides and mark-all-reads made on other devices).
   public init(
     context: ModelContext,
     transport: any SyncTransport,
     deviceID: String,
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    libraryChanges: (any LibraryChangeObserving)? = nil
   ) {
     self.context = context
     self.transport = transport
     self.now = now
+    self.libraryChanges = libraryChanges
     self.capture = SyncChangeCapture(stamper: SyncStamper(deviceID: deviceID, now: now))
   }
 
@@ -93,6 +99,7 @@ public final class SyncEngine {
     try applier.reconcileWatermarks(from: shadows, ceiling: watermarkCeiling())
     try shadows.setChangeToken(changes.token)
     try context.save()
+    if applied > 0, let libraryChanges { await libraryChanges.libraryDidChange() }
     // Post-apply reconciliation: one folder per name (AUR-67).
     try FolderMergeStep(
       context: context, shadows: shadows, stamper: capture.stamper,

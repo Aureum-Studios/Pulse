@@ -1,0 +1,99 @@
+import Foundation
+import SwiftData
+
+/// Told after the library changed and the change was saved (AUR-55 PQ4 / r2 B4). The Today widget
+/// bridge implements it (FeedRefreshPipeline), so read, hide, mark-all-read and remote changes
+/// applied by sync reach the widget right away. Implementations must not throw back: a widget
+/// problem never fails or rolls back the change.
+public protocol LibraryChangeObserving: Sendable {
+  func libraryDidChange() async
+}
+
+/// Nobody listening (tests, builds without widgets).
+public struct NoLibraryChangeObserver: LibraryChangeObserving {
+  public init() {}
+  public func libraryDidChange() async {}
+}
+
+/// Forwards to an observer connected later. The app opens the store (and builds the sync engine)
+/// before it builds the widget bridge, so both get the relay and the bridge is connected once it
+/// exists. Before that, changes are dropped (the first refresh writes a full snapshot anyway).
+public final class LibraryChangeRelay: LibraryChangeObserving, @unchecked Sendable {
+  private let lock = NSLock()
+  private var observer: (any LibraryChangeObserving)?
+
+  public init() {}
+
+  public func connect(_ observer: any LibraryChangeObserving) {
+    lock.withLock { self.observer = observer }
+  }
+
+  public func libraryDidChange() async {
+    await lock.withLock { observer }?.libraryDidChange()
+  }
+}
+
+public enum LibraryMutationError: Error, Equatable, Sendable {
+  case feedNotFound(String)
+}
+
+/// The one place the app marks items read, hides them and marks all read (AUR-55 PQ4 / r2 B4):
+/// each call changes the models, saves, and only after a successful save tells
+/// `libraryChanges`. A failed save throws and tells nobody. The model methods it uses
+/// (``ItemState/markRead(_:at:)``, ``Feed/advanceMarkAllRead(to:)``, ...) stay free of side
+/// effects. Sync captures these edits at its next round as usual.
+@MainActor
+public final class LibraryMutations {
+  private let context: ModelContext
+  private let libraryChanges: any LibraryChangeObserving
+
+  public init(context: ModelContext, libraryChanges: any LibraryChangeObserving) {
+    self.context = context
+    self.libraryChanges = libraryChanges
+  }
+
+  public func setRead(_ read: Bool, itemID: String, at date: Date = .now) async throws {
+    try itemState(itemID).markRead(read, at: date)
+    try await saveAndNotify()
+  }
+
+  public func setHidden(_ hidden: Bool, itemID: String, at date: Date = .now) async throws {
+    try itemState(itemID).markHidden(hidden, at: date)
+    try await saveAndNotify()
+  }
+
+  /// Marks everything read (the global watermark).
+  public func markAllRead(at date: Date = .now) async throws {
+    try SyncStoreSchema.advanceGlobalMarkAllRead(in: context, to: date)
+    try await saveAndNotify()
+  }
+
+  /// Marks one feed read (its watermark). Throws ``LibraryMutationError/feedNotFound(_:)``,
+  /// changing nothing, for an unknown feed.
+  public func markAllRead(feedID: String, at date: Date = .now) async throws {
+    var descriptor = FetchDescriptor<Feed>(predicate: #Predicate { $0.normalizedURL == feedID })
+    descriptor.fetchLimit = 1
+    guard let feed = try context.fetch(descriptor).first else { throw LibraryMutationError.feedNotFound(feedID) }
+    feed.advanceMarkAllRead(to: date)
+    try await saveAndNotify()
+  }
+
+  private func itemState(_ itemID: String) throws -> ItemState {
+    var descriptor = FetchDescriptor<ItemState>(predicate: #Predicate { $0.itemID == itemID })
+    descriptor.fetchLimit = 1
+    if let existing = try context.fetch(descriptor).first { return existing }
+    let created = ItemState(itemID: itemID)
+    context.insert(created)
+    return created
+  }
+
+  private func saveAndNotify() async throws {
+    do {
+      try context.save()
+    } catch {
+      context.rollback()
+      throw error
+    }
+    await libraryChanges.libraryDidChange()
+  }
+}

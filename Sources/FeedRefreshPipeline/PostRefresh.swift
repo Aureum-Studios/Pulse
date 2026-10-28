@@ -15,7 +15,7 @@ public protocol UnreadBadgeSetting: Sendable {
 }
 
 /// The WidgetBridge hand-off point: called once refresh results are in SyncStore. Production is
-/// `TodayWidgetBridge` (AUR-55, see `FeedRefreshPipeline.appWidgetBridge(container:)`): it writes
+/// `TodayWidgetBridge` (AUR-55, see `FeedRefreshPipeline.appWidgetHandOff(container:appGroupEntitled:appGroupStore:)`): it writes
 /// the Today snapshot to the app group and reloads the widget's timelines. Widgets never read the
 /// library or fetch feeds themselves.
 public protocol WidgetBridging: Sendable {

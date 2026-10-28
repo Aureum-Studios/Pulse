@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SyncStore
 import SyncStoreToday
 import TodayComposer
 import WidgetBridge
@@ -9,31 +10,62 @@ import WidgetBridge
 
 extension TodayWidgetBridge: WidgetBridging {}
 
+// r2 B4: the same bridge follows library changes (read, hide, mark-all-read, remote changes
+// applied by sync) through the `LibraryMutations` / `SyncEngine` port.
+extension TodayWidgetBridge: LibraryChangeObserving {}
+
+/// What the app should use as its widget hand-off, decided by ``WidgetBridgeGate`` (r2 B2). The app
+/// only maps it: `.misconfigured` is a Debug assertion plus `NoWidgetBridge`.
+public enum AppWidgetHandOff {
+  /// Not built with the app-group entitlement: no snapshot is written.
+  case off
+  /// The bridge over the app group, used after refresh and for library changes.
+  case bridge(TodayWidgetBridge)
+  /// Built as entitled but the app-group container is unreachable.
+  case misconfigured
+}
+
 extension FeedRefreshPipeline {
   /// A ``TodayWidgetBridge`` reading Today's inputs from `container` (the store refresh writes to).
   public static func todayWidgetBridge(
     container: ModelContainer,
     store: any WidgetSnapshotStoring,
     reloader: any WidgetTimelineReloading,
+    thumbnails: any ThumbnailStoring = NoThumbnailStore(),
     clock: any TodayClock = SystemTodayClock(),
     calendar: Calendar = .current,
     cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit
   ) -> TodayWidgetBridge {
     TodayWidgetBridge(
       library: SyncStoreTodayLibrary(modelContainer: container), store: store, reloader: reloader,
-      clock: clock, calendar: calendar, cardLimit: cardLimit)
+      clock: clock, calendar: calendar, cardLimit: cardLimit, thumbnails: thumbnails)
   }
 
   #if canImport(WidgetKit)
-  /// The bridge over the app-group file store (``PulseAppGroup/identifier``) and `WidgetCenter`, or
-  /// nil when this process can't reach the app group. That nil is only a backstop: on macOS
-  /// `containerURL` returns a URL even without the entitlement, so whether to build this at all is
-  /// the app's decision (the `PULSE_APP_GROUP` compilation condition, `RefreshEnvironment`).
-  public static func appWidgetBridge(
-    container: ModelContainer, appGroup: String = PulseAppGroup.identifier
-  ) -> (any WidgetBridging)? {
-    FileWidgetSnapshotStore.appGroup(appGroup).map {
-      todayWidgetBridge(container: container, store: $0, reloader: WidgetCenterTimelineReloader())
+  /// The app's widget hand-off. `appGroupEntitled` is the app's build-time answer (the
+  /// `PULSE_APP_GROUP` compilation condition): on macOS `containerURL` returns a URL even without
+  /// the entitlement, so reachability alone can't decide. `appGroupStore` is only called when
+  /// entitled. The bridge writes to the app group (``PulseAppGroup/identifier``, the same ID on iOS
+  /// and macOS), downloads thumbnails into its `Thumbnails/` folder, and reloads via `WidgetCenter`.
+  public static func appWidgetHandOff(
+    container: ModelContainer,
+    appGroupEntitled: Bool,
+    appGroupStore: () -> (any WidgetSnapshotStoring)? = { FileWidgetSnapshotStore.appGroup() }
+  ) -> AppWidgetHandOff {
+    var store: (any WidgetSnapshotStoring)?
+    let gate = WidgetBridgeGate.resolve(appGroupEntitled: appGroupEntitled) {
+      store = appGroupStore()
+      return store != nil
+    }
+    switch gate {
+    case .off: return .off
+    case .misconfigured: return .misconfigured
+    case .bridge:
+      guard let store else { return .misconfigured }
+      return .bridge(
+        todayWidgetBridge(
+          container: container, store: store, reloader: WidgetCenterTimelineReloader(),
+          thumbnails: FileThumbnailStore.appGroup() ?? NoThumbnailStore()))
     }
   }
   #endif

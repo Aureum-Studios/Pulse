@@ -3,6 +3,7 @@ import RefreshCoordinator
 import SwiftData
 import SwiftUI
 import SyncAvailabilityUI
+import SyncStore
 
 /// Everything that needs the library store. Built only once the store opened (AUR-72): one store
 /// for the whole app, sync (AUR-69) opens it and refresh (AUR-37) reuses it.
@@ -12,10 +13,15 @@ final class AppSession {
   let refresh: RefreshEnvironment
   /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
   let firstRun: FirstRunComposition
+  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
+  /// yet; the reader UI should use it rather than the model methods.
+  let libraryMutations: LibraryMutations
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
+    sync.libraryChanges.connect(refresh.libraryChanges)
+    libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
   }
 }

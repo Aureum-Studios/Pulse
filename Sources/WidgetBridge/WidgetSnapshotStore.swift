@@ -1,7 +1,9 @@
 import Foundation
 
 /// The app group the app and its widget extensions share (AUR-55). Both targets need the
-/// `com.apple.security.application-groups` entitlement listing it.
+/// `com.apple.security.application-groups` entitlement listing it. The same ID is used on iOS and
+/// macOS (Mac App Store distribution only, so no team-ID-prefixed group): there is no per-platform
+/// branch (PQ3).
 public enum PulseAppGroup {
   public static let identifier = "group.studios.aureum.pulse"
 }
@@ -40,6 +42,11 @@ public final class InMemoryWidgetSnapshotStore: WidgetSnapshotStoring, @unchecke
   }
 }
 
+public enum WidgetSnapshotStoreError: Error, Equatable {
+  /// A card's thumbnail name isn't a bare file name (``TodayWidgetCard/isSafeThumbnailFileName(_:)``).
+  case unsafeThumbnailFileName
+}
+
 /// The snapshot as one JSON file, replaced atomically so a widget never reads a half-written file.
 public struct FileWidgetSnapshotStore: WidgetSnapshotStoring {
   public static let fileName = "today-widget-snapshot.json"
@@ -76,10 +83,25 @@ public struct FileWidgetSnapshotStore: WidgetSnapshotStoring {
     guard try decoder.decode(VersionProbe.self, from: data).version == TodayWidgetSnapshot.currentVersion else {
       return nil
     }
-    return try decoder.decode(TodayWidgetSnapshot.self, from: data)
+    var snapshot = try decoder.decode(TodayWidgetSnapshot.self, from: data)
+    // A name that could leave the Thumbnails folder is dropped: that card is text-only.
+    func safe(_ card: inout TodayWidgetCard) {
+      if let name = card.thumbnailFileName, !TodayWidgetCard.isSafeThumbnailFileName(name) {
+        card.thumbnailFileName = nil
+      }
+    }
+    if snapshot.hero != nil { safe(&snapshot.hero!) }
+    for index in snapshot.cards.indices { safe(&snapshot.cards[index]) }
+    return snapshot
   }
 
+  /// Throws ``WidgetSnapshotStoreError/unsafeThumbnailFileName`` (writing nothing) when a card's
+  /// thumbnail name isn't a bare file name.
   public func write(_ snapshot: TodayWidgetSnapshot) throws {
+    let names = ([snapshot.hero].compactMap { $0 } + snapshot.cards).compactMap(\.thumbnailFileName)
+    guard names.allSatisfy(TodayWidgetCard.isSafeThumbnailFileName) else {
+      throw WidgetSnapshotStoreError.unsafeThumbnailFileName
+    }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     let data = try encoder.encode(snapshot)

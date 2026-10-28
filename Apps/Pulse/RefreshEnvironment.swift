@@ -22,6 +22,10 @@ final class RefreshEnvironment {
   let coordinator: RefreshCoordinator
   /// Last successful feed refresh, shown in Settings (AUR-41). Persisted in UserDefaults.
   let lastRefreshStore: any LastRefreshStoring
+  /// Told after read / hide / mark-all-read saves and applied sync rounds (AUR-55): the Today
+  /// widget bridge, or nobody when the bridge is off. `AppSession` connects it to the store's
+  /// `LibraryChangeRelay`.
+  let libraryChanges: any LibraryChangeObserving
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
@@ -40,9 +44,12 @@ final class RefreshEnvironment {
     var postRefresh = PostRefreshDependencies.app()
     postRefresh.lastRefresh = lastRefreshStore
     // AUR-55: after each refresh, write the Today widget snapshot to the app group and reload the
-    // widget's timelines. Only when built with `PULSE_APP_GROUP` (set together with the app-group
-    // entitlement); otherwise `NoWidgetBridge` on every platform.
-    postRefresh.widgets = Self.widgetBridge(container: container)
+    // widget's timelines; the same bridge follows library changes (`libraryChanges`). Only when
+    // built with `PULSE_APP_GROUP` (set together with the app-group entitlement); otherwise
+    // `NoWidgetBridge` on every platform.
+    let widgets = Self.widgetHandOff(container: container)
+    postRefresh.widgets = widgets.refresh
+    libraryChanges = widgets.libraryChanges
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container, postRefresh: postRefresh)
     self.coordinator = coordinator
@@ -70,9 +77,10 @@ final class RefreshEnvironment {
   }
 
   /// Set `PULSE_APP_GROUP` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS` only together with the
-  /// app-group entitlement (`group.studios.aureum.pulse`, `PulseAppGroup.identifier`). Without it
-  /// no widget snapshot is written on any platform: on macOS `containerURL` hands out a group
-  /// container even to an app without the entitlement, so reachability can't be the test.
+  /// app-group entitlement (`group.studios.aureum.pulse`, `PulseAppGroup.identifier`; the same ID on
+  /// iOS and macOS, where the provisioning profile must carry it too). Without it no widget
+  /// snapshot is written on any platform: on macOS `containerURL` hands out a group container even
+  /// to an app without the entitlement, so reachability can't be the test.
   nonisolated static var appGroupEntitled: Bool {
     #if PULSE_APP_GROUP
       true
@@ -81,20 +89,23 @@ final class RefreshEnvironment {
     #endif
   }
 
-  /// The post-refresh widget hand-off for this build (AUR-55).
-  private static func widgetBridge(container: ModelContainer) -> any WidgetBridging {
-    guard appGroupEntitled else {
+  /// The widget hand-off for this build (AUR-55). The decision is `WidgetBridgeGate`'s (tested in
+  /// the package); this only maps it.
+  private static func widgetHandOff(
+    container: ModelContainer
+  ) -> (refresh: any WidgetBridging, libraryChanges: any LibraryChangeObserving) {
+    switch FeedRefreshPipeline.appWidgetHandOff(container: container, appGroupEntitled: appGroupEntitled) {
+    case .bridge(let bridge):
+      return (bridge, bridge)
+    case .off:
       log.info("PULSE_APP_GROUP not set; the Today widget snapshot is not written")
-      return NoWidgetBridge()
+    case .misconfigured:
+      // Entitled build, unreachable container: the entitlement is missing or doesn't match
+      // `PulseAppGroup.identifier`. Loud in Debug; Release logs and carries on.
+      log.error("App group unavailable despite PULSE_APP_GROUP; the Today widget snapshot is not written")
+      assertionFailure("PULSE_APP_GROUP is set but the app group container is unreachable; check the entitlement")
     }
-    if let bridge = FeedRefreshPipeline.appWidgetBridge(container: container) {
-      return bridge
-    }
-    // Built with PULSE_APP_GROUP but the container is unreachable: the entitlement is missing or
-    // doesn't match `PulseAppGroup.identifier`. Loud in Debug; Release logs and carries on.
-    log.error("App group unavailable despite PULSE_APP_GROUP; the Today widget snapshot is not written")
-    assertionFailure("PULSE_APP_GROUP is set but the app group container is unreachable; check the entitlement")
-    return NoWidgetBridge()
+    return (NoWidgetBridge(), NoLibraryChangeObserver())
   }
 
   /// The user's choice; a request to the OS, not a guarantee.
