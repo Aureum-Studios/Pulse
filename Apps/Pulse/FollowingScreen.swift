@@ -11,6 +11,7 @@ struct FollowingScreen: View {
   let scope: FollowingScope
   let folders: [ShellFolder]
   let refresh: RefreshEnvironment
+  let following: FollowingActions
   /// Unsorted: `FollowingGrid` owns the order.
   @Query private var feeds: [Feed]
   @Query private var states: [ItemState]
@@ -26,7 +27,8 @@ struct FollowingScreen: View {
     FollowingGridView(
       sections: FollowingGrid.sections(feeds: tiles, folders: folders, scope: scope, sort: sort),
       sort: $sort,
-      showsSort: scope == .all)
+      showsSort: scope == .all,
+      unsubscribe: { try following.unsubscribe(feedIDs: Set($0)) })
       .accessibilityIdentifier(ShellDestination(scope).accessibilityID)
       .refreshable {
         await refresh.coordinator.refresh(.pullToRefresh)

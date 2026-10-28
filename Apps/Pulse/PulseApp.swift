@@ -1,3 +1,4 @@
+import FollowingLibrary
 import LibraryLoading
 import RefreshCoordinator
 import SwiftData
@@ -12,11 +13,20 @@ final class AppSession {
   let refresh: RefreshEnvironment
   /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
   let firstRun: FirstRunComposition
+  /// Following's edits (AUR-49). Mark-all-read goes through `FeedMarkAllReading`: AUR-55's
+  /// `LibraryMutations` once it is on main, `InterimFeedMarkAllRead` until then.
+  let following: FollowingActions
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
+    let context = sync.modelContainer.mainContext
+    let controller = sync.controller
+    following = FollowingActions(
+      context: context,
+      markAllRead: InterimFeedMarkAllRead(context: context),
+      didChange: { Task { await controller.localChangesDidOccur() } })
   }
 }
 
@@ -40,7 +50,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        RootView(firstRun: session.firstRun, refresh: session.refresh)
+        RootView(firstRun: session.firstRun, refresh: session.refresh, following: session.following)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }

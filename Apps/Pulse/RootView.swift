@@ -1,3 +1,4 @@
+import FollowingLibrary
 import Onboarding
 import SwiftUI
 
@@ -5,13 +6,14 @@ import SwiftUI
 struct RootView: View {
   let firstRun: FirstRunComposition
   let refresh: RefreshEnvironment
+  let following: FollowingActions
 
   var body: some View {
     let presentation = firstRun.presentation
     Group {
       switch presentation.phase {
       case .dismissed:
-        ContentView(refresh: refresh)
+        ContentView(refresh: refresh, following: following)
       case .deciding:
         // First launch only, while the gate confirms a sync round (capped, see
         // FirstRunPresentation.decisionTimeout). The decision itself is started by

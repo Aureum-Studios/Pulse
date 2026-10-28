@@ -1,18 +1,23 @@
 import AppShell
 import Following
+import FollowingLibrary
 import SwiftUI
 
-/// One screen per `ShellDestination` (AUR-47); Following and folders are AUR-49's grid.
+/// One screen per `ShellDestination` (AUR-47); Following, folders and a feed are AUR-49's.
 /// Placeholders until their issues land: AUR-48 Today, AUR-50 Saved + reader, AUR-52 Settings.
 /// Swap a case's body; the shell (tabs / sidebar) doesn't change.
 struct ShellScreen: View {
   let destination: ShellDestination
   let folders: [ShellFolder]
   let refresh: RefreshEnvironment
+  let following: FollowingActions
 
   var body: some View {
     if destination == .settings {
       // SettingsView sets its own title (it's also the macOS Settings window).
+      screen
+    } else if case .feed = destination {
+      // FeedScreen titles itself with the feed's name.
       screen
     } else {
       screen
@@ -27,10 +32,10 @@ struct ShellScreen: View {
       feedList(id: "pulse.home")
     case .following, .folder:
       if let scope = FollowingScope(destination) {
-        FollowingScreen(scope: scope, folders: folders, refresh: refresh)
+        FollowingScreen(scope: scope, folders: folders, refresh: refresh, following: following)
       }
-    case .feed:
-      List {}
+    case .feed(let id):
+      FeedScreen(feedID: id, refresh: refresh, following: following)
         .accessibilityIdentifier(destination.accessibilityID)
     case .saved:
       // Normally the Saved tab root (AppShellView lists it); here only if something pushes it.

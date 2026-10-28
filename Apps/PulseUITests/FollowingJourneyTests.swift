@@ -1,7 +1,8 @@
 import XCTest
 
-/// UI journey "Following" (AUR-49): the grid of followed feeds with unread counts, sorted by name
-/// or grouped by folder. Runs on the Debug fixture library (`-PulseUITestLibrary following`,
+/// UI journey "Following" (AUR-49): the grid of followed feeds with unread counts and health flags,
+/// sorted by name or grouped by folder; a feed's newest-first list with the unread filter, Mark All
+/// Read, last update, problem and rename; single and multi unsubscribe, each confirmed first. Runs on the Debug fixture library (`-PulseUITestLibrary following`,
 /// `Apps/Pulse/UITestLibrary.swift`): an in-memory store, refresh offline, nothing on the network.
 /// The rules themselves are unit-tested in `Tests/FollowingTests` and `Tests/FollowingLibraryTests`.
 @MainActor
@@ -17,6 +18,18 @@ final class FollowingJourneyTests: XCTestCase {
     static let sort = "following.sort"
     static func tile(_ feed: String) -> String { "following.tile.\(feed)" }
     static func section(_ id: String) -> String { "following.section.\(id)" }
+    static let select = "following.select"
+    static let unsubscribeSelected = "following.unsubscribeSelected"
+    static func feed(_ feed: String) -> String { "shell.destination.feed.\(feed)" }
+    static func item(_ id: String) -> String { "feed.item.\(id)" }
+    static let filter = "feed.filter"
+    static let markAllRead = "feed.markAllRead"
+    static let lastUpdated = "feed.lastUpdated"
+    static let problem = "feed.problem"
+    static let retry = "feed.retry"
+    static let more = "feed.more"
+    static let rename = "feed.rename"
+    static let unsubscribe = "feed.unsubscribe"
   }
 
   private enum Feed {
@@ -95,5 +108,101 @@ final class FollowingJourneyTests: XCTestCase {
     element(ID.sort).tap()
     app.buttons["Name"].tap()
     XCTAssertTrue(element(ID.section("folder.news")).waitForNonExistence(timeout: timeout))
+  }
+
+  // MARK: Feed screen
+
+  private func open(_ feed: String) {
+    openAllFollowing()
+    tile(feed).tap()
+    assertShows(ID.feed(feed))
+  }
+
+  private func backToFollowing() {
+    app.navigationBars.buttons["Following"].firstMatch.tap()
+    assertShows(ID.grid)
+  }
+
+  private func item(_ feed: String, _ id: String) -> XCUIElement { element(ID.item("\(feed)#\(id)")) }
+
+  func testFeedListsNewestFirstFiltersUnreadAndMarksAllRead() {
+    open(Feed.alpha)
+    for id in ["a1", "a2", "a3"] { assertShows(ID.item("\(Feed.alpha)#\(id)")) }
+    XCTAssertLessThan(item(Feed.alpha, "a3").frame.minY, item(Feed.alpha, "a2").frame.minY, "newest first")
+    XCTAssertLessThan(item(Feed.alpha, "a2").frame.minY, item(Feed.alpha, "a1").frame.minY)
+    XCTAssertEqual(element(ID.lastUpdated).label, "Updated: 10 minutes ago")
+
+    app.segmentedControls[ID.filter].buttons["Unread"].tap()
+    XCTAssertTrue(item(Feed.alpha, "a1").waitForNonExistence(timeout: timeout), "read items leave the Unread list")
+    XCTAssertTrue(item(Feed.alpha, "a3").exists)
+
+    element(ID.markAllRead).tap()
+    assertShows("No Unread Items")
+    XCTAssertFalse(element(ID.markAllRead).isEnabled, "nothing left to mark")
+    backToFollowing()
+    XCTAssertEqual(tile(Feed.alpha).value as? String, "0 unread")
+  }
+
+  func testFailingFeedSaysWhyAndWhenItLastUpdated() {
+    open(Feed.gamma)
+    XCTAssertEqual(element(ID.problem).label, "The last 3 updates failed: the server returned error 503.")
+    XCTAssertEqual(element(ID.lastUpdated).label, "Updated: Never")
+    XCTAssertTrue(element(ID.retry).exists)
+  }
+
+  func testRenameShowsTheNewNameInTheGrid() {
+    open(Feed.alpha)
+    element(ID.more).tap()
+    element(ID.rename).tap()
+    let field = app.alerts.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: timeout))
+    field.clearAndType("My Alpha")
+    app.alerts.buttons["Save"].tap()
+    XCTAssertTrue(app.navigationBars["My Alpha"].waitForExistence(timeout: timeout))
+    backToFollowing()
+    XCTAssertEqual(tile(Feed.alpha).label, "My Alpha")
+  }
+
+  func testUnsubscribeAsksFirstAndCancelKeepsTheFeed() {
+    open(Feed.beta)
+    element(ID.more).tap()
+    element(ID.unsubscribe).tap()
+    XCTAssertTrue(app.staticTexts["Unsubscribe from “Beta News”?"].waitForExistence(timeout: timeout))
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(element(ID.feed(Feed.beta)).exists, "cancel keeps the feed")
+
+    element(ID.more).tap()
+    element(ID.unsubscribe).tap()
+    let confirm = app.buttons["Unsubscribe"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: timeout))
+    confirm.tap()
+    assertShows(ID.grid)
+    XCTAssertTrue(tile(Feed.beta).waitForNonExistence(timeout: timeout))
+    XCTAssertTrue(tile(Feed.alpha).exists)
+  }
+
+  func testSelectSeveralFeedsAndUnsubscribeAfterConfirming() {
+    openAllFollowing()
+    element(ID.select).tap()
+    XCTAssertFalse(element(ID.unsubscribeSelected).isEnabled, "nothing selected yet")
+    tile(Feed.alpha).tap()
+    tile(Feed.gamma).tap()
+    XCTAssertTrue(tile(Feed.alpha).isSelected)
+    element(ID.unsubscribeSelected).tap()
+    XCTAssertTrue(app.staticTexts["Unsubscribe from 2 feeds?"].waitForExistence(timeout: timeout))
+    app.buttons["Unsubscribe from 2 Feeds"].firstMatch.tap()
+    XCTAssertTrue(tile(Feed.alpha).waitForNonExistence(timeout: timeout))
+    XCTAssertFalse(tile(Feed.gamma).exists)
+    XCTAssertTrue(tile(Feed.beta).exists)
+  }
+}
+
+private extension XCUIElement {
+  func clearAndType(_ text: String) {
+    tap()
+    if let value = value as? String, !value.isEmpty {
+      typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+    }
+    typeText(text)
   }
 }

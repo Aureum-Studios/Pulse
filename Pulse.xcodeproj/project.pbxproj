@@ -37,6 +37,7 @@
 		A49F00000000000000001B02 /* UITestLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F02 /* UITestLibrary.swift */; };
 		A49F00000000000000001B03 /* FollowingJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F03 /* FollowingJourneyTests.swift */; };
 		A49F00000000000000000B03 /* FeedHealth in Frameworks */ = {isa = PBXBuildFile; productRef = A49F00000000000000000D03 /* FeedHealth */; };
+		A49F00000000000000001B05 /* FeedScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F05 /* FeedScreen.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -58,6 +59,7 @@
 		A49F00000000000000000F01 /* FollowingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingScreen.swift; sourceTree = "<group>"; };
 		A49F00000000000000000F02 /* UITestLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestLibrary.swift; sourceTree = "<group>"; };
 		A49F00000000000000000F03 /* FollowingJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingJourneyTests.swift; sourceTree = "<group>"; };
+		A49F00000000000000000F05 /* FeedScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +116,7 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A49F00000000000000000F05 /* FeedScreen.swift */,
 				A49F00000000000000000F02 /* UITestLibrary.swift */,
 				A49F00000000000000000F01 /* FollowingScreen.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
@@ -291,6 +294,7 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A49F00000000000000001B05 /* FeedScreen.swift in Sources */,
 				A49F00000000000000001B02 /* UITestLibrary.swift in Sources */,
 				A49F00000000000000001B01 /* FollowingScreen.swift in Sources */,
 			);
