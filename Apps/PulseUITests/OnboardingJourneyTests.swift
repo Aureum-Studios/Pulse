@@ -50,6 +50,10 @@ final class OnboardingJourneyTests: XCTestCase {
     if resetFirstRun { app.launchArguments += ["-PulseResetFirstRun"] }
     if let stub { app.launchArguments += ["-PulseOnboardingStub", stub.rawValue] }
     app.launch()
+    // Under load the automation session can attach before the app's accessibility server is up,
+    // and the first snapshot then fails outright (kAXErrorServerNotFound) instead of waiting.
+    // Foreground state comes from XCTest's process monitoring, not an accessibility snapshot.
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: timeout), "app never reached the foreground")
     return app
   }
 
