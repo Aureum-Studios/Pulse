@@ -12,7 +12,8 @@ import os
 ///
 /// Runs from the post-refresh step (`PostRefreshStep`, FeedRefreshPipeline), once per post-refresh
 /// step. That is usually once per refresh, but overlapping steps can run concurrently (e.g. a
-/// batch's step and a Retry Now's or a pull catch-up's, AUR-71/AUR-75).
+/// batch's step and a Retry Now's, a pull catch-up's or a first-run catch-up's,
+/// AUR-71/AUR-74/AUR-75).
 ///
 /// Ordering guarantee: updates run one after another, never interleaved, and each one reads the
 /// library only after the previous one has written. A caller that arrives while an update is
