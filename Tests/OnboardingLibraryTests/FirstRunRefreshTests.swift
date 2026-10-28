@@ -143,7 +143,8 @@ struct FirstRunRefreshTests {
     #expect(try h.itemTitles(feed: "https://b.example/feed") == ["B 1", "B 2"])
   }
 
-  /// Skip (or a load where everything failed): nothing was added, so no refresh runs.
+  /// The flow's Skip (or a load where everything failed) with an empty library: nothing was
+  /// added and there is nothing to refresh, so no refresh runs.
   @Test func finishingWithNoNewFeedsRunsNoRefresh() async throws {
     let h = try Harness()
     await #expect(throws: (any Error).self) {
@@ -155,16 +156,50 @@ struct FirstRunRefreshTests {
     #expect(h.server.requestedURLs.count == requestsBefore)
   }
 
-  /// Feeds that were already in the library (e.g. synced from another device) aren't new: the
-  /// launch refresh covered them, so finishing runs no extra refresh.
-  @Test func onlyAlreadySubscribedFeedsRunNoRefresh() async throws {
+  /// PQ1 (Osniel, AUR-79): a non-empty library refreshes once at dismissal even when every feed
+  /// was already there (e.g. synced from another device): the launch refresh may have run first.
+  @Test func onlyAlreadySubscribedFeedsRefreshOnce() async throws {
     let h = try Harness()
-    h.container.mainContext.insert(Feed(normalizedURL: "https://a.example/feed"))
+    let feed = "https://a.example/feed"
+    h.server.serve(feed, title: "A", guids: ["1"])
+    h.container.mainContext.insert(Feed(normalizedURL: feed))
     try h.container.mainContext.save()
-    try await h.library.subscribe(URL(string: "https://a.example/feed")!)
+    try await h.library.subscribe(URL(string: feed)!)
     try await h.library.importOPML(Data(
       #"<?xml version="1.0"?><opml version="2.0"><head/><body><outline text="A" xmlUrl="https://a.example/feed"/></body></opml>"#
         .utf8))
+    #expect(h.server.requestedURLs.isEmpty)
+    await h.library.onboardingDidFinish()
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.count == 1)
+    #expect(h.refreshes.reports.first?.succeeded == [feed])
+    #expect(h.server.requests(for: feed) == 1)
+  }
+
+  /// PQ1 (Osniel, AUR-79): the gate timed out, onboarding showed, sync then delivered a library
+  /// and the user dismissed with nothing added: one pass fetches the synced feeds.
+  @Test func timeoutThenSyncedLibraryDismissedWithNothingAddedRefreshesOnce() async throws {
+    let h = try Harness()
+    let synced = "https://synced.example/feed"
+    h.server.serve(synced, title: "Synced", guids: ["1", "2"])
+    // Sync lands after the timeout showed onboarding; nothing is added through first run.
+    h.container.mainContext.insert(Feed(normalizedURL: synced))
+    try h.container.mainContext.save()
+
+    await h.library.onboardingDidFinish()
+    await h.library.onboardingDidFinish()
+
+    #expect(h.refreshes.reports.count == 1)
+    let report = try #require(h.refreshes.reports.first)
+    #expect(report.trigger == .firstRunFinished)
+    #expect(report.succeeded == [synced])
+    #expect(h.server.requests(for: synced) == 1)
+    #expect(try h.itemTitles(feed: synced) == ["Synced 1", "Synced 2"])
+  }
+
+  /// PQ1: an empty library with nothing added runs no refresh.
+  @Test func emptyLibraryDismissRunsNoRefresh() async throws {
+    let h = try Harness()
     await h.library.onboardingDidFinish()
     #expect(h.refreshes.reports.isEmpty)
     #expect(h.server.requestedURLs.isEmpty)
