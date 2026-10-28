@@ -111,6 +111,20 @@ struct ShellFollowingStackTests {
     #expect(nav.path(for: .today) == [])
   }
 
+  /// Documented (O18): `selection` means "navigate to", so echoing the bare Following root's
+  /// value back pushes All Following one level. Not a round-trip.
+  @Test func echoingSelectionAtABareFollowingRootPushesAllFollowing() {
+    let nav = ShellNavigation(platform: .phone)
+    nav.selectedTab = .following
+    #expect(nav.path(for: .following) == [])
+    #expect(nav.selection == .following)
+    nav.selection = nav.selection
+    #expect(nav.path(for: .following) == [.following])
+    #expect(nav.selection == .following)
+    nav.selection = nav.selection
+    #expect(nav.path(for: .following) == [.following])
+  }
+
   @Test func aDeletedFolderPopsBackToTheFollowingRoot() {
     let nav = ShellNavigation(platform: .phone)
     nav.setPath([.folder(id: "gone")], for: .following)

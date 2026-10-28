@@ -28,7 +28,8 @@ struct ShellScreen: View {
       feedList(id: destination.accessibilityID)
     case .saved:
       // Normally the Saved tab root (AppShellView lists it); here only if something pushes it.
-      ShellRootList(tab: .saved, rows: ShellSidebar.items(for: .saved, folders: folders), folders: folders)
+      // Same row source as every tab root list (PQ2).
+      ShellRootList(tab: .saved, rows: ShellSidebar.rootRows(for: .saved, folders: folders) ?? [], folders: folders)
     case .starred, .readLater:
       List {}
         .accessibilityIdentifier(destination.accessibilityID)

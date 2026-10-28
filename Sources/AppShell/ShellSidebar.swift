@@ -38,6 +38,8 @@ public enum ShellSidebar {
   /// area's first row.
   public static func row(for destination: ShellDestination) -> ShellDestination {
     guard destination == destination.tab.root else { return destination }
+    // Assumes a root's row never depends on folders: folders only add `.folder` rows after All
+    // Following, so neither the root nor the first row changes when the lookup passes none.
     let rows = items(for: destination.tab, folders: [])
     return rows.contains(destination) ? destination : rows.first ?? destination
   }

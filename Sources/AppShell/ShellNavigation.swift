@@ -30,17 +30,24 @@ public final class ShellNavigation {
     set { if tabs.contains(newValue) { currentTab = newValue } }
   }
 
-  /// The screen on top of the selected tab. Setting it switches to its tab with just that screen
-  /// above the root; a root the tab lists as a row (All Following) is pushed too, so its screen,
-  /// not the root list, shows on iPhone. Destinations the platform doesn't show are ignored.
+  /// The screen on top of the selected tab. Setting it means "navigate to": it switches to the
+  /// destination's tab with just that screen above the root; a root the tab lists as a row (All
+  /// Following) is pushed too, so its screen, not the root list, shows on iPhone. Destinations the
+  /// platform doesn't show are ignored.
+  ///
+  /// Not a round-trip at a bare Following root: the getter returns `.following` for the empty
+  /// stack, and writing that back pushes All Following one level (`[.following]`). Write it only to
+  /// navigate, never to echo what was read.
   public var selection: ShellDestination {
     get { path(for: selectedTab).last ?? selectedTab.root }
     set {
       let tab = newValue.tab
       guard tabs.contains(tab) else { return }
       currentTab = tab
-      let isRow = ShellSidebar.rootRows(for: tab, folders: [])?.contains(newValue) ?? false
-      stacks[tab] = newValue == tab.root && !isRow ? [] : [newValue]
+      // Assumes whether a tab's root is one of its rows never depends on folders (folders only
+      // add `.folder` rows, never a root), so the lookup can pass none.
+      let rootIsRow = ShellSidebar.rootRows(for: tab, folders: [])?.contains(tab.root) ?? false
+      stacks[tab] = newValue == tab.root && !rootIsRow ? [] : [newValue]
     }
   }
 
@@ -83,7 +90,9 @@ public final class ShellNavigation {
   }
 
   /// Folders changed (sync, delete): a stack is cut below the first folder that's gone, so a
-  /// deleted folder falls back to whatever was under it (All Following at the bottom).
+  /// deleted folder falls back to whatever was under it. On iPhone that's the Following root list
+  /// (or All Following, if it was pushed under the folder); in the split view the sidebar row
+  /// falls back to All Following, the bare Following root's row.
   public func foldersDidChange(ids: Set<String>) {
     for (tab, stack) in stacks {
       let gone = stack.firstIndex {
