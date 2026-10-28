@@ -70,6 +70,12 @@ targets:
         product: PulseDeepLink
       - package: PulsePackage
         product: ReaderPresentation
+      - package: PulsePackage
+        product: TodayComposer
+      - package: PulsePackage
+        product: TodayPresentation
+      - package: PulsePackage
+        product: SyncStoreToday
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

@@ -44,6 +44,11 @@
 		A56F0000000000000000B012 /* TodayWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F013 /* TodayWidgetView.swift */; };
 		A56F0000000000000000B013 /* WidgetBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D013 /* WidgetBridge */; };
 		A56F0000000000000000B014 /* TodayWidgetContent in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D014 /* TodayWidgetContent */; };
+		A48F0000000000000000B001 /* TodayPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D001 /* TodayPresentation */; };
+		A48F0000000000000000B002 /* SyncStoreToday in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D002 /* SyncStoreToday */; };
+		A48F0000000000000000B003 /* TodayComposer in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D003 /* TodayComposer */; };
+		A48F0000000000000000B004 /* TodayComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F004 /* TodayComposition.swift */; };
+		A48F0000000000000000B005 /* TodayJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F005 /* TodayJourneyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -89,6 +94,8 @@
 		A56F0000000000000000F014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A56F0000000000000000F015 /* PulseWidgets-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-iOS.entitlements"; sourceTree = "<group>"; };
 		A56F0000000000000000F016 /* PulseWidgets-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-macOS.entitlements"; sourceTree = "<group>"; };
+		A48F0000000000000000F004 /* TodayComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayComposition.swift; sourceTree = "<group>"; };
+		A48F0000000000000000F005 /* TodayJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -111,6 +118,9 @@
 				A56F0000000000000000B004 /* WidgetBridge in Frameworks */,
 				A56F0000000000000000B005 /* PulseDeepLink in Frameworks */,
 				A56F0000000000000000B006 /* ReaderPresentation in Frameworks */,
+				A48F0000000000000000B001 /* TodayPresentation in Frameworks */,
+				A48F0000000000000000B002 /* SyncStoreToday in Frameworks */,
+				A48F0000000000000000B003 /* TodayComposer in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -158,6 +168,7 @@
 				A56F0000000000000000F017 /* WidgetArticleLoader.swift */,
 				A56F0000000000000000F001 /* WidgetArticleView.swift */,
 				A56F0000000000000000F002 /* WidgetIsolation.swift */,
+				A48F0000000000000000F004 /* TodayComposition.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -197,6 +208,7 @@
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
 				A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */,
+				A48F0000000000000000F005 /* TodayJourneyTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -257,6 +269,9 @@
 				A56F0000000000000000D004 /* WidgetBridge */,
 				A56F0000000000000000D005 /* PulseDeepLink */,
 				A56F0000000000000000D006 /* ReaderPresentation */,
+				A48F0000000000000000D001 /* TodayPresentation */,
+				A48F0000000000000000D002 /* SyncStoreToday */,
+				A48F0000000000000000D003 /* TodayComposer */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -395,6 +410,7 @@
 				A56F0000000000000000B008 /* WidgetArticleLoader.swift in Sources */,
 				A56F0000000000000000B001 /* WidgetArticleView.swift in Sources */,
 				A56F0000000000000000B002 /* WidgetIsolation.swift in Sources */,
+				A48F0000000000000000B004 /* TodayComposition.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -405,6 +421,7 @@
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
 				A56F0000000000000000B003 /* WidgetDeepLinkTests.swift in Sources */,
+				A48F0000000000000000B005 /* TodayJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -802,6 +819,18 @@
 		A47F0000000000000000D003 /* AppShell */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppShell;
+		};
+		A48F0000000000000000D001 /* TodayPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TodayPresentation;
+		};
+		A48F0000000000000000D002 /* SyncStoreToday */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SyncStoreToday;
+		};
+		A48F0000000000000000D003 /* TodayComposer */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TodayComposer;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;
