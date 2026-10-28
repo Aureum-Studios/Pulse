@@ -59,10 +59,11 @@ final class FeedManagementJourneyTests: XCTestCase {
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
     app.launch()
+    // Under load the first snapshot can fail before the app's accessibility server is up (AUR-82).
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: timeout), "app never reached the foreground")
     let skip = app.buttons[ID.skip]
     XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown")
-    skip.tap()
-    XCTAssertTrue(element(ID.home).waitForExistence(timeout: timeout), "Today not shown after onboarding")
+    tap(skip, until: element(ID.home))
   }
 
   // MARK: - Add by URL
@@ -121,6 +122,7 @@ final class FeedManagementJourneyTests: XCTestCase {
     let field = element(ID.folderNameField)
     XCTAssertTrue(field.waitForExistence(timeout: timeout))
     field.tap()
+    dismissKeyboardIntro()
     field.clearText()
     field.typeText("Later")
     tap(ID.folderNameSave)
@@ -139,6 +141,7 @@ final class FeedManagementJourneyTests: XCTestCase {
     let name = element(ID.feedNameField)
     XCTAssertTrue(name.waitForExistence(timeout: timeout))
     name.tap()
+    dismissKeyboardIntro()
     name.typeText("My Pick")
     tap(ID.feedSave)
     assertShows(ID.feedRow("My Pick"))
@@ -180,7 +183,17 @@ final class FeedManagementJourneyTests: XCTestCase {
     let field = element(id)
     XCTAssertTrue(field.waitForExistence(timeout: timeout), "\(id) not shown")
     field.tap()
+    dismissKeyboardIntro()
     field.typeText(text)
+  }
+
+  /// A fresh simulator's first keyboard shows the slide-to-type intro over the sheet, and taps on
+  /// the sheet's buttons then go nowhere. Dismiss it if it shows.
+  private func dismissKeyboardIntro() {
+    let intro = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch
+    guard intro.waitForExistence(timeout: 2) else { return }
+    let button = app.buttons["Continue"].firstMatch
+    if button.exists { button.tap() }
   }
 
   /// Taps until `next` shows: under load a tap can be dropped (see AUR-82).
