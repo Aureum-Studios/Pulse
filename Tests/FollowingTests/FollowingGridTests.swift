@@ -32,6 +32,27 @@ struct FollowingGridTests {
     #expect(ids == ["a", "z"])
   }
 
+  /// Identical names (no case or diacritic difference) still order by id.
+  @Test func identicalNamesOrderByID() {
+    let feeds = [feed("z", "Same"), feed("m", "Same"), feed("a", "Same")]
+    let ids = FollowingGrid.sections(feeds: feeds, folders: [], scope: .all, sort: .name)[0].feeds.map(\.id)
+    #expect(ids == ["a", "m", "z"])
+  }
+
+  @Test func feedsInNoFolderAreSortedByNameToo() {
+    let feeds = [feed("c", "Zed"), feed("a", "Mid"), feed("b", "Alpha"), feed("t", "Tech one", folders: ["tech"])]
+    let sections = FollowingGrid.sections(feeds: feeds, folders: folders, scope: .all, sort: .folder)
+    #expect(sections.map(\.title) == ["Tech", "Not in a Folder"])
+    #expect(sections.last?.feeds.map(\.id) == ["b", "a", "c"])
+  }
+
+  @Test func aScopeAndItsDestinationRoundTrip() {
+    for scope in [FollowingScope.all, .folder(id: "tech")] {
+      #expect(FollowingScope(ShellDestination(scope)) == scope)
+    }
+    #expect(ShellDestination(FollowingScope.folder(id: "tech")) == .folder(id: "tech"))
+  }
+
   @Test func groupedByFolderUsesTheSidebarFolderOrderThenFeedsInNoFolder() {
     let feeds = [
       feed("a", "Alpha", folders: ["tech"]),
