@@ -145,11 +145,16 @@ public struct ReaderWebView {
     /// A horizontal-swipe recognizer that runs alongside the web view's own scrolling. A pan judged
     /// on distance and direction when it ends, not a `UISwipeGestureRecognizer`, so a slow or
     /// late-delivered swipe (VoiceOver users, a loaded device) still pages.
-    func addSwipeRecognizers(to webView: WKWebView) {
+    ///
+    /// It goes on the container *above* the web view, never on the `WKWebView` itself: WebKit's
+    /// deferring gesture recognizers hold back every pan installed on or under the web view until
+    /// the web process has handled the touch, so on a busy device a quick swipe there ends before
+    /// it is allowed to recognize and never pages. Gestures above the web view are not deferred.
+    func addSwipeRecognizers(to container: ReaderWebContainerView) {
       let recognizer = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
       recognizer.delegate = self
       recognizer.cancelsTouchesInView = false
-      webView.addGestureRecognizer(recognizer)
+      container.addGestureRecognizer(recognizer)
     }
 
     @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
@@ -172,13 +177,32 @@ extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
 #endif
 
 #if canImport(UIKit)
-extension ReaderWebView: UIViewRepresentable {
-  public func makeUIView(context: Context) -> WKWebView {
-    let webView = Self.makeWebView(navigationDelegate: context.coordinator)
-    context.coordinator.addSwipeRecognizers(to: webView)
-    return webView
+/// Holds the reader's `WKWebView` edge to edge, so the swipe recognizer can sit above it (see
+/// ``ReaderWebView/Coordinator/addSwipeRecognizers(to:)``).
+public final class ReaderWebContainerView: UIView {
+  public let webView: WKWebView
+
+  init(webView: WKWebView) {
+    self.webView = webView
+    super.init(frame: .zero)
+    webView.frame = bounds
+    webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(webView)
   }
-  public func updateUIView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+extension ReaderWebView: UIViewRepresentable {
+  public func makeUIView(context: Context) -> ReaderWebContainerView {
+    let container = ReaderWebContainerView(webView: Self.makeWebView(navigationDelegate: context.coordinator))
+    context.coordinator.addSwipeRecognizers(to: container)
+    return container
+  }
+  public func updateUIView(_ container: ReaderWebContainerView, context: Context) {
+    update(container.webView, context: context)
+  }
 }
 #elseif canImport(AppKit)
 extension ReaderWebView: NSViewRepresentable {
