@@ -171,9 +171,8 @@ final class FeedManagementJourneyTests: XCTestCase {
   }
 
   private func folderAction(_ label: String, on folder: String) {
-    tap(ID.folderActions(folder))
     let button = app.buttons[label].firstMatch
-    XCTAssertTrue(button.waitForExistence(timeout: timeout), "\(label) not offered for \(folder)")
+    tap(element(ID.folderActions(folder)), until: button)
     button.tap()
   }
 

@@ -126,6 +126,8 @@ private struct FolderRow: View {
         actions
       } label: {
         Image(systemName: "ellipsis.circle")
+          .frame(minWidth: 44, minHeight: 44)  // the minimum hit target
+          .contentShape(Rectangle())
           .accessibilityLabel(Text(folder.name))
       }
       .menuStyle(.borderlessButton)
