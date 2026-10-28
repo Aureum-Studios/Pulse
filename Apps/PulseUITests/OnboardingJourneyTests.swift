@@ -101,9 +101,26 @@ final class OnboardingJourneyTests: XCTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     waitFor(app, element, "\(name) missing", file: file, line: line)
-    waitUntil(app, element, "isEnabled == true AND isHittable == true", "\(name) not enabled and hittable",
-              file: file, line: line)
+    let deadline = Date().addingTimeInterval(timeout)
+    while !isTappable(app, element) {
+      guard Date() < deadline else {
+        attachHierarchy(app)
+        XCTFail("\(name) not enabled and hittable", file: file, line: line)
+        return
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+    }
     element.tap()
+  }
+
+  /// Enabled, with its centre on screen, and hittable. Asking `isHittable` of an element with no
+  /// on-screen point (a sheet still sliding in) records a test failure rather than answering
+  /// false, so the frame is checked first.
+  private func isTappable(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+    guard element.exists, element.isEnabled else { return false }
+    let frame = element.frame
+    guard !frame.isEmpty, app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+    return element.isHittable
   }
 
   /// Taps `element`, then waits until `outcome` matches `predicate`. Under heavy load a tap can be
@@ -119,7 +136,7 @@ final class OnboardingJourneyTests: XCTestCase {
     tap(app, element, name, file: file, line: line)
     let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: outcome)
     if XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed { return }
-    if element.exists, element.isEnabled, element.isHittable {
+    if isTappable(app, element) {
       attachHierarchy(app)
       XCTContext.runActivity(named: "\(name) had no effect; tapping again") { _ in element.tap() }
     }
