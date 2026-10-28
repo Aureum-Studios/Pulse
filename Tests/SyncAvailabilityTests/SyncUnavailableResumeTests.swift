@@ -324,17 +324,20 @@ struct SyncUnavailableResumeTests {
 /// suites and stretch with that contention (from ~6 ms alone to hundreds of ms under load). Keep the
 /// default generous; a failure means the condition never became true, and `sourceLocation` points
 /// at the awaiting call site.
+///
+/// `clock` exists so EventuallyHelperTests can pin the poll-then-stop contract on a clock it controls;
+/// real call sites keep the default `ContinuousClock`.
 @MainActor
 func eventually(
   timeout: Duration = .seconds(10),
+  clock: some Clock<Duration> = ContinuousClock(),
   sourceLocation: SourceLocation = #_sourceLocation,
   _ condition: @MainActor () async -> Bool
 ) async throws {
-  let clock = ContinuousClock()
   let deadline = clock.now.advanced(by: timeout)
   while clock.now < deadline {
     if await condition() { return }
-    try await Task.sleep(for: .milliseconds(5))
+    try await clock.sleep(for: .milliseconds(5))
   }
   // One last look, so a poll starved past the deadline can't fail a condition that now holds.
   if await condition() { return }
