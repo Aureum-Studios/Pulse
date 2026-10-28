@@ -61,12 +61,18 @@ final class TodayJourneyTests: XCTestCase {
     add(attachment)
   }
 
-  /// Pull-to-refresh on Today's scroll view.
-  private func pullToRefresh() {
+  /// Pull-to-refresh on Today's scroll view until `id` shows. A synthesized drag on a loaded
+  /// simulator sometimes doesn't register as a pull (no refresh starts), so up to three pulls.
+  private func pullToRefresh(until id: String, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
     let screen = element(ID.home)
-    let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-    let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
-    start.press(forDuration: 0.1, thenDragTo: end)
+    for _ in 0..<3 {
+      let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+      let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+      start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+      if element(id).waitForExistence(timeout: timeout) { return }
+    }
+    attachHierarchy()
+    XCTFail(message, file: file, line: line)
   }
 
   func testTodayRendersTheComposedHeroSectionsAndCards() {
@@ -86,8 +92,7 @@ final class TodayJourneyTests: XCTestCase {
     assertShows(ID.refreshHint)
     XCTAssertTrue(element(ID.refreshHint).label.contains("Pull down"), element(ID.refreshHint).label)
 
-    pullToRefresh()
-    assertShows(ID.hero, "pull-to-refresh didn't bring in the stories")
+    pullToRefresh(until: ID.hero, "pull-to-refresh didn't bring in the stories")
     XCTAssertFalse(element(ID.noFeeds).exists)
   }
 
@@ -107,8 +112,7 @@ final class TodayJourneyTests: XCTestCase {
     assertShows(ID.refreshHint)
     XCTAssertFalse(element(ID.addFeeds).exists, "empty state shown while still loading")
 
-    pullToRefresh()
-    assertShows(ID.hero, "pull-to-refresh didn't recover from loading")
+    pullToRefresh(until: ID.hero, "pull-to-refresh didn't recover from loading")
     XCTAssertFalse(element(ID.loading).exists)
   }
 }
