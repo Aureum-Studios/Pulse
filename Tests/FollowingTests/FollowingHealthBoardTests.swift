@@ -1,6 +1,7 @@
 import FeedHealth
-import Following
+@testable import Following
 import Foundation
+import Observation
 import Testing
 
 /// `Mutex` needs macOS 15; the package supports 14.
@@ -40,5 +41,26 @@ private final class Locked<Value>: @unchecked Sendable {
     records.withLock { $0["down"] = health }
     board.healthDidChange()
     #expect(board.problem(for: "down") == nil)
+  }
+
+  /// B3: a view that read a flag is invalidated by every health write (how flags go live without a
+  /// relaunch), even when the flag itself reads the store live. Fails if `problem(for:)` stops
+  /// reading `revision` or `healthDidChange()` stops changing it.
+  @Test func eachHealthWriteRedrawsWhatReadAFlag() {
+    let board = FollowingHealthBoard(tracker: tracker) { _ in FeedHealth() }
+    let redraws = Locked(0)
+    func observe() {
+      withObservationTracking { _ = board.problem(for: "any") } onChange: { redraws.withLock { $0 += 1 } }
+    }
+    observe()
+    #expect(redraws.withLock { $0 } == 0)
+    let before = board.revision
+    board.healthDidChange()
+    #expect(redraws.withLock { $0 } == 1)
+    // Observation fires on any write, even an unchanged value; the revision has to move too.
+    #expect(board.revision != before)
+    observe()
+    board.healthDidChange()
+    #expect(redraws.withLock { $0 } == 2)
   }
 }

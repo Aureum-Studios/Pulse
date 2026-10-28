@@ -9,7 +9,8 @@ import Observation
 @MainActor
 @Observable
 public final class FollowingHealthBoard {
-  private var revision = 0
+  /// Bumped by each health write; internal so tests can see it change.
+  private(set) var revision = 0
   @ObservationIgnored private let health: @Sendable (String) -> FeedHealth
   @ObservationIgnored private let tracker: FeedHealthTracker
 
