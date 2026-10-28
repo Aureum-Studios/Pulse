@@ -73,6 +73,11 @@ struct FollowingTile: View {
       HStack(alignment: .top) {
         FollowingIcon(feed: feed)
         Spacer(minLength: 4)
+        if feed.problem != nil {
+          Image(systemName: "exclamationmark.triangle.fill")
+            .foregroundStyle(.orange)
+            .help(FollowingCopy.notUpdating)
+        }
         if feed.unreadCount > 0 {
           Text(feed.unreadCount, format: .number)
             .font(.caption.bold().monospacedDigit())
@@ -94,7 +99,7 @@ struct FollowingTile: View {
     .contentShape(RoundedRectangle(cornerRadius: 12))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(feed.title)
-    .accessibilityValue(FollowingCopy.unread(feed.unreadCount))
+    .accessibilityValue(FollowingCopy.tileValue(unread: feed.unreadCount, problem: feed.problem))
     .accessibilityIdentifier(FollowingAccessibilityID.tile(feed.id))
   }
 }

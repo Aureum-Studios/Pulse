@@ -78,16 +78,19 @@ public protocol RefreshHealthStoring: Sendable {
   func setHealth(_ health: FeedHealth, for feedID: String)
 }
 
-/// Thread-safe in-memory store; fine for previews and until persistence lands.
+/// Thread-safe in-memory store; fine for previews and until persistence lands. `onChange` gets
+/// the feed id after each write, outside the lock (the Following grid's health flags, AUR-49).
 public final class InMemoryRefreshHealthStore: RefreshHealthStoring, @unchecked Sendable {
   private let lock = NSLock()
   private var records: [String: FeedHealth] = [:]
-  public init() {}
+  private let onChange: (@Sendable (String) -> Void)?
+  public init(onChange: (@Sendable (String) -> Void)? = nil) { self.onChange = onChange }
   public func health(for feedID: String) -> FeedHealth {
     lock.withLock { records[feedID] ?? FeedHealth() }
   }
   public func setHealth(_ health: FeedHealth, for feedID: String) {
     lock.withLock { records[feedID] = health }
+    onChange?(feedID)
   }
 }
 

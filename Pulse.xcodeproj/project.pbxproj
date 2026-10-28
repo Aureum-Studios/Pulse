@@ -36,6 +36,7 @@
 		A49F00000000000000001B01 /* FollowingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F01 /* FollowingScreen.swift */; };
 		A49F00000000000000001B02 /* UITestLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F02 /* UITestLibrary.swift */; };
 		A49F00000000000000001B03 /* FollowingJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F03 /* FollowingJourneyTests.swift */; };
+		A49F00000000000000000B03 /* FeedHealth in Frameworks */ = {isa = PBXBuildFile; productRef = A49F00000000000000000D03 /* FeedHealth */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -76,6 +77,7 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A49F00000000000000000B03 /* FeedHealth in Frameworks */,
 				A49F00000000000000000B02 /* FollowingLibrary in Frameworks */,
 				A49F00000000000000000B01 /* Following in Frameworks */,
 			);
@@ -184,6 +186,7 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A49F00000000000000000D03 /* FeedHealth */,
 				A49F00000000000000000D02 /* FollowingLibrary */,
 				A49F00000000000000000D01 /* Following */,
 			);
@@ -632,6 +635,10 @@
 		A49F00000000000000000D02 /* FollowingLibrary */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FollowingLibrary;
+		};
+		A49F00000000000000000D03 /* FeedHealth */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FeedHealth;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

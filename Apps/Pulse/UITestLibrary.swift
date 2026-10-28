@@ -1,7 +1,9 @@
 #if DEBUG
 import FeedFetching
+import FeedHealth
 import Foundation
 import SwiftData
+import RefreshCoordinator
 import SyncStore
 
 /// UI-test library (AUR-49, Debug only): `-PulseUITestLibrary following` opens an in-memory store
@@ -34,6 +36,17 @@ enum UITestLibrary {
     func data(for request: URLRequest) async throws -> HTTPTransportResponse {
       throw URLError(.notConnectedToInternet)
     }
+  }
+
+  /// `failing` has failed often enough to be flagged (story 20).
+  static func seedHealth(_ store: some RefreshHealthStoring) {
+    guard isActive else { return }
+    let tracker = FeedHealthTracker()
+    var health = FeedHealth()
+    for _ in 0..<tracker.policy.bannerThreshold {
+      tracker.recordFailure(&health, .httpStatus(503), at: Date())
+    }
+    store.setHealth(health, for: failing)
   }
 
   // Feed ids mirror `FollowingJourneyTests.Feed`.

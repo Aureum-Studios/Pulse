@@ -59,6 +59,8 @@ targets:
         product: Following
       - package: PulsePackage
         product: FollowingLibrary
+      - package: PulsePackage
+        product: FeedHealth
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

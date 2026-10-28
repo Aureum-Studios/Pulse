@@ -1,5 +1,7 @@
 import FeedFetching
+import FeedHealth
 import FeedRefreshPipeline
+import Following
 import Foundation
 import os
 import RefreshCoordinator
@@ -23,6 +25,9 @@ final class RefreshEnvironment {
   let coordinator: RefreshCoordinator
   /// Last successful feed refresh, shown in Settings (AUR-41). Persisted in UserDefaults.
   let lastRefreshStore: any LastRefreshStoring
+  /// Health flags for Following (AUR-49), read from the coordinator's device-local health store.
+  let health: FollowingHealthBoard
+  private var healthChanges: Task<Void, Never>? = nil
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
@@ -44,8 +49,17 @@ final class RefreshEnvironment {
     #if DEBUG
       if UITestLibrary.isActive { transport = UITestLibrary.OfflineTransport() }
     #endif
+    // One health store for the coordinator and the Following board; each write redraws the
+    // flags. The board's default tracker is the coordinator's (same policy, same threshold).
+    let (changes, changed) = AsyncStream.makeStream(of: String.self, bufferingPolicy: .bufferingNewest(1))
+    let healthStore = InMemoryRefreshHealthStore { changed.yield($0) }
+    #if DEBUG
+      UITestLibrary.seedHealth(healthStore)
+    #endif
+    let health = FollowingHealthBoard { healthStore.health(for: $0) }
+    self.health = health
     let coordinator = FeedRefreshPipeline.makeCoordinator(
-      container: container, transport: transport, postRefresh: postRefresh)
+      container: container, transport: transport, healthStore: healthStore, postRefresh: postRefresh)
     self.coordinator = coordinator
 
     #if os(iOS)
@@ -65,6 +79,9 @@ final class RefreshEnvironment {
     #endif
     // `.launch` once per process. Owned here, not by a window's `.task`, so closing the first
     // window doesn't cancel it (and a pull or Retry Now that joined it isn't affected anyway).
+    healthChanges = Task { [health] in
+      for await _ in changes { health.healthDidChange() }
+    }
     launchRefresh = Task { [coordinator] in
       await coordinator.refresh(.launch)
     }

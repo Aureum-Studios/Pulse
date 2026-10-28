@@ -21,7 +21,8 @@ struct FollowingScreen: View {
   static let sortKey = "following.sort"
 
   var body: some View {
-    let tiles = FollowingSnapshot.feeds(feeds, states: states, settings: settings.first)
+    let tiles = FollowingSnapshot.feeds(
+      feeds, states: states, settings: settings.first, problem: refresh.health.problem(for:))
     FollowingGridView(
       sections: FollowingGrid.sections(feeds: tiles, folders: folders, scope: scope, sort: sort),
       sort: $sort,

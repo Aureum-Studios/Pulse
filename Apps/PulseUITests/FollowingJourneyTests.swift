@@ -80,7 +80,8 @@ final class FollowingJourneyTests: XCTestCase {
     XCTAssertEqual(tile(Feed.alpha).label, "Alpha Daily")
     XCTAssertEqual(tile(Feed.alpha).value as? String, "2 unread")
     XCTAssertEqual(tile(Feed.beta).value as? String, "1 unread")
-    XCTAssertEqual(tile(Feed.gamma).value as? String, "0 unread")
+    // Gamma is seeded past the health threshold (story 20); the others update fine.
+    XCTAssertEqual(tile(Feed.gamma).value as? String, "0 unread, Not updating")
   }
 
   func testSortByFolderGroupsTheGridAndBackByName() {
