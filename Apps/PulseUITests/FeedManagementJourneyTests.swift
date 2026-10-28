@@ -201,12 +201,9 @@ final class FeedManagementJourneyTests: XCTestCase {
 
   private func assertLabel(of id: String, contains text: String, file: StaticString = #filePath, line: UInt = #line) {
     let target = element(id)
-    let matches = NSPredicate { object, _ in
-      guard let target = object as? XCUIElement, target.exists else { return false }
-      return target.label.contains(text) || (target.value as? String)?.contains(text) == true
-        || target.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).count > 0
-    }
-    let found = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: matches, object: target)], timeout: timeout)
+    let expectation = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND (label CONTAINS %@ OR value CONTAINS %@)", text, text), object: target)
+    let found = XCTWaiter().wait(for: [expectation], timeout: timeout)
     if found != .completed {
       attachHierarchy()
       XCTFail("\(id) doesn't show “\(text)”", file: file, line: line)

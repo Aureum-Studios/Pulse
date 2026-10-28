@@ -349,6 +349,7 @@ struct AddFeedView: View {
   @ViewBuilder private func result(_ text: String, systemImage: String) -> some View {
     Section {
       Label(text, systemImage: systemImage)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier(ID.addResult)
       Button(Copy.addAnother) { flow.startOver() }
         .accessibilityIdentifier(ID.addAnother)
@@ -502,6 +503,7 @@ struct ImportSummaryView: View {
       Section {
         ForEach(summary.counts + summary.folders, id: \.self) { line in
           LabeledContent(line.label, value: line.value)
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier(line.key.map(ID.importCount) ?? "")
         }
         if let note = summary.note {

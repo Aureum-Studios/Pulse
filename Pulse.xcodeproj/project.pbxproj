@@ -31,6 +31,10 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A51F0000000000000000B001 /* FeedManagementComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51F0000000000000000F001 /* FeedManagementComposition.swift */; };
+		A51F0000000000000000B002 /* FeedManagementJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51F0000000000000000F002 /* FeedManagementJourneyTests.swift */; };
+		A51F0000000000000000B003 /* FeedManagement in Frameworks */ = {isa = PBXBuildFile; productRef = A51F0000000000000000D003 /* FeedManagement */; };
+		A51F0000000000000000B004 /* FeedManagementLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = A51F0000000000000000D004 /* FeedManagementLibrary */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +53,8 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A51F0000000000000000F001 /* FeedManagementComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedManagementComposition.swift; sourceTree = "<group>"; };
+		A51F0000000000000000F002 /* FeedManagementJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedManagementJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +74,8 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A51F0000000000000000B003 /* FeedManagement in Frameworks */,
+				A51F0000000000000000B004 /* FeedManagementLibrary in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,6 +110,7 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A51F0000000000000000F001 /* FeedManagementComposition.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -138,6 +147,7 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A51F0000000000000000F002 /* FeedManagementJourneyTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -171,6 +181,8 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A51F0000000000000000D003 /* FeedManagement */,
+				A51F0000000000000000D004 /* FeedManagementLibrary */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -273,6 +285,7 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A51F0000000000000000B001 /* FeedManagementComposition.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +295,7 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A51F0000000000000000B002 /* FeedManagementJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -586,6 +600,14 @@
 		A47F0000000000000000D003 /* AppShell */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppShell;
+		};
+		A51F0000000000000000D003 /* FeedManagement */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FeedManagement;
+		};
+		A51F0000000000000000D004 /* FeedManagementLibrary */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FeedManagementLibrary;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;
