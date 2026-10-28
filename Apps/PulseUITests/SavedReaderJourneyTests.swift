@@ -86,6 +86,18 @@ final class SavedReaderJourneyTests: XCTestCase {
     target.tap()
   }
 
+  /// Taps a tab-bar button until it is selected. Right after launch on a loaded simulator the tab
+  /// bar can drop a tap while the app settles (seen: Today stayed selected), and a tab tap is
+  /// idempotent, so it is retried rather than failing the journey on the first miss.
+  private func selectTab(_ tab: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    let selected = NSPredicate(format: "isSelected == true")
+    for _ in 0..<3 {
+      tap(tab, file: file, line: line)
+      if XCTWaiter.wait(for: [expectation(for: selected, evaluatedWith: tab)], timeout: 5) == .completed { return }
+    }
+    failWithHierarchy("\(tab) not selected", file: file, line: line)
+  }
+
   private func failWithHierarchy(_ message: String, file: StaticString, line: UInt) {
     let attachment = XCTAttachment(string: app.debugDescription)
     attachment.name = "hierarchy"
@@ -124,7 +136,7 @@ final class SavedReaderJourneyTests: XCTestCase {
   func testPhoneReaderSwipesStarsSavesAndTheItemShowsInSaved() throws {
     try XCTSkipIf(isPad, "iPhone layout")
     launchPastOnboarding()
-    tap(app.tabBars.firstMatch.buttons.element(boundBy: 2))  // Saved
+    selectTab(app.tabBars.firstMatch.buttons.element(boundBy: 2))  // Saved
     tap(app.buttons[ID.starredLink])
     assertShows(ID.starred)
     for n in 1...3 { assertShows(ID.row(n)) }
