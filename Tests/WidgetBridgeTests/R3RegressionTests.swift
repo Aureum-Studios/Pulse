@@ -33,14 +33,14 @@ private struct World {
 
   init(
     _ items: [TodayItem], fetcher: any ThumbnailFetching = FakeThumbnailFetcher(), cardLimit: Int = 5,
-    clock: SteppingClock = SteppingClock(now), writeOrder: TodayWidgetWriteOrder = .textFirst
+    clock: SteppingClock = SteppingClock(now)
   ) {
     library = MutableTodayLibrary(items)
     thumbnails = FileThumbnailStore(container: container, fetcher: fetcher, processor: SniffingThumbnailProcessor())
     prefetcher = ThumbnailPrefetcher(store: thumbnails, now: { clock.now })
     bridge = TodayWidgetBridge(
       library: library, store: store, reloader: reloader, clock: FixedTodayClock(now), calendar: utc,
-      cardLimit: cardLimit, thumbnails: prefetcher, writeOrder: writeOrder)
+      cardLimit: cardLimit, thumbnails: prefetcher)
   }
 
   var files: Set<String> {
@@ -109,14 +109,23 @@ struct R3BridgeSchedulingTests {
   }
 
   /// r4 B10: marks keep only scheduling: a library change returns while its compose is held.
-  @Test func aLibraryChangeOnlySchedules() async throws {
+  /// r5 O21: the check is bounded (it fails rather than hangs if the call awaited the compose).
+  @Test(.timeLimit(.minutes(1))) func aLibraryChangeOnlySchedules() async throws {
     let library = GatedTodayLibrary(hold: [1])
     await library.set([item("a", minutesAgo: 1)])
     let store = InMemoryWidgetSnapshotStore()
     let bridge = TodayWidgetBridge(library: library, store: store, reloader: SpyTimelineReloader(), clock: FixedTodayClock(now))
-    await bridge.libraryDidChange()  // would hang here if it awaited the held compose
+    let returned = ReturnFlag()
+    let change = Task {
+      await bridge.libraryDidChange()
+      returned.set(writesAtReturn: store.writeCount)
+    }
     #expect(await eventually { await library.arrivedAtGate == 1 })
+    #expect(await eventually { returned.isSet }, "libraryDidChange() waited for the held compose")
+    #expect(returned.writesAtReturn == 0)
     #expect(store.writeCount == 0)
+    await library.release(1)
+    await change.value
     await library.release(1)
     await bridge.waitUntilIdle()
     #expect(store.writeCount == 1)
@@ -227,16 +236,6 @@ struct R3PQ5WriteOrderTests {
     _ = try await world.bridge.update()
     await world.bridge.waitUntilIdle()
     #expect(fetcher.requests.count == 3)
-  }
-
-  /// The write-order switch's other position writes once, with thumbnails.
-  @Test func afterThumbnailsWritesOnceWithThumbnails() async throws {
-    let world = World([item("a", minutesAgo: 1, image: "https://img.example/a.jpg")], writeOrder: .afterThumbnails)
-    defer { world.remove() }
-    let snapshot = try await world.bridge.update()
-    await world.bridge.waitUntilIdle()
-    #expect(snapshot.hero?.thumbnailFileName == name("https://img.example/a.jpg"))
-    #expect(world.store.history == [snapshot])
   }
 }
 
@@ -390,7 +389,7 @@ struct R3RequestPolicyTests {
 }
 
 /// Records when a call returned and how many writes had happened by then.
-private final class ReturnFlag: @unchecked Sendable {
+final class ReturnFlag: @unchecked Sendable {
   private let lock = NSLock()
   private var writes: Int?
   var isSet: Bool { lock.withLock { writes != nil } }
