@@ -41,19 +41,16 @@ public struct AppShellView<Content: View, Detail: View>: View {
   }
 
   private var layout: ShellLayout {
-    #if os(macOS)
-    return ShellLayout.resolve(platform: .mac, width: .regular)
-    #elseif os(iOS)
-    let platform: ShellPlatform = UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone
+    #if os(iOS)
     let width: ShellWidthClass? =
       switch horizontalSizeClass {
       case .compact: .compact
       case .regular: .regular
       default: nil
       }
-    return ShellLayout.resolve(platform: platform, width: width)
+    return ShellLayout.resolve(platform: .current, width: width)
     #else
-    return ShellLayout.resolve(platform: .pad, width: .regular)
+    return ShellLayout.resolve(platform: .current, width: .regular)
     #endif
   }
 
@@ -61,14 +58,23 @@ public struct AppShellView<Content: View, Detail: View>: View {
 
   private var tabs: some View {
     TabView(selection: $navigation.selectedTab) {
-      ForEach(ShellTab.allCases) { tab in
+      ForEach(ShellTab.available(on: .current)) { tab in
         NavigationStack(path: path(for: tab)) {
-          content(tab.root)
+          root(of: tab)
             .navigationDestination(for: ShellDestination.self) { content($0) }
         }
         .tabItem { Label(tab.title, systemImage: tab.systemImage) }
         .tag(tab)
       }
+    }
+  }
+
+  /// Following and Saved list their rows (PQ2); Today and Settings are screens of their own.
+  @ViewBuilder private func root(of tab: ShellTab) -> some View {
+    if let rows = ShellSidebar.rootRows(for: tab, folders: folders) {
+      ShellRootList(tab: tab, rows: rows, folders: folders)
+    } else {
+      content(tab.root)
     }
   }
 
@@ -83,7 +89,7 @@ public struct AppShellView<Content: View, Detail: View>: View {
   private var split: some View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
       List(selection: $navigation.sidebarSelection) {
-        ForEach(ShellSidebar.sections(folders: folders)) { section in
+        ForEach(ShellSidebar.sections(folders: folders, platform: .current)) { section in
           Section(section.tab.title) {
             ForEach(section.items, id: \.self) { item in
               NavigationLink(value: item) {
@@ -103,6 +109,46 @@ public struct AppShellView<Content: View, Detail: View>: View {
     } detail: {
       detail()
     }
+  }
+}
+
+/// An iPhone tab root that lists its area's rows (Following, Saved; PQ2); each row pushes onto
+/// the tab's stack.
+public struct ShellRootList: View {
+  private let tab: ShellTab
+  private let rows: [ShellDestination]
+  private let folders: [ShellFolder]
+
+  public init(tab: ShellTab, rows: [ShellDestination], folders: [ShellFolder]) {
+    self.tab = tab
+    self.rows = rows
+    self.folders = folders
+  }
+
+  public var body: some View {
+    List {
+      ForEach(rows, id: \.self) { row in
+        NavigationLink(value: row) {
+          Label(row.title(folders: folders), systemImage: row.systemImage)
+        }
+        .accessibilityIdentifier(row.linkAccessibilityID)
+      }
+    }
+    .navigationTitle(tab.title)
+    .accessibilityIdentifier(tab.rootListAccessibilityID)
+  }
+}
+
+extension ShellPlatform {
+  /// The device this process runs on.
+  @MainActor public static var current: ShellPlatform {
+    #if os(macOS)
+    return .mac
+    #elseif canImport(UIKit)
+    return UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone
+    #else
+    return .pad
+    #endif
   }
 }
 #endif

@@ -12,18 +12,18 @@ struct ReviewerProbes47r1Tests {
       ShellFolder(id: "e", name: "Éclair", sortOrder: 0),
       ShellFolder(id: "f", name: "Fig", sortOrder: 0),
     ]
-    let items = ShellSidebar.sections(folders: f)[1].items
+    let items = ShellSidebar.sections(folders: f, platform: .pad)[1].items
     #expect(items == [.following, .folder(id: "a"), .folder(id: "e"), .folder(id: "f"), .folder(id: "z")])
   }
 
   @Test func p2_twoDeepStackSurvivesTheBinding() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.starred, .readLater], for: .saved)
     #expect(nav.path(for: .saved) == [.starred, .readLater])
   }
 
   @Test func p3_savedRootCarryOver() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selectedTab = .saved
     #expect(nav.selection == .saved)
     #expect(nav.sidebarSelection == .starred)
@@ -35,7 +35,7 @@ struct ReviewerProbes47r1Tests {
   }
 
   @Test func p4_deletedFolderInBackgroundTab() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.sidebarSelection = .folder(id: "x")
     nav.sidebarSelection = .starred
     nav.foldersDidChange(ids: [])

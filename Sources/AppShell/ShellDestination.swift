@@ -7,6 +7,11 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
 
   public var id: String { rawValue }
 
+  /// The areas a platform shows. Mac has no Settings area: ⌘, opens the Settings window (PQ1).
+  public static func available(on platform: ShellPlatform) -> [ShellTab] {
+    platform == .mac ? allCases.filter { $0 != .settings } : allCases
+  }
+
   /// Where the tab starts (its stack root on iPhone).
   public var root: ShellDestination {
     switch self {
@@ -23,6 +28,9 @@ public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
   }
 
   public var systemImage: String { root.systemImage }
+
+  /// The iPhone root list of a tab that lists rows (Following, Saved). UI-test identifier.
+  public var rootListAccessibilityID: String { "shell.root.\(rawValue)" }
 }
 
 /// Every screen the shell can show. The one model behind both layouts: a tab is

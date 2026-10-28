@@ -10,7 +10,7 @@ import SyncStore
 struct ContentView: View {
   let refresh: RefreshEnvironment
   /// Per window, so each Mac window / iPad scene keeps its own place.
-  @State private var navigation = ShellNavigation()
+  @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
   @Query private var folders: [Folder]
   #if os(macOS)

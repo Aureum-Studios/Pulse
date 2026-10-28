@@ -69,6 +69,11 @@ struct ShellRootRowsTests {
     #expect(ShellSidebar.rootRows(for: .saved, folders: folders) == ShellSidebar.items(for: .saved, folders: folders))
   }
 
+  @Test func rootListIdentifiersDifferFromTheirScreens() {
+    #expect(ShellTab.following.rootListAccessibilityID == "shell.root.following")
+    #expect(ShellTab.following.rootListAccessibilityID != ShellDestination.following.accessibilityID)
+  }
+
   @Test func todayAndSettingsRootsAreScreensNotLists() {
     #expect(ShellSidebar.rootRows(for: .today, folders: folders) == nil)
     #expect(ShellSidebar.rootRows(for: .settings, folders: folders) == nil)

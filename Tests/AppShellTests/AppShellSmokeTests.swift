@@ -61,7 +61,7 @@ struct ShellSidebarTests {
   ]
 
   @Test func sidebarHasTodayFollowingWithFoldersSavedThenSettings() {
-    let sections = ShellSidebar.sections(folders: folders)
+    let sections = ShellSidebar.sections(folders: folders, platform: .pad)
     #expect(sections.map(\.tab) == [.today, .following, .saved, .settings])
     #expect(sections[0].items == [.today])
     // Folders by sort order, then name.
@@ -71,11 +71,11 @@ struct ShellSidebarTests {
   }
 
   @Test func sidebarWithoutFoldersStillOffersAllFollowing() {
-    #expect(ShellSidebar.sections(folders: [])[1].items == [.following])
+    #expect(ShellSidebar.sections(folders: [], platform: .pad)[1].items == [.following])
   }
 
   @Test func everySidebarItemBelongsToItsSectionTab() {
-    for section in ShellSidebar.sections(folders: folders) {
+    for section in ShellSidebar.sections(folders: folders, platform: .pad) {
       for item in section.items { #expect(item.tab == section.tab, "\(item)") }
     }
   }
@@ -88,7 +88,7 @@ struct ShellSidebarTests {
   }
 
   @Test func destinationIdentifiersAreDistinct() {
-    let items = ShellSidebar.sections(folders: folders).flatMap(\.items) + [.saved]
+    let items = ShellSidebar.sections(folders: folders, platform: .pad).flatMap(\.items) + [.saved]
     for ids in [items.map(\.accessibilityID), items.map(\.sidebarAccessibilityID), items.map(\.linkAccessibilityID)] {
       #expect(Set(ids).count == ids.count)
     }
@@ -122,7 +122,7 @@ struct ShellSidebarTests {
   /// One source for each area's rows: the sidebar sections and the iPhone Saved list read it.
   @Test func savedAreaChildrenAreStarredThenReadLater() {
     #expect(ShellSidebar.items(for: .saved, folders: folders) == [.starred, .readLater])
-    for section in ShellSidebar.sections(folders: folders) {
+    for section in ShellSidebar.sections(folders: folders, platform: .pad) {
       #expect(section.items == ShellSidebar.items(for: section.tab, folders: folders))
     }
   }
@@ -140,13 +140,13 @@ struct ShellSidebarTests {
 @MainActor
 struct ShellNavigationTests {
   @Test func startsOnToday() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     #expect(nav.selection == .today)
     #expect(nav.selectedTab == .today)
   }
 
   @Test func switchingTabsGoesToTheTabRootThenBackToWhereYouWere() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selection = .folder(id: "a")
     #expect(nav.selectedTab == .following)
 
@@ -157,7 +157,7 @@ struct ShellNavigationTests {
   }
 
   @Test func reselectingTheCurrentTabKeepsTheSelection() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selection = .readLater
     nav.selectedTab = .saved
     #expect(nav.selection == .readLater)
@@ -165,7 +165,7 @@ struct ShellNavigationTests {
 
   /// iPad going compact (Split View / Stage Manager) and back: the one selection carries over.
   @Test func sidebarSelectionShowsUpAsTheTabPlusItsStackAndBack() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.sidebarSelection = .folder(id: "a")
     #expect(nav.selectedTab == .following)
     #expect(nav.path(for: .following) == [.folder(id: "a")])
@@ -177,34 +177,34 @@ struct ShellNavigationTests {
   }
 
   @Test func theSavedTabRootSelectsStarredInTheSidebar() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selectedTab = .saved
     #expect(nav.path(for: .saved) == [])
     #expect(nav.sidebarSelection == .starred)
   }
 
   @Test func pushingInAnotherTabsStackSwitchesToThatTab() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.readLater], for: .saved)
     #expect(nav.selection == .readLater)
     #expect(nav.selectedTab == .saved)
   }
 
   @Test func aPathOutsideTheTabIsIgnored() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.settings], for: .following)
     #expect(nav.selection == .today)
   }
 
   @Test func clearingTheSidebarSelectionKeepsTheCurrentOne() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selection = .readLater
     nav.sidebarSelection = nil
     #expect(nav.selection == .readLater)
   }
 
   @Test func aDeletedFolderFallsBackToAllFollowing() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selection = .folder(id: "gone")
     nav.selectedTab = .today
     nav.foldersDidChange(ids: ["a"])
@@ -217,7 +217,7 @@ struct ShellNavigationTests {
   }
 
   @Test func aStartingScreenIsRememberedInItsTab() {
-    let nav = ShellNavigation(selection: .folder(id: "a"))
+    let nav = ShellNavigation(selection: .folder(id: "a"), platform: .phone)
     nav.selectedTab = .today
     nav.selectedTab = .following
     #expect(nav.selection == .folder(id: "a"))
@@ -226,7 +226,7 @@ struct ShellNavigationTests {
   // MARK: Real per-tab stacks (AUR-50 pushes the reader on top)
 
   @Test func aTwoDeepStackRoundTripsAndTheTopIsTheSelection() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
     #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
     #expect(nav.selection == .folder(id: "b"))
@@ -236,7 +236,7 @@ struct ShellNavigationTests {
   }
 
   @Test func backPopsOneLevelAtATime() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.starred, .readLater], for: .saved)
     nav.setPath([.starred], for: .saved)
     #expect(nav.selection == .starred)
@@ -245,7 +245,7 @@ struct ShellNavigationTests {
   }
 
   @Test func otherTabsKeepTheirWholeStack() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
     nav.selectedTab = .saved
     #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
@@ -255,7 +255,7 @@ struct ShellNavigationTests {
 
   /// The List re-sets its current row: that must not drop what's pushed above it.
   @Test func reselectingTheSameSidebarRowKeepsTheStack() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.folder(id: "a"), .folder(id: "b")], for: .following)
     nav.sidebarSelection = .folder(id: "a")
     #expect(nav.path(for: .following) == [.folder(id: "a"), .folder(id: "b")])
@@ -265,14 +265,14 @@ struct ShellNavigationTests {
   }
 
   @Test func aDeletedFolderCutsTheStackBelowIt() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.setPath([.folder(id: "a"), .folder(id: "gone"), .folder(id: "b")], for: .following)
     nav.foldersDidChange(ids: ["a", "b"])
     #expect(nav.path(for: .following) == [.folder(id: "a")])
   }
 
   @Test func aFolderThatStillExistsStaysSelected() {
-    let nav = ShellNavigation()
+    let nav = ShellNavigation(platform: .phone)
     nav.selection = .folder(id: "a")
     nav.foldersDidChange(ids: ["a", "b"])
     #expect(nav.selection == .folder(id: "a"))

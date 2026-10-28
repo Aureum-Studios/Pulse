@@ -8,11 +8,20 @@ public struct ShellSidebarSection: Hashable, Identifiable, Sendable {
 }
 
 /// iPad/Mac sidebar (AUR-47): Today; Following (all, then folders); Saved (Starred, Read Later);
-/// Settings. `items(for:folders:)` is the one source for each area's rows: the sidebar, the iPhone
-/// Saved list and `row(for:)` all read it.
+/// Settings on iPad only (Mac uses ⌘,). `items(for:folders:)` is the one source for each area's
+/// rows: the sidebar, the iPhone Following / Saved root lists and `row(for:)` all read it.
 public enum ShellSidebar {
-  public static func sections(folders: [ShellFolder]) -> [ShellSidebarSection] {
-    ShellTab.allCases.map { ShellSidebarSection(tab: $0, items: items(for: $0, folders: folders)) }
+  public static func sections(folders: [ShellFolder], platform: ShellPlatform) -> [ShellSidebarSection] {
+    ShellTab.available(on: platform).map { ShellSidebarSection(tab: $0, items: items(for: $0, folders: folders)) }
+  }
+
+  /// The rows an iPhone tab root lists (each pushes onto that tab's stack), or `nil` when the root
+  /// is a screen of its own (Today, Settings).
+  public static func rootRows(for tab: ShellTab, folders: [ShellFolder]) -> [ShellDestination]? {
+    switch tab {
+    case .following, .saved: items(for: tab, folders: folders)
+    case .today, .settings: nil
+    }
   }
 
   /// The rows of one area, in order.

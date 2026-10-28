@@ -7,24 +7,40 @@ import Observation
 /// stack is kept whole (AUR-50 pushes the reader on top) and survives switching tabs. Sidebar:
 /// the row is the stack's first entry (or the root's row); picking a different row replaces the
 /// stack.
+///
+/// Only the platform's areas are reachable (`ShellTab.available(on:)`): a Mac window can never
+/// select, push or start on Settings (PQ1), so it can't be stranded on a screen with no row.
 @MainActor
 @Observable
 public final class ShellNavigation {
-  public var selectedTab: ShellTab
+  private let tabs: [ShellTab]
+  private var currentTab: ShellTab
   private var stacks: [ShellTab: [ShellDestination]] = [:]
 
-  public init(selection: ShellDestination = .today) {
-    selectedTab = selection.tab
+  /// A `selection` outside the platform's areas starts on Today.
+  public init(selection: ShellDestination = .today, platform: ShellPlatform) {
+    tabs = ShellTab.available(on: platform)
+    currentTab = .today
     self.selection = selection
   }
 
+  /// Changing tabs keeps every tab's stack. A tab the platform doesn't show is ignored.
+  public var selectedTab: ShellTab {
+    get { currentTab }
+    set { if tabs.contains(newValue) { currentTab = newValue } }
+  }
+
   /// The screen on top of the selected tab. Setting it switches to its tab with just that screen
-  /// above the root.
+  /// above the root; a root the tab lists as a row (All Following) is pushed too, so its screen,
+  /// not the root list, shows on iPhone. Destinations the platform doesn't show are ignored.
   public var selection: ShellDestination {
     get { path(for: selectedTab).last ?? selectedTab.root }
     set {
-      selectedTab = newValue.tab
-      stacks[newValue.tab] = newValue == newValue.tab.root ? [] : [newValue]
+      let tab = newValue.tab
+      guard tabs.contains(tab) else { return }
+      currentTab = tab
+      let isRow = ShellSidebar.rootRows(for: tab, folders: [])?.contains(newValue) ?? false
+      stacks[tab] = newValue == tab.root && !isRow ? [] : [newValue]
     }
   }
 
@@ -48,9 +64,10 @@ public final class ShellNavigation {
     stacks[tab] ?? []
   }
 
-  /// A push or pop in `tab`'s stack. A path with a destination from another tab is ignored.
+  /// A push or pop in `tab`'s stack. A path with a destination from another tab, or for a tab the
+  /// platform doesn't show, is ignored.
   public func setPath(_ path: [ShellDestination], for tab: ShellTab) {
-    guard path.allSatisfy({ $0.tab == tab }) else { return }
+    guard tabs.contains(tab), path.allSatisfy({ $0.tab == tab }) else { return }
     stacks[tab] = path
     selectedTab = tab
   }

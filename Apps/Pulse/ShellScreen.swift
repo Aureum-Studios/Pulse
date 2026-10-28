@@ -27,16 +27,8 @@ struct ShellScreen: View {
     case .following, .folder:
       feedList(id: destination.accessibilityID)
     case .saved:
-      // iPhone Saved tab root; the sidebar lists Starred / Read Later directly.
-      List {
-        ForEach(ShellSidebar.items(for: .saved, folders: folders), id: \.self) { item in
-          NavigationLink(value: item) {
-            Label(item.title(folders: folders), systemImage: item.systemImage)
-          }
-          .accessibilityIdentifier(item.linkAccessibilityID)
-        }
-      }
-      .accessibilityIdentifier(destination.accessibilityID)
+      // Normally the Saved tab root (AppShellView lists it); here only if something pushes it.
+      ShellRootList(tab: .saved, rows: ShellSidebar.items(for: .saved, folders: folders), folders: folders)
     case .starred, .readLater:
       List {}
         .accessibilityIdentifier(destination.accessibilityID)

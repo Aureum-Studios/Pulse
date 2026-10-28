@@ -14,6 +14,7 @@ final class AppShellSmokeTests: XCTestCase {
     static func destination(_ name: String) -> String { "shell.destination.\(name)" }
     static func sidebar(_ name: String) -> String { "shell.sidebar.\(name)" }
     static func link(_ name: String) -> String { "shell.link.\(name)" }
+    static func root(_ tab: String) -> String { "shell.root.\(tab)" }
   }
 
   /// Tab bar order (`ShellTab.allCases`). SwiftUI doesn't put identifiers on tab-bar buttons, so
@@ -67,10 +68,13 @@ final class AppShellSmokeTests: XCTestCase {
     XCTAssertTrue(tabBar.waitForExistence(timeout: timeout))
     XCTAssertEqual(tabBar.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Following", "Saved", "Settings"])
 
+    // Following root lists All Following (+ folders); the row pushes its feed list (PQ2).
     tap(.following)
+    assertShows(ID.root("following"))
+    app.buttons[ID.link("following")].tap()
     assertShows(ID.destination("following"))
     tap(.saved)
-    assertShows(ID.destination("saved"))
+    assertShows(ID.root("saved"))
     app.buttons[ID.link("starred")].tap()
     assertShows(ID.destination("starred"))
     tap(.settings)
