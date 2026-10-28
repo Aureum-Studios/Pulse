@@ -31,6 +31,12 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A82F0000000000000000B001 /* OnboardingStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F001 /* OnboardingStub.swift */; };
+		A82F0000000000000000B002 /* OnboardingStubSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F002 /* OnboardingStubSignal.swift */; };
+		A82F0000000000000000B003 /* OnboardingStubSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F002 /* OnboardingStubSignal.swift */; };
+		A82F0000000000000000B004 /* UIDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F004 /* UIDriver.swift */; };
+		A82F0000000000000000B005 /* RetapPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F005 /* RetapPolicy.swift */; };
+		A82F0000000000000000B006 /* OnboardingStubControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82F0000000000000000F006 /* OnboardingStubControl.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +55,11 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A82F0000000000000000F001 /* OnboardingStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStub.swift; sourceTree = "<group>"; };
+		A82F0000000000000000F002 /* OnboardingStubSignal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStubSignal.swift; sourceTree = "<group>"; };
+		A82F0000000000000000F004 /* UIDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIDriver.swift; sourceTree = "<group>"; };
+		A82F0000000000000000F005 /* RetapPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetapPolicy.swift; sourceTree = "<group>"; };
+		A82F0000000000000000F006 /* OnboardingStubControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStubControl.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +111,8 @@
 				417FF42B0A0106234533EF3E /* RefreshEnvironment.swift */,
 				F7AC652D674718B93F13C2B8 /* RefreshSettingsSection.swift */,
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
+				A82F0000000000000000F001 /* OnboardingStub.swift */,
+				A82F0000000000000000F002 /* OnboardingStubSignal.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
@@ -138,8 +151,19 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A82F0000000000000000C001 /* Support */,
 			);
 			path = PulseUITests;
+			sourceTree = "<group>";
+		};
+		A82F0000000000000000C001 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				A82F0000000000000000F006 /* OnboardingStubControl.swift */,
+				A82F0000000000000000F005 /* RetapPolicy.swift */,
+				A82F0000000000000000F004 /* UIDriver.swift */,
+			);
+			path = Support;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -271,6 +295,8 @@
 				75FC833CDDEC3B262C00BFC2 /* RefreshEnvironment.swift in Sources */,
 				C4B67D5764F20028890CA92D /* RefreshSettingsSection.swift in Sources */,
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
+				A82F0000000000000000B001 /* OnboardingStub.swift in Sources */,
+				A82F0000000000000000B002 /* OnboardingStubSignal.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
 			);
@@ -282,6 +308,10 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A82F0000000000000000B003 /* OnboardingStubSignal.swift in Sources */,
+				A82F0000000000000000B004 /* UIDriver.swift in Sources */,
+				A82F0000000000000000B005 /* RetapPolicy.swift in Sources */,
+				A82F0000000000000000B006 /* OnboardingStubControl.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

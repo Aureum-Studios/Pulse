@@ -83,6 +83,8 @@ targets:
     platform: iOS
     sources:
       - path: Apps/PulseUITests
+      # Launch arguments and release notification shared with the app's onboarding stub (AUR-82).
+      - path: Apps/Pulse/OnboardingStubSignal.swift
     dependencies:
       - target: Pulse
     settings:
