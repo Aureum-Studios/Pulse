@@ -23,6 +23,54 @@ public enum FollowingCopy {
     count == 1 ? localized("1 unread") : localized("\(count) unread")
   }
 
+  // Feed screen (stories 51–57).
+  public static var untitled: String { localized("Untitled") }
+  public static var markAllRead: String { localized("Mark All Read") }
+  public static var retryNow: String { localized("Retry Now") }
+  public static var noItems: String { localized("No Items") }
+  public static var noItemsMessage: String { localized("This feed has nothing yet.") }
+  public static var noUnreadItems: String { localized("No Unread Items") }
+  public static var noUnreadItemsMessage: String { localized("You’re all caught up.") }
+  public static var unreadState: String { localized("Unread") }
+  public static var more: String { localized("More") }
+  public static var rename: String { localized("Rename…") }
+  public static var renameTitle: String { localized("Rename Feed") }
+  public static var renameMessage: String { localized("Leave it empty to use the feed’s own name.") }
+  public static var name: String { localized("Name") }
+  public static var save: String { localized("Save") }
+  public static var cancel: String { localized("Cancel") }
+  public static var couldNotSave: String { localized("Couldn’t Save the Change") }
+  public static var ok: String { localized("OK") }
+
+  // Unsubscribe and multi-select (stories 22, 57).
+  public static var unsubscribe: String { localized("Unsubscribe") }
+  public static var unsubscribeEllipsis: String { localized("Unsubscribe…") }
+  public static var unsubscribeMessage: String {
+    localized("Its items leave Pulse. Starred and Read Later items stay in Saved.")
+  }
+  public static func unsubscribeTitle(_ feedTitle: String) -> String {
+    localized("Unsubscribe from “\(feedTitle)”?")
+  }
+  public static func unsubscribeTitle(count: Int) -> String {
+    localized("Unsubscribe from \(count) feeds?")
+  }
+  public static func unsubscribeConfirm(count: Int) -> String {
+    localized("Unsubscribe from \(count) Feeds")
+  }
+  public static var select: String { localized("Select") }
+  public static var done: String { localized("Done") }
+  public static var selectAll: String { localized("Select All") }
+  public static var deselectAll: String { localized("Deselect All") }
+  public static func selected(_ count: Int) -> String { localized("\(count) Selected") }
+  public static var selectedState: String { localized("Selected") }
+
+  public static func title(for filter: FeedDetailFilter) -> String {
+    switch filter {
+    case .all: localized("All")
+    case .unread: localized("Unread")
+    }
+  }
+
   /// The tile's accessibility value: unread count, then the health flag when there is one.
   public static func tileValue(unread count: Int, problem: FollowingProblem?) -> String {
     guard problem != nil else { return unread(count) }
@@ -74,4 +122,21 @@ public enum FollowingAccessibilityID {
   /// The health flag drawn on a tile (story 20).
   public static func health(_ feedID: String) -> String { "following.tile.\(feedID).health" }
   public static func sortOption(_ sort: FollowingSort) -> String { "following.sort.\(sort.rawValue)" }
+
+  public static let select = "following.select"
+  public static let selectAll = "following.selectAll"
+  public static let unsubscribeSelected = "following.unsubscribeSelected"
+  public static let confirmUnsubscribe = "following.confirmUnsubscribe"
+
+  // Feed screen.
+  public static let filter = "feed.filter"
+  public static let markAllRead = "feed.markAllRead"
+  public static let lastUpdated = "feed.lastUpdated"
+  public static let problem = "feed.problem"
+  public static let retry = "feed.retry"
+  public static let more = "feed.more"
+  public static let rename = "feed.rename"
+  public static let renameField = "feed.rename.field"
+  public static let unsubscribe = "feed.unsubscribe"
+  public static func item(_ itemID: String) -> String { "feed.item.\(itemID)" }
 }

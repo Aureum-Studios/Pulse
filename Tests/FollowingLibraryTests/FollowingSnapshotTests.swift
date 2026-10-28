@@ -1,7 +1,7 @@
 import Following
 import Foundation
 import SwiftData
-import SyncStore
+@testable import SyncStore
 import Testing
 @testable import FollowingLibrary
 
@@ -70,5 +70,37 @@ struct FollowingSnapshotTests {
     #expect(tile.siteURL == URL(string: "https://a.example/"))
     #expect(tile.iconURL == nil, "only web addresses load")
     #expect(tile.lastSuccessfulUpdate == t0)
+  }
+
+  @Test func theFeedScreenListsVisibleItemsWithUnreadAndTheCoverageDate() throws {
+    let a = Feed(normalizedURL: "https://a.example/feed", title: "Alpha")
+    context.insert(a)
+    context.insert(Item(id: "new", title: " New ", link: "https://a.example/new", published: t0, firstSeenAt: t0, feed: a))
+    context.insert(Item(id: "read", title: nil, published: t0.addingTimeInterval(-60), firstSeenAt: t0, feed: a))
+    context.insert(Item(id: "hidden", title: "H", published: t0, firstSeenAt: t0, feed: a))
+    let read = ItemState(itemID: "read")
+    read.markRead(at: t0)
+    let hidden = ItemState(itemID: "hidden")
+    hidden.markHidden(at: t0)
+    context.insert(read)
+    context.insert(hidden)
+    try context.save()
+
+    let (_, states, settings) = try all()
+    let rows = FeedDetail.rows(FollowingSnapshot.items(a.items, states: states, settings: settings), filter: .all)
+    #expect(rows.map(\.id) == ["new", "read"], "newest first, hidden left out")
+    #expect(rows.map(\.isUnread) == [true, false])
+    #expect(rows.map(\.title) == ["New", "Untitled"])
+    #expect(rows.first?.link?.absoluteString == "https://a.example/new")
+  }
+
+  @Test func theListDateIsReadStatesCoverageDate() {
+    let future = Item(id: "f", published: t0.addingTimeInterval(3600), firstSeenAt: t0)
+    let updatedOnly = Item(id: "u", updatedAt: t0.addingTimeInterval(-60), firstSeenAt: t0)
+    let undated = Item(id: "n", firstSeenAt: t0)
+    for item in [future, updatedOnly, undated] {
+      #expect(FollowingSnapshot.coverageDate(item) == ReadState.coverageDate(for: item))
+    }
+    #expect(FollowingSnapshot.coverageDate(future) == t0, "a future date is capped at first seen")
   }
 }
