@@ -253,8 +253,8 @@ let package = Package(
         .testTarget(
             name: "OnboardingLibraryTests",
             dependencies: [
-                "OnboardingLibrary", "FeedFetching", "SyncStore", "OPMLService", "RefreshCoordinator",
-                "FeedRefreshPipeline",
+                "OnboardingLibrary", "FeedFetching", "SyncStore", "SyncAvailability", "OPMLService",
+                "RefreshCoordinator", "FeedRefreshPipeline",
             ],
             path: "Tests/OnboardingLibraryTests"
         ),
