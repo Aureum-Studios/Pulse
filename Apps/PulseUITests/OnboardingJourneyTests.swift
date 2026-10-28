@@ -9,7 +9,8 @@ import XCTest
 ///
 /// No step depends on how fast the simulator is (AUR-82): a stubbed load holds until the test
 /// releases it (`releaseStubbedLoads()`), so progress is a state to wait for, not a window to
-/// catch; every tap waits for its target to be hittable, not merely to exist.
+/// catch; every tap waits for its target to be enabled and hittable, not merely to exist, and
+/// every state a tap changes is waited for, never read once.
 @MainActor
 final class OnboardingJourneyTests: XCTestCase {
   // Identifiers mirror `OnboardingAccessibilityID` (the UI test bundle doesn't link the package).
@@ -83,13 +84,6 @@ final class OnboardingJourneyTests: XCTestCase {
     }
   }
 
-  private func waitUntilEnabled(
-    _ app: XCUIApplication, _ element: XCUIElement, _ message: String,
-    file: StaticString = #filePath, line: UInt = #line
-  ) {
-    waitUntil(app, element, "isEnabled == true", message, file: file, line: line)
-  }
-
   /// Waits for `element` to go away (a dismissed step can still be in the tree mid-transition).
   private func waitUntilGone(
     _ app: XCUIApplication, _ element: XCUIElement, _ message: String,
@@ -110,6 +104,26 @@ final class OnboardingJourneyTests: XCTestCase {
     waitUntil(app, element, "isEnabled == true AND isHittable == true", "\(name) not enabled and hittable",
               file: file, line: line)
     element.tap()
+  }
+
+  /// Taps `element`, then waits until `outcome` matches `predicate`. Under heavy load a tap can be
+  /// dropped outright (event synthesized, app idle, screen unchanged 20 s later; AUR-82), so if
+  /// the outcome never comes and the target is still there to tap, tap it once more. Only for
+  /// taps where a second one is harmless: the router ignores choices outside `welcome` or with a
+  /// sheet up, loads start only from `welcome`, and a missed selection is still unselected.
+  private func tap(
+    _ app: XCUIApplication, _ element: XCUIElement, _ name: String,
+    until outcome: XCUIElement, is predicate: String = "exists == true", _ message: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    tap(app, element, name, file: file, line: line)
+    let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: outcome)
+    if XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed { return }
+    if element.exists, element.isEnabled, element.isHittable {
+      attachHierarchy(app)
+      XCTContext.runActivity(named: "\(name) had no effect; tapping again") { _ in element.tap() }
+    }
+    waitUntil(app, outcome, predicate, message, file: file, line: line)
   }
 
   /// Lets every stubbed load (held and future) finish; see `FirstRunComposition.StubLoadGate`.
@@ -138,8 +152,10 @@ final class OnboardingJourneyTests: XCTestCase {
 
   /// Opens the starter picker and selects Technology once the catalog has loaded.
   private func pickTechnology(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    tap(app, app.buttons[ID.starter], "starter", file: file, line: line)
-    tap(app, element(app, ID.category("technology")), "technology row", file: file, line: line)
+    let technology = element(app, ID.category("technology"))
+    tap(app, app.buttons[ID.starter], "starter", until: technology, "technology row missing", file: file, line: line)
+    tap(app, technology, "technology row", until: app.buttons[ID.starterConfirm], is: "isEnabled == true",
+        "Add feeds not enabled after picking a category", file: file, line: line)
   }
 
   private func attachHierarchy(_ app: XCUIApplication) {
@@ -157,8 +173,7 @@ final class OnboardingJourneyTests: XCTestCase {
   func testFirstLaunchShowsWelcomeAndSkipDismissesForGood() {
     let app = launch()
     assertWelcome(app)
-    tap(app, app.buttons[ID.skip], "skip")
-    waitFor(app, element(app, ID.home), "app not shown")
+    tap(app, app.buttons[ID.skip], "skip", until: element(app, ID.home), "app not shown")
     waitUntilGone(app, element(app, ID.root), "onboarding still shown")
 
     app.terminate()
@@ -173,11 +188,10 @@ final class OnboardingJourneyTests: XCTestCase {
     let app = launch(stub: .succeed)
     assertWelcome(app)
     pickTechnology(app)
-    tap(app, app.buttons[ID.starterConfirm], "Add feeds")
+    tap(app, app.buttons[ID.starterConfirm], "Add feeds", until: app.buttons[ID.loadingSkip], "not loading")
 
     // The stubbed load is never released: it is still loading when Skip is tapped.
-    tap(app, app.buttons[ID.loadingSkip], "Skip while loading")
-    waitFor(app, element(app, ID.home), "app not shown")
+    tap(app, app.buttons[ID.loadingSkip], "Skip while loading", until: element(app, ID.home), "app not shown")
     waitUntilGone(app, element(app, ID.root), "onboarding still shown")
   }
 
@@ -186,13 +200,12 @@ final class OnboardingJourneyTests: XCTestCase {
   func testStarterTopicsPickCategoryThenProgressThenFinished() {
     let app = launch(stub: .succeed)
     assertWelcome(app)
-    tap(app, app.buttons[ID.starter], "starter")
-
-    let confirm = waitFor(app, app.buttons[ID.starterConfirm], "Add feeds missing")
-    XCTAssertFalse(confirm.isEnabled, "nothing picked yet")
-    tap(app, element(app, ID.category("technology")), "technology row")
-    waitUntilEnabled(app, confirm, "Add feeds not enabled after picking a category")
-    tap(app, confirm, "Add feeds")
+    let confirm = app.buttons[ID.starterConfirm]
+    tap(app, app.buttons[ID.starter], "starter", until: confirm, "Add feeds missing")
+    XCTAssertFalse(confirm.isEnabled, "nothing picked yet")  // initial state, no tap pending
+    tap(app, element(app, ID.category("technology")), "technology row",
+        until: confirm, is: "isEnabled == true", "Add feeds not enabled after picking a category")
+    tap(app, confirm, "Add feeds", until: element(app, ID.progress), "no progress")
 
     assertProgressThenHome(app)
   }
@@ -200,8 +213,9 @@ final class OnboardingJourneyTests: XCTestCase {
   func testStarterPickerCancelReturnsToWelcome() {
     let app = launch(stub: .succeed)
     assertWelcome(app)
-    tap(app, app.buttons[ID.starter], "starter")
-    tap(app, app.buttons[ID.sheetCancel], "Cancel")
+    let cancel = app.buttons[ID.sheetCancel]
+    tap(app, app.buttons[ID.starter], "starter", until: cancel, "picker not shown")
+    tap(app, cancel, "Cancel", until: cancel, is: "exists == false", "picker still shown")
     assertWelcome(app)
   }
 
@@ -210,7 +224,7 @@ final class OnboardingJourneyTests: XCTestCase {
   func testImportOPMLShowsProgressThenFinished() {
     let app = launch(stub: .succeed)
     assertWelcome(app)
-    tap(app, app.buttons[ID.opml], "Import OPML")
+    tap(app, app.buttons[ID.opml], "Import OPML", until: element(app, ID.progress), "no progress")
     assertProgressThenHome(app)
   }
 
@@ -219,13 +233,12 @@ final class OnboardingJourneyTests: XCTestCase {
   func testPasteURLRejectsNonWebAddressThenSubscribesValidOne() {
     let app = launch(stub: .succeed)
     assertWelcome(app)
-    tap(app, app.buttons[ID.pasteURL], "Paste URL")
-
     let field = element(app, ID.pasteField)
+    tap(app, app.buttons[ID.pasteURL], "Paste URL", until: field, "URL field missing")
+
     tap(app, field, "URL field")
     field.typeText("file:///etc/passwd")
-    tap(app, app.buttons[ID.pasteAdd], "Add")
-    waitFor(app, element(app, ID.pasteError), "no rejection message")
+    tap(app, app.buttons[ID.pasteAdd], "Add", until: element(app, ID.pasteError), "no rejection message")
     waitFor(app, app.staticTexts["Only http and https addresses are supported."], "rejection text missing")
     XCTAssertFalse(element(app, ID.progress).exists, "a rejected address must not start a load")
 
@@ -233,7 +246,7 @@ final class OnboardingJourneyTests: XCTestCase {
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: rejected.count))
     field.typeText("example.com/feed.xml")
     waitUntil(app, field, "value == 'example.com/feed.xml'", "field not replaced")
-    tap(app, app.buttons[ID.pasteAdd], "Add")
+    tap(app, app.buttons[ID.pasteAdd], "Add", until: element(app, ID.progress), "no progress")
 
     assertProgressThenHome(app)
   }
@@ -243,22 +256,20 @@ final class OnboardingJourneyTests: XCTestCase {
   func testAllFailedOffersRetryBackToWelcomeAndSkip() {
     let app = launch(stub: .fail)
     assertWelcome(app)
-    tap(app, app.buttons[ID.opml], "Import OPML")
-
-    waitFor(app, element(app, ID.progress), "no progress")
+    tap(app, app.buttons[ID.opml], "Import OPML", until: element(app, ID.progress), "no progress")
     releaseStubbedLoads()  // from here on every stubbed load fails at once
     waitFor(app, element(app, ID.allFailed), "all-failed not shown")
     waitFor(app, app.staticTexts["Couldn’t load any feeds"], "all-failed text missing")
 
-    tap(app, app.buttons[ID.retry], "Try again")
+    tap(app, app.buttons[ID.retry], "Try again", until: element(app, ID.allFailed), is: "exists == false",
+        "still all failed")
     assertWelcome(app)
 
     pickTechnology(app)
-    tap(app, app.buttons[ID.starterConfirm], "Add feeds")
-    waitFor(app, element(app, ID.allFailed), "all-failed not shown after retry")
+    tap(app, app.buttons[ID.starterConfirm], "Add feeds", until: element(app, ID.allFailed),
+        "all-failed not shown after retry")
 
-    tap(app, app.buttons[ID.allFailedSkip], "Skip")
-    waitFor(app, element(app, ID.home), "app not shown")
+    tap(app, app.buttons[ID.allFailedSkip], "Skip", until: element(app, ID.home), "app not shown")
     waitUntilGone(app, element(app, ID.root), "onboarding still shown")
   }
 }
