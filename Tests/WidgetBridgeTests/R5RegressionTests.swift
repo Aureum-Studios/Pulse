@@ -147,7 +147,7 @@ struct R5RedirectDelegateTests {
     await #expect(throws: (any Error).self) {
       _ = try await fetcher.fetch(hop(to: "http://169.254.169.254/latest/meta-data/"))
     }
-    #expect(!RedirectingProtocol.requested.contains { $0.contains("169.254") })
+    #expect(RedirectingProtocol.requested.compactMap { URL(string: $0)?.host } == ["img.example"])
   }
 
   /// O15: an allowed redirect is followed, without the credentials it carried.
@@ -156,6 +156,7 @@ struct R5RedirectDelegateTests {
     let fetcher = URLSessionThumbnailFetcher(protocolClasses: [RedirectingProtocol.self])
     let response = try await fetcher.fetch(hop(to: "https://u:p@img.example/a.jpg"))
     #expect(response.contentType == "image/jpeg")
+    #expect(RedirectingProtocol.requested.count == 2)
     #expect(RedirectingProtocol.requested.last == "https://img.example/a.jpg")
   }
 }
