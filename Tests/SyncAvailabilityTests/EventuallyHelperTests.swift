@@ -4,8 +4,11 @@ import Testing
 
 /// Pins the module's shared `eventually(timeout:)` wait helper (Eventually.swift),
 /// which the gated recovery tests rely on (AUR-76 r4): a never-true condition fails, one that only
-/// holds after the deadline passes via the final look, and a true condition is checked once.
+/// holds after the deadline passes via the final look, a true condition is checked once, and on an
+/// injected clock the timeout path polls until the deadline, takes one final look and stops (AUR-85).
+/// The suite time limit turns a helper that stops stopping into a named failure instead of a hang.
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct EventuallyHelperTests {
   @Test
   func neverTrueConditionRecordsAnIssue() async {
@@ -38,25 +41,30 @@ struct EventuallyHelperTests {
 
   /// Pins the timeout path on a clock the test controls, so MainActor starvation in the shared
   /// `swift test` process can't stretch it (AUR-85: a wall-clock bound failed at 2.55 s under load).
-  /// Each 5 ms poll sleep advances the clock by exactly 5 ms, so a 50 ms timeout means 10 polls
-  /// before the deadline, then the one final look, and no sleep past the deadline.
+  /// Each poll sleep advances the clock by exactly `pollInterval`, so with a timeout that is a whole
+  /// number of intervals the helper polls `timeout / pollInterval` times before the deadline, then
+  /// takes the one final look, and never sleeps past the deadline.
   @Test
   func timeoutPathPollsAndStopsPromptly() async {
+    let timeout = Duration.milliseconds(50)
+    let pollInterval = Duration.milliseconds(5)
     let clock = StepClock()
     let start = clock.now
     var calls = 0
     await withKnownIssue {
-      try await eventually(timeout: .milliseconds(50), clock: clock) {
+      try await eventually(timeout: timeout, pollInterval: pollInterval, clock: clock) {
         calls += 1
         return false
       }
     }
-    #expect(calls == 11)
-    #expect(start.duration(to: clock.now) == .milliseconds(50))
+    #expect(calls == Int(timeout / pollInterval) + 1)
+    #expect(start.duration(to: clock.now) == timeout)
   }
 }
 
-/// A clock whose `sleep` returns immediately after jumping `now` to the requested deadline.
+/// A manual clock for one test. `sleep` never suspends: after a cancellation check (so the suite
+/// time limit can stop a runaway loop) it jumps `now` to the requested deadline and returns
+/// immediately.
 private final class StepClock: Clock, @unchecked Sendable {
   struct Instant: InstantProtocol {
     var offset: Duration
@@ -72,6 +80,7 @@ private final class StepClock: Clock, @unchecked Sendable {
   var minimumResolution: Duration { .zero }
 
   func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    try Task.checkCancellation()
     lock.withLock { current = max(current, deadline) }
   }
 }

@@ -9,11 +9,12 @@ import Testing
 /// default generous; a failure means the condition never became true, and `sourceLocation` points
 /// at the awaiting call site.
 ///
-/// `clock` exists so EventuallyHelperTests can pin the poll-then-stop contract on a clock it controls;
-/// real call sites keep the default `ContinuousClock`.
+/// `pollInterval` and `clock` exist so EventuallyHelperTests can pin the poll-then-stop contract on a
+/// clock it controls; real call sites keep the defaults (5 ms on `ContinuousClock`).
 @MainActor
 func eventually(
   timeout: Duration = .seconds(10),
+  pollInterval: Duration = .milliseconds(5),
   clock: some Clock<Duration> = ContinuousClock(),
   sourceLocation: SourceLocation = #_sourceLocation,
   _ condition: @MainActor () async -> Bool
@@ -21,7 +22,7 @@ func eventually(
   let deadline = clock.now.advanced(by: timeout)
   while clock.now < deadline {
     if await condition() { return }
-    try await clock.sleep(for: .milliseconds(5))
+    try await clock.sleep(for: pollInterval)
   }
   // One last look, so a poll starved past the deadline can't fail a condition that now holds.
   if await condition() { return }
