@@ -17,13 +17,14 @@ import SyncStore
 /// window's `.task`, so a second window (macOS) or a re-created view never asks again or cancels
 /// the shared sync round.
 ///
-/// AUR-74: when onboarding is dismissed, `FirstRunLibrary.onboardingDidFinish()` runs one
-/// `.firstRunFinished` pass on the app's single `RefreshCoordinator` if first run added feeds
-/// (the launch refresh ran against the empty library). Its task is owned here (like
-/// `RefreshEnvironment`'s launch refresh), not by a window's `.task`, so the window swapping to
-/// `ContentView` doesn't cancel it. AUR-79: a gate skip because sync already has a library ends
-/// first run the same way and runs that same single pass (the synced feeds are in the store once
-/// the gate confirmed them).
+/// First-run refresh: when first run ends, one `.firstRunFinished` pass runs on the app's single
+/// `RefreshCoordinator`, at most once per first run. `.onboardingDismissed` maps to
+/// `FirstRunLibrary.onboardingDidFinish()`, which refreshes only if first run added feeds (the
+/// launch refresh ran against the empty library; AUR-74). `.skippedForExistingLibrary` maps to
+/// `FirstRunLibrary.firstRunSkippedForExistingLibrary()`, which always refreshes (the launch
+/// refresh may have run before sync delivered the feeds, which are in the store once the gate
+/// confirmed them; AUR-79). The task is owned here (like `RefreshEnvironment`'s launch refresh),
+/// not by a window's `.task`, so the window swapping to `ContentView` doesn't cancel it.
 @MainActor
 final class FirstRunComposition {
   let presentation: FirstRunPresentation
@@ -46,7 +47,9 @@ final class FirstRunComposition {
       store: store,
       onFinished: { ending in
         slot.task = Task {
-          await library.onboardingDidFinish(syncedLibrary: ending == .skippedForSyncedLibrary)
+          await ending.route(
+            onboardingDismissed: library.onboardingDidFinish,
+            skippedForExistingLibrary: library.firstRunSkippedForExistingLibrary)
         }
       })
     router = OnboardingRouter(model: presentation.model, actions: actions)

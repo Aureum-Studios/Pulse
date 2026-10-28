@@ -38,8 +38,25 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
 public enum FirstRunEnding: Sendable, Equatable {
   /// Onboarding was shown and dismissed after "You’re all set".
   case onboardingDismissed
-  /// The gate skipped onboarding: after a confirmed sync round the library already has feeds.
-  case skippedForSyncedLibrary
+  /// The gate skipped onboarding: after a confirmed sync round the library already has feeds
+  /// (synced, or local-only when the cloud is empty).
+  case skippedForExistingLibrary
+}
+
+extension FirstRunEnding {
+  /// Runs the action for this ending. Exhaustive on purpose: a new ending has to pick its rule.
+  /// The app maps `.onboardingDismissed` to the AUR-74 rule and `.skippedForExistingLibrary` to
+  /// the AUR-79 one.
+  @MainActor
+  public func route(
+    onboardingDismissed: @MainActor () async -> Void,
+    skippedForExistingLibrary: @MainActor () async -> Void
+  ) async {
+    switch self {
+    case .onboardingDismissed: await onboardingDismissed()
+    case .skippedForExistingLibrary: await skippedForExistingLibrary()
+    }
+  }
 }
 
 /// Whether the host shows first-run onboarding (AUR-70).
@@ -53,9 +70,9 @@ public enum FirstRunEnding: Sendable, Equatable {
 ///   it posted a step's VoiceOver announcement. Only the `.finished` one ("You’re all set")
 ///   dismisses, so the host never removes the view in the same transaction that sets `.finished`.
 /// - First run ends once: `onFinished` is called with `.onboardingDismissed` on that dismissal
-///   (load done or Skip; AUR-74), or with `.skippedForSyncedLibrary` when the gate's answer
-///   skipped onboarding because sync already has a library (AUR-79; not a timeout, not a device
-///   that finished first run before). The app runs its one first-run refresh from it.
+///   (load done or the flow's Skip; AUR-74), or with `.skippedForExistingLibrary` when the gate's
+///   answer skipped onboarding because the library already has feeds (AUR-79; not a timeout, not
+///   a device that finished first run before). The app runs its one first-run refresh from it.
 @MainActor
 @Observable
 public final class FirstRunPresentation {
@@ -118,13 +135,14 @@ public final class FirstRunPresentation {
   }
 
   private func decide(showOnboarding show: Bool) {
+    // Defence in depth: `resolve` already runs once per launch, while deciding.
     guard phase == .deciding else { return }
     if show {
       phase = .onboarding
     } else {
       store.markCompleted()
       phase = .dismissed
-      onFinished(.skippedForSyncedLibrary)
+      onFinished(.skippedForExistingLibrary)
     }
   }
 
