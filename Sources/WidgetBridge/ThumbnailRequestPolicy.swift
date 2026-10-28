@@ -5,7 +5,7 @@ import WebLink
 /// come from feed authors, and thumbnails download in the background without the user asking, so
 /// a URL must not be able to make Pulse probe the user's machine or network (SSRF), raise the iOS
 /// Local Network prompt, or carry credentials. The same rule applies to the first URL and to every
-/// redirect (`URLSessionThumbnailFetcher` asks ``redirectTarget(_:)``).
+/// redirect (`URLSessionThumbnailFetcher` asks ``requestTarget(_:)``).
 ///
 /// Allowed: `http` / `https` (any case) to a public host on the default port, user name and
 /// password removed. Refused:
@@ -33,8 +33,9 @@ public enum ThumbnailRequestPolicy {
     WebURLPolicy.webURL(from: raw).flatMap(allowedURL)
   }
 
-  /// The URL to follow for a redirect to `url`, or nil to refuse the redirect.
-  public static func redirectTarget(_ url: URL?) -> URL? {
+  /// The URL to request for `url` (the first request, or a redirect's target) without its
+  /// credentials, or nil to refuse it.
+  public static func requestTarget(_ url: URL?) -> URL? {
     url.flatMap(allowedURL)
   }
 

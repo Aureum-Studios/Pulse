@@ -153,7 +153,8 @@ func temporaryDirectory(_ name: String) -> URL {
 }
 
 extension TodayWidgetBridge {
-  /// r3: `refreshDidWrite()` only schedules; tests that check its result wait for the bridge.
+  /// `refreshDidWrite()` waits only for the text write (r4 B10); tests that check thumbnails wait
+  /// for the bridge to be idle.
   func refreshAndSettle() async {
     await refreshDidWrite()
     await waitUntilIdle()

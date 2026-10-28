@@ -8,12 +8,15 @@ import Foundation
 ///   then keep going and are picked up by a later update once stored.
 /// - **Failure cache:** a URL whose download fails (or is rejected) isn't tried again until its
 ///   backoff passes: `initialBackoff`, doubling per consecutive failure up to `maxBackoff`. A dead
-///   image host therefore costs one request per backoff window, not one per mark or refresh.
+///   image host therefore costs one request per backoff window, not one per mark or refresh. A
+///   success clears the URL's failures. At most `maxFailureEntries` URLs are remembered (the ones
+///   due soonest go first), and an entry `maxBackoff` past its retry time is dropped (r4 O12).
 public actor ThumbnailPrefetcher {
   public static let defaultMaxConcurrentDownloads = 3
   public static let defaultDeadline: Duration = .seconds(10)
   public static let defaultInitialBackoff: TimeInterval = 15 * 60
   public static let defaultMaxBackoff: TimeInterval = 24 * 60 * 60
+  public static let defaultMaxFailureEntries = 1024
 
   private struct Failure {
     var count: Int
@@ -25,6 +28,7 @@ public actor ThumbnailPrefetcher {
   private let deadline: Duration
   private let initialBackoff: TimeInterval
   private let maxBackoff: TimeInterval
+  private let maxFailureEntries: Int
   private let now: @Sendable () -> Date
   private var inFlight: [URL: Task<String?, Never>] = [:]
   private var failures: [URL: Failure] = [:]
@@ -37,6 +41,7 @@ public actor ThumbnailPrefetcher {
     deadline: Duration = ThumbnailPrefetcher.defaultDeadline,
     initialBackoff: TimeInterval = ThumbnailPrefetcher.defaultInitialBackoff,
     maxBackoff: TimeInterval = ThumbnailPrefetcher.defaultMaxBackoff,
+    maxFailureEntries: Int = ThumbnailPrefetcher.defaultMaxFailureEntries,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.store = store
@@ -44,6 +49,7 @@ public actor ThumbnailPrefetcher {
     self.deadline = deadline
     self.initialBackoff = initialBackoff
     self.maxBackoff = maxBackoff
+    self.maxFailureEntries = max(1, maxFailureEntries)
     self.now = now
   }
 
@@ -83,6 +89,8 @@ public actor ThumbnailPrefetcher {
 
   /// Test seam: downloads currently running or queued.
   var inFlightCount: Int { inFlight.count }
+  /// Test seam: URLs remembered as failed.
+  var failureCount: Int { failures.count }
 
   private func isBackingOff(_ url: URL) -> Bool {
     guard let failure = failures[url] else { return false }
@@ -110,7 +118,17 @@ public actor ThumbnailPrefetcher {
       let count = (failures[url]?.count ?? 0) + 1
       let delay = min(maxBackoff, initialBackoff * pow(2, Double(count - 1)))
       failures[url] = Failure(count: count, retryAfter: now().addingTimeInterval(delay))
+      trimFailures()
     }
+  }
+
+  /// Drops entries long past their retry time, then the ones due soonest beyond the cap.
+  private func trimFailures() {
+    let stale = now().addingTimeInterval(-maxBackoff)
+    failures = failures.filter { $0.value.retryAfter > stale }
+    guard failures.count > maxFailureEntries else { return }
+    let evicted = failures.sorted { $0.value.retryAfter < $1.value.retryAfter }.prefix(failures.count - maxFailureEntries)
+    for (url, _) in evicted { failures[url] = nil }
   }
 
   private func acquireSlot() async {

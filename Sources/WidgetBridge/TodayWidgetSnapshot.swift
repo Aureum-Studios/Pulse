@@ -43,11 +43,6 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
     same.generatedAt = generatedAt
     return self == same
   }
-
-  /// The URL to download for a card's `imageURL`: ``ThumbnailRequestPolicy/sourceURL(_:)``.
-  public static func thumbnailSourceURL(_ raw: String?) -> URL? {
-    ThumbnailRequestPolicy.sourceURL(raw)
-  }
 }
 
 /// The part of a Today layout the widget keeps, computed once per update (r3 B8): the hero plus

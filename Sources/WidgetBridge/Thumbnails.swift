@@ -236,7 +236,13 @@ public struct URLSessionThumbnailFetcher: ThumbnailFetching {
   private let maxBytes: Int
 
   public init(maxBytes: Int = FileThumbnailStore.defaultMaxBytes, timeout: TimeInterval = 15) {
+    self.init(maxBytes: maxBytes, timeout: timeout, protocolClasses: nil)
+  }
+
+  /// `protocolClasses` is a test seam (a `URLProtocol` stub in front of the network).
+  init(maxBytes: Int = FileThumbnailStore.defaultMaxBytes, timeout: TimeInterval = 15, protocolClasses: [AnyClass]?) {
     let configuration = URLSessionConfiguration.ephemeral
+    if let protocolClasses { configuration.protocolClasses = protocolClasses }
     configuration.urlCredentialStorage = nil
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
@@ -248,7 +254,7 @@ public struct URLSessionThumbnailFetcher: ThumbnailFetching {
   }
 
   public func fetch(_ url: URL) async throws -> ThumbnailResponse {
-    guard let allowed = ThumbnailRequestPolicy.redirectTarget(url) else { throw URLError(.badURL) }
+    guard let allowed = ThumbnailRequestPolicy.requestTarget(url) else { throw URLError(.badURL) }
     var request = URLRequest(url: allowed)
     request.setValue("image/*", forHTTPHeaderField: "Accept")
     let download = ThumbnailDownload(maxBytes: maxBytes)
@@ -298,7 +304,7 @@ private final class ThumbnailDownload: NSObject, URLSessionDataDelegate, @unchec
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
   ) {
-    guard let target = ThumbnailRequestPolicy.redirectTarget(request.url) else { return completionHandler(nil) }
+    guard let target = ThumbnailRequestPolicy.requestTarget(request.url) else { return completionHandler(nil) }
     var allowed = request
     allowed.url = target
     completionHandler(allowed)

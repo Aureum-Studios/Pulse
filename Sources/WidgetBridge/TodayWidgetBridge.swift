@@ -11,8 +11,9 @@ public enum TodayWidgetWriteOrder: Sendable {
   /// snapshot again with them in a second, serialized write. That write is dropped if a newer
   /// compose has been written since, and reloads only if the content changed.
   case textFirst
-  /// Wait (up to the prefetcher's deadline) for the missing thumbnails, then write once. Still
-  /// never awaited by callers; kept as the one-line alternative to ``textFirst``.
+  /// Wait (up to the prefetcher's deadline) for the missing thumbnails, then write once. Not used:
+  /// ``TodayWidgetBridge/refreshDidWrite()`` and ``TodayWidgetBridge/update()`` would then wait
+  /// for those downloads (up to the deadline). Kept as the one-line alternative to ``textFirst``.
   case afterThumbnails
 }
 
@@ -24,10 +25,12 @@ public enum TodayWidgetWriteOrder: Sendable {
 /// background through a ``ThumbnailPrefetcher`` (see ``TodayWidgetWriteOrder``). Widgets only read
 /// that snapshot and those files; they never fetch.
 ///
-/// Callers never wait: ``refreshDidWrite()`` and ``libraryDidChange()`` (the post-refresh step,
-/// `LibraryMutations`, `SyncEngine`) schedule an update and return (r3 B5 / B9). Overlapping calls
-/// are common (a batch's step and a Retry Now's, a pull catch-up's or a first-run catch-up's,
-/// AUR-71/AUR-74/AUR-75, or a burst of marks).
+/// Nobody waits on downloads (r3 B5 / B9, r4 B10). ``refreshDidWrite()`` (the post-refresh step)
+/// waits for the text-only snapshot write, which is local work, so a background task is completed
+/// only once the snapshot is on disk; it never waits for thumbnails. ``libraryDidChange()``
+/// (`LibraryMutations`, `SyncEngine`) only schedules an update and returns, so a mark never waits
+/// for the widget. Overlapping calls are common (a batch's step and a Retry Now's, a pull
+/// catch-up's or a first-run catch-up's, AUR-71/AUR-74/AUR-75, or a burst of marks).
 ///
 /// Ordering guarantee: updates and thumbnail writes run one after another, never interleaved, and
 /// each compose reads the library only after the previous step has written. A call that arrives
@@ -91,9 +94,12 @@ public actor TodayWidgetBridge {
     self.writeOrder = writeOrder
   }
 
-  /// The post-refresh hand-off; same as ``libraryDidChange()``.
+  /// The post-refresh hand-off: runs ``update()`` and returns once its text-only snapshot is
+  /// written (or the update failed, which is logged), never waiting for thumbnail downloads. The
+  /// coordinator completes a background task after its post-refresh step, so the snapshot is
+  /// written before the app is suspended (r4 B10).
   public func refreshDidWrite() async {
-    scheduleUpdate()
+    _ = try? await update()
   }
 
   /// The library changed and was saved (a refresh, a read / hide / mark-all-read through
@@ -106,10 +112,12 @@ public actor TodayWidgetBridge {
 
   /// Schedules a compose (or joins the queued one) and waits for its write: composes, writes,
   /// prunes unreferenced thumbnails and (if the content changed) reloads; returns what was written.
-  /// Never waits for thumbnail downloads. Throws, before writing or reloading, if the library can't
-  /// be read, and before reloading if the write fails. Serialised as described on the type; runs
-  /// to completion even if the caller is cancelled (a cancelled refresh that wrote items still
-  /// reaches widgets, AUR-38).
+  /// With ``TodayWidgetWriteOrder/textFirst`` (the default) that is the text-only write: the
+  /// missing thumbnails download afterwards in the background and aren't waited for. Throws, before
+  /// writing or reloading, if the library can't be read, and before reloading if the write fails.
+  /// Serialised as described on the type. The compose runs in its own task, so it completes even if
+  /// the caller is cancelled (a cancelled refresh that wrote items still reaches widgets, AUR-38);
+  /// a cancelled caller just stops waiting.
   @discardableResult
   public func update() async throws -> TodayWidgetSnapshot {
     try await scheduleCompose().value
