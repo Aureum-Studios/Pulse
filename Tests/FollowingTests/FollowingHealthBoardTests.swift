@@ -1,8 +1,15 @@
 import FeedHealth
 import Following
 import Foundation
-import Synchronization
 import Testing
+
+/// `Mutex` needs macOS 15; the package supports 14.
+private final class Locked<Value>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Value
+  init(_ value: Value) { self.value = value }
+  func withLock<R>(_ body: (inout Value) -> R) -> R { lock.withLock { body(&value) } }
+}
 
 @MainActor
 @Suite struct FollowingHealthBoardTests {
@@ -16,7 +23,7 @@ import Testing
 
   @Test func aFeedIsFlaggedOnceItFailsAsOftenAsTheBannerNeeds() {
     let threshold = tracker.policy.bannerThreshold
-    let records = Mutex<[String: FeedHealth]>(["ok": FeedHealth(), "flaky": failing(threshold - 1), "down": failing(threshold)])
+    let records = Locked<[String: FeedHealth]>(["ok": FeedHealth(), "flaky": failing(threshold - 1), "down": failing(threshold)])
     let board = FollowingHealthBoard(tracker: tracker) { id in records.withLock { $0[id] ?? FeedHealth() } }
     #expect(board.problem(for: "ok") == nil)
     #expect(board.problem(for: "flaky") == nil)
@@ -25,7 +32,7 @@ import Testing
   }
 
   @Test func aRecoveredFeedLosesItsFlag() {
-    let records = Mutex<[String: FeedHealth]>(["down": failing(5)])
+    let records = Locked<[String: FeedHealth]>(["down": failing(5)])
     let board = FollowingHealthBoard(tracker: tracker) { id in records.withLock { $0[id] ?? FeedHealth() } }
     #expect(board.problem(for: "down") != nil)
     var health = records.withLock { $0["down"]! }
