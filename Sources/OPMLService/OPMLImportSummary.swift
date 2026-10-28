@@ -70,6 +70,12 @@ public struct OPMLImportSummary: Equatable, Sendable {
     public var normalizedURL: String?
     public var name: String?
     public var reason: SkipReason
+
+    public init(normalizedURL: String?, name: String?, reason: SkipReason) {
+      self.normalizedURL = normalizedURL
+      self.name = name
+      self.reason = reason
+    }
   }
 
   public struct Failure: Equatable, Sendable {
@@ -79,6 +85,13 @@ public struct OPMLImportSummary: Equatable, Sendable {
     /// Folders the entry would have been added to (its ancestor folder outlines).
     public var folders: [String]
     public var reason: FailureReason
+
+    public init(rawURL: String?, name: String?, folders: [String] = [], reason: FailureReason) {
+      self.rawURL = rawURL
+      self.name = name
+      self.folders = folders
+      self.reason = reason
+    }
   }
 
   /// Normalized URLs of newly subscribed feeds, in file order.

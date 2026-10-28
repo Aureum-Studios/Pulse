@@ -15,13 +15,17 @@ public enum RefreshTrigger: Sendable, Equatable {
   /// First-run onboarding finished with new feeds (AUR-74). Automatic: FeedHealth backoff applies
   /// (a new feed has no history, so it's due). It `catchesUpLibraryAdditions`.
   case firstRunFinished
+  /// The user added feeds after first run: Add Feed or an OPML import (AUR-51). Same rules as
+  /// ``firstRunFinished``: automatic (a new feed has no history, so it's due) and it
+  /// `catchesUpLibraryAdditions`, so a feed added during a running batch is still fetched.
+  case feedsAdded
 
   /// The user asked for this refresh, so FeedHealth backoff doesn't apply (AUR-71):
   /// `FeedHealthTracker.isDue(_:at:userInitiated:)` decides.
   public var isUserInitiated: Bool {
     switch self {
     case .pullToRefresh, .retryNow: true
-    case .launch, .backgroundTask, .macTimer, .firstRunFinished: false
+    case .launch, .backgroundTask, .macTimer, .firstRunFinished, .feedsAdded: false
     }
   }
 
@@ -30,7 +34,7 @@ public enum RefreshTrigger: Sendable, Equatable {
   /// even when it joined a batch already running (AUR-74).
   public var catchesUpLibraryAdditions: Bool {
     switch self {
-    case .firstRunFinished: true
+    case .firstRunFinished, .feedsAdded: true
     case .launch, .pullToRefresh, .backgroundTask, .macTimer, .retryNow: false
     }
   }

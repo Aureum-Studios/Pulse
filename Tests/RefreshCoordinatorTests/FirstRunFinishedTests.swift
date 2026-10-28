@@ -26,11 +26,14 @@ private func makeCoordinator(
 struct FirstRunFinishedTests {
   @Test func isAutomatic() {
     #expect(!RefreshTrigger.firstRunFinished.isUserInitiated)
+    #expect(!RefreshTrigger.feedsAdded.isUserInitiated)
   }
 
-  /// Only first run catches up library additions after sharing a batch.
-  @Test func onlyFirstRunCatchesUpLibraryAdditions() {
+  /// Only the library-addition triggers (first run; Add Feed / OPML import, AUR-51) catch up
+  /// library additions after sharing a batch.
+  @Test func onlyLibraryAdditionTriggersCatchUpLibraryAdditions() {
     #expect(RefreshTrigger.firstRunFinished.catchesUpLibraryAdditions)
+    #expect(RefreshTrigger.feedsAdded.catchesUpLibraryAdditions)
     for trigger in [RefreshTrigger.launch, .pullToRefresh, .backgroundTask, .macTimer, .retryNow(feedID: "a")] {
       #expect(!trigger.catchesUpLibraryAdditions, "\(trigger)")
     }

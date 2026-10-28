@@ -16,6 +16,8 @@ final class AppSession {
   /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
   /// yet; the reader UI should use it rather than the model methods.
   let libraryMutations: LibraryMutations
+  /// Add Feed, rename, folders, OPML (AUR-51).
+  let feedManagement: FeedManagementComposition
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
@@ -23,6 +25,7 @@ final class AppSession {
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
+    feedManagement = FeedManagementComposition(sync: sync, refresh: refresh.coordinator)
   }
 }
 
@@ -46,7 +49,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        RootView(firstRun: session.firstRun, refresh: session.refresh)
+        RootView(firstRun: session.firstRun, refresh: session.refresh, feedManagement: session.feedManagement)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }
@@ -65,7 +68,8 @@ struct PulseApp: App {
     #if os(macOS)
     Settings {
       LibraryGate(loader) { session in
-        SettingsView(refresh: session.refresh)
+        SettingsView(refresh: session.refresh, feedManagement: session.feedManagement)
+          .modelContainer(session.sync.modelContainer)
       }
     }
     #endif

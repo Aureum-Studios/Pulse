@@ -55,6 +55,10 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: FeedManagement
+      - package: PulsePackage
+        product: FeedManagementLibrary
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

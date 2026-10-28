@@ -76,8 +76,7 @@ public final class SyncStoreOPMLLibrary: OPMLLibraryStore {
     if folders.contains(where: { FolderNameKey.key($0.name) == key }) {
       return false
     }
-    let nextSortOrder = (folders.map(\.sortOrder).max() ?? -1) + 1
-    context.insert(Folder(name: name, sortOrder: nextSortOrder))
+    context.insert(Folder(name: name, sortOrder: LibraryOrganizer.nextSortOrder(after: folders)))
     try save()
     return true
   }

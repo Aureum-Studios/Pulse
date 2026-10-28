@@ -39,7 +39,14 @@ final class SyncComposition {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
     let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
 
-    modelContainer = try StoreOpener.openStore(logger: logger)
+    var inMemory = false
+    #if DEBUG
+      // UI tests start from an empty library that leaves nothing behind (AUR-51).
+      inMemory = ProcessInfo.processInfo.arguments.contains("-PulseInMemoryStore")
+    #endif
+    modelContainer = try StoreOpener.openStore(logger: logger) {
+      try SyncStoreSchema.makeModelContainer(inMemory: inMemory)
+    }
 
     var arguments: [String] = []
     #if DEBUG

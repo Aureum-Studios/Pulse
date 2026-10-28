@@ -89,6 +89,15 @@ let package = Package(
             name: "OnboardingLibrary",
             targets: ["OnboardingLibrary"]
         ),
+        .library(
+            name: "FeedManagement",
+            targets: ["FeedManagement"]
+        ),
+        // Apple platforms only (SwiftData, FeedKit).
+        .library(
+            name: "FeedManagementLibrary",
+            targets: ["FeedManagementLibrary"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -257,6 +266,34 @@ let package = Package(
                 "FeedRefreshPipeline",
             ],
             path: "Tests/OnboardingLibraryTests"
+        ),
+        // Feed management (AUR-51): Add Feed (validation, discovery chooser, duplicate warning),
+        // rename feed, folders CRUD + memberships, OPML import summary / export share file. Pure
+        // Swift models over the `FeedLibraryManaging` seam; the SwiftUI views are behind
+        // `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "FeedManagement",
+            dependencies: ["OPMLService", "Onboarding"],
+            path: "Sources/FeedManagement"
+        ),
+        .testTarget(
+            name: "FeedManagementTests",
+            dependencies: ["FeedManagement", "OPMLService"],
+            path: "Tests/FeedManagementTests"
+        ),
+        // Production `FeedLibraryManaging` (AUR-51): FeedFetching subscribe + SyncStore
+        // (`FeedSubscriptions`, `LibraryOrganizer`), OPML through SyncStoreOPML. Apple platforms only.
+        .target(
+            name: "FeedManagementLibrary",
+            dependencies: [
+                "FeedManagement", "FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML",
+            ],
+            path: "Sources/FeedManagementLibrary"
+        ),
+        .testTarget(
+            name: "FeedManagementLibraryTests",
+            dependencies: ["FeedManagementLibrary", "FeedManagement", "FeedFetching", "SyncStore", "OPMLService"],
+            path: "Tests/FeedManagementLibraryTests"
         ),
         // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
         // your data" copy. No in-memory fallback. Pure Swift model; the SwiftUI view is behind

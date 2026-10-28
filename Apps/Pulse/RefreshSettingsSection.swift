@@ -32,12 +32,14 @@ struct RefreshSettingsSection: View {
   }
 }
 
-/// Settings root. Only the Refresh section exists so far.
+/// Settings root: Feeds & Folders (AUR-51) and Refresh.
 struct SettingsView: View {
   let refresh: RefreshEnvironment
+  let feedManagement: FeedManagementComposition
 
   var body: some View {
     Form {
+      FeedsAndFoldersSettingsSection(feedManagement: feedManagement)
       RefreshSettingsSection(refresh: refresh)
     }
     .formStyle(.grouped)
