@@ -43,6 +43,8 @@ public enum ShellDestination: Hashable, Sendable {
   case following
   /// A folder (`SyncStore.Folder.id`).
   case folder(id: String)
+  /// One feed's items (`SyncStore.Feed.normalizedURL`), pushed from a Following grid (AUR-49).
+  case feed(id: String)
   /// The Saved area as a whole (iPhone Saved tab root listing Starred and Read Later): the umbrella,
   /// not SyncStore's `isSavedForLater`. Its sidebar row is the area's first (`ShellSidebar.row(for:)`).
   case saved
@@ -55,7 +57,7 @@ public enum ShellDestination: Hashable, Sendable {
   public var tab: ShellTab {
     switch self {
     case .today: .today
-    case .following, .folder: .following
+    case .following, .folder, .feed: .following
     case .saved, .starred, .readLater: .saved
     case .settings: .settings
     }
@@ -66,6 +68,8 @@ public enum ShellDestination: Hashable, Sendable {
     case .today: ShellCopy.today
     case .following: ShellCopy.allFollowing
     case .folder(let id): folders.first { $0.id == id }?.name ?? ShellCopy.folder
+    // The feed screen titles itself with the feed's name.
+    case .feed: ShellCopy.feed
     case .saved: ShellCopy.saved
     case .starred: ShellCopy.starred
     case .readLater: ShellCopy.readLater
@@ -78,6 +82,7 @@ public enum ShellDestination: Hashable, Sendable {
     case .today: "newspaper"
     case .following: "square.stack"
     case .folder: "folder"
+    case .feed: "dot.radiowaves.up.forward"
     case .saved: "bookmark"
     case .starred: "star"
     case .readLater: "bookmark"
@@ -85,12 +90,13 @@ public enum ShellDestination: Hashable, Sendable {
     }
   }
 
-  /// Stable name inside identifiers (`folder.<id>` for folders).
+  /// Stable name inside identifiers (`folder.<id>` for folders, `feed.<id>` for feeds).
   public var accessibilityName: String {
     switch self {
     case .today: "today"
     case .following: "following"
     case .folder(let id): "folder.\(id)"
+    case .feed(let id): "feed.\(id)"
     case .saved: "saved"
     case .starred: "starred"
     case .readLater: "readLater"

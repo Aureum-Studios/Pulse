@@ -6,6 +6,7 @@ public enum ShellCopy {
   public static var following: String { localized("Following") }
   public static var allFollowing: String { localized("All Following") }
   public static var folder: String { localized("Folder") }
+  public static var feed: String { localized("Feed") }
   public static var saved: String { localized("Saved") }
   public static var starred: String { localized("Starred") }
   public static var readLater: String { localized("Read Later") }

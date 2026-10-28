@@ -68,6 +68,19 @@ public final class ShellNavigation {
     }
   }
 
+  /// What the split view's middle column pushes above its row (AUR-49: a feed over its grid):
+  /// the selected tab's stack after its first entry. Writing it keeps the row and replaces what's
+  /// above; popping to the row of a bare root (Today, or All Following never pushed) changes
+  /// nothing, so the column's stack echoing an empty path is a no-op.
+  public var splitPath: [ShellDestination] {
+    get { Array(path(for: selectedTab).dropFirst()) }
+    set {
+      let stack = path(for: selectedTab)
+      if newValue.isEmpty && stack.count <= 1 { return }
+      setPath([stack.first ?? splitDestination] + newValue, for: selectedTab)
+    }
+  }
+
   /// The tab's stack above its root.
   public func path(for tab: ShellTab) -> [ShellDestination] {
     stacks[tab] ?? []
@@ -94,12 +107,18 @@ public final class ShellNavigation {
   /// (or All Following, if it was pushed under the folder); in the split view the sidebar row
   /// falls back to All Following, the bare Following root's row.
   public func foldersDidChange(ids: Set<String>) {
+    cut { if case .folder(let id) = $0 { !ids.contains(id) } else { false } }
+  }
+
+  /// Feeds changed (unsubscribe here or on another device, AUR-49): same rule as folders, so an
+  /// open feed that's gone falls back to the grid it was opened from.
+  public func feedsDidChange(ids: Set<String>) {
+    cut { if case .feed(let id) = $0 { !ids.contains(id) } else { false } }
+  }
+
+  private func cut(where isGone: (ShellDestination) -> Bool) {
     for (tab, stack) in stacks {
-      let gone = stack.firstIndex {
-        if case .folder(let id) = $0 { return !ids.contains(id) }
-        return false
-      }
-      if let gone { stacks[tab] = Array(stack[..<gone]) }
+      if let gone = stack.firstIndex(where: isGone) { stacks[tab] = Array(stack[..<gone]) }
     }
   }
 }

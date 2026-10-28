@@ -103,9 +103,12 @@ public struct AppShellView<Content: View, Detail: View>: View {
       .navigationTitle(ShellCopy.appTitle)
       .navigationSplitViewColumnWidth(min: 180, ideal: 220)
     } content: {
-      // Note: no NavigationStack here yet; AUR-49/50 add one before anything pushes in this column.
-      content(navigation.splitDestination)
-        .navigationSplitViewColumnWidth(min: 260, ideal: 340)
+      // The row's screen, with what it pushes (a feed over its grid, AUR-49) on top.
+      NavigationStack(path: $navigation.splitPath) {
+        content(navigation.splitDestination)
+          .navigationDestination(for: ShellDestination.self) { content($0) }
+      }
+      .navigationSplitViewColumnWidth(min: 260, ideal: 340)
     } detail: {
       detail()
     }

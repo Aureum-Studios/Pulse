@@ -29,6 +29,9 @@ struct ShellScreen: View {
       if let scope = FollowingScope(destination) {
         FollowingScreen(scope: scope, folders: folders, refresh: refresh)
       }
+    case .feed:
+      List {}
+        .accessibilityIdentifier(destination.accessibilityID)
     case .saved:
       // Normally the Saved tab root (AppShellView lists it); here only if something pushes it.
       // Same row source as every tab root list (PQ2).
