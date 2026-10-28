@@ -61,13 +61,14 @@ final class TodayJourneyTests: XCTestCase {
     add(attachment)
   }
 
-  /// Pull-to-refresh on Today's scroll view until `id` shows. A synthesized drag on a loaded
-  /// simulator sometimes doesn't register as a pull (no refresh starts), so up to three pulls.
+  /// Pull-to-refresh on Today's scroll view until `id` shows. The drag starts in the content, below
+  /// the (large-title) navigation bar that overlays the scroll view's top ~20%: a drag starting on
+  /// the bar doesn't scroll. A synthesized drag on a loaded simulator can still miss, so up to three.
   private func pullToRefresh(until id: String, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
     let screen = element(ID.home)
     for _ in 0..<3 {
-      let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
-      let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+      let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+      let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
       start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
       if element(id).waitForExistence(timeout: timeout) { return }
     }
