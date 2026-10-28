@@ -158,6 +158,35 @@ struct TodayWidgetHandOffTests {
     #expect(try store.read()?.hero?.thumbnailFileName == FileThumbnailStore.fileName(for: URL(string: "https://slow.example/a.jpg")!))
   }
 
+  /// r4 B10: a background refresh returns (and the BG task is completed) only after the text
+  /// snapshot is written, while the thumbnail download is still held.
+  @Test func aBackgroundRefreshReturnsAfterTheTextSnapshotIsWritten() async throws {
+    let container = try makeContainer()
+    let store = InMemoryWidgetSnapshotStore()
+    let downloads = HeldDownloads()
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("B10-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let bridge = FeedRefreshPipeline.todayWidgetBridge(
+      container: container, store: store, reloader: ReloadSpy(),
+      thumbnails: ThumbnailPrefetcher(
+        store: FileThumbnailStore(container: directory, fetcher: downloads, processor: SniffingThumbnailProcessor())),
+      clock: FixedTodayClock(t0))
+    let coordinator = FeedRefreshPipeline.makeCoordinator(
+      container: container,
+      transport: ScriptedTransport([{ _ in http(200, imageRSS) }]),
+      now: { t0 },
+      postRefresh: PostRefreshDependencies(widgets: bridge))
+
+    _ = await coordinator.refresh(.backgroundTask)  // no waitUntilIdle: the snapshot is there now
+    let snapshot = try #require(try store.read())
+    #expect(snapshot.hero?.itemID != nil)
+    #expect(snapshot.hero?.thumbnailFileName == nil)
+    #expect(await soon { await downloads.waiting == 1 })
+    await downloads.release()
+    await bridge.waitUntilIdle()
+    #expect(try store.read()?.hero?.thumbnailFileName != nil)
+  }
+
   #if canImport(WidgetKit)
   /// r3 O5: without the app group's container the app gets text-only cards (and a log line).
   @Test func noAppGroupContainerMeansNoThumbnails() async {

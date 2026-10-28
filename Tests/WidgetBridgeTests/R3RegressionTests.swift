@@ -74,13 +74,47 @@ struct R3BridgeSchedulingTests {
     #expect(try store.read()?.emptyState != nil)
   }
 
-  /// B5: `refreshDidWrite()` only schedules; it returns before the compose reads the library.
-  @Test func theRefreshHandOffDoesNotWaitForTheUpdate() async throws {
+  /// r4 B10: the refresh hand-off returns only once the text-only snapshot is written (a
+  /// background task is completed right after it), but never waits for a thumbnail download.
+  @Test func theRefreshHandOffReturnsAfterTheTextWriteButNotTheDownload() async throws {
+    let library = GatedTodayLibrary(hold: [1])
+    await library.set([item("a", minutesAgo: 1, image: "https://img.example/a.jpg")])
+    let fetcher = HeldThumbnailFetcher()
+    let container = temporaryDirectory("B10")
+    defer { try? FileManager.default.removeItem(at: container) }
+    let store = RecordingSnapshotStore()
+    let bridge = TodayWidgetBridge(
+      library: library, store: store, reloader: SpyTimelineReloader(), clock: FixedTodayClock(now), calendar: utc,
+      thumbnails: ThumbnailPrefetcher(
+        store: FileThumbnailStore(container: container, fetcher: fetcher, processor: SniffingThumbnailProcessor())))
+
+    let returned = ReturnFlag()
+    let handOff = Task {
+      await bridge.refreshDidWrite()
+      returned.set(writesAtReturn: store.history.count)
+    }
+    #expect(await eventually { await library.arrivedAtGate == 1 })
+    try await Task.sleep(nanoseconds: 50_000_000)
+    #expect(!returned.isSet, "the hand-off returned before the text snapshot was written")
+    await library.release(1)
+    await handOff.value
+
+    #expect(returned.writesAtReturn == 1)
+    #expect(store.history.first?.hero?.itemID == "a")
+    #expect(store.history.first?.hero?.thumbnailFileName == nil)
+    #expect(await eventually { await fetcher.waiting == 1 })  // returned with the download still held
+    await fetcher.release()
+    await bridge.waitUntilIdle()
+    #expect(store.history.last?.hero?.thumbnailFileName == name("https://img.example/a.jpg"))
+  }
+
+  /// r4 B10: marks keep only scheduling: a library change returns while its compose is held.
+  @Test func aLibraryChangeOnlySchedules() async throws {
     let library = GatedTodayLibrary(hold: [1])
     await library.set([item("a", minutesAgo: 1)])
     let store = InMemoryWidgetSnapshotStore()
     let bridge = TodayWidgetBridge(library: library, store: store, reloader: SpyTimelineReloader(), clock: FixedTodayClock(now))
-    await bridge.refreshDidWrite()  // would hang here if it awaited the held compose
+    await bridge.libraryDidChange()  // would hang here if it awaited the held compose
     #expect(await eventually { await library.arrivedAtGate == 1 })
     #expect(store.writeCount == 0)
     await library.release(1)
@@ -306,8 +340,8 @@ struct R3RequestPolicyTests {
     "127.0.0.1", "localhost:8080", "169.254.169.254", "10.0.0.1", "192.168.1.1", "[::1]", "printer.local", "0.0.0.0",
   ])
   func reviewerHostsAreRefused(_ host: String) {
-    #expect(TodayWidgetSnapshot.thumbnailSourceURL("http://\(host)/a.jpg") == nil)
-    #expect(TodayWidgetSnapshot.thumbnailSourceURL("https://\(host)/a.jpg") == nil)
+    #expect(ThumbnailRequestPolicy.sourceURL("http://\(host)/a.jpg") == nil)
+    #expect(ThumbnailRequestPolicy.sourceURL("https://\(host)/a.jpg") == nil)
   }
 
   @Test(arguments: [
@@ -338,12 +372,12 @@ struct R3RequestPolicyTests {
 
   /// B6: redirects are held to the same rule, and lose any credentials.
   @Test func redirectsFollowTheSameRule() {
-    #expect(ThumbnailRequestPolicy.redirectTarget(URL(string: "http://169.254.169.254/latest/meta-data/")) == nil)
-    #expect(ThumbnailRequestPolicy.redirectTarget(URL(string: "https://[::1]/a.jpg")) == nil)
-    #expect(ThumbnailRequestPolicy.redirectTarget(URL(string: "file:///etc/passwd")) == nil)
-    #expect(ThumbnailRequestPolicy.redirectTarget(nil) == nil)
+    #expect(ThumbnailRequestPolicy.requestTarget(URL(string: "http://169.254.169.254/latest/meta-data/")) == nil)
+    #expect(ThumbnailRequestPolicy.requestTarget(URL(string: "https://[::1]/a.jpg")) == nil)
+    #expect(ThumbnailRequestPolicy.requestTarget(URL(string: "file:///etc/passwd")) == nil)
+    #expect(ThumbnailRequestPolicy.requestTarget(nil) == nil)
     #expect(
-      ThumbnailRequestPolicy.redirectTarget(URL(string: "https://u:p@cdn.example.com/a.jpg"))?.absoluteString
+      ThumbnailRequestPolicy.requestTarget(URL(string: "https://u:p@cdn.example.com/a.jpg"))?.absoluteString
         == "https://cdn.example.com/a.jpg")
   }
 
@@ -353,4 +387,13 @@ struct R3RequestPolicyTests {
       "public.jpeg", "public.png", "com.compuserve.gif", "org.webmproject.webp", "public.heic", "public.heif",
     ])
   }
+}
+
+/// Records when a call returned and how many writes had happened by then.
+private final class ReturnFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var writes: Int?
+  var isSet: Bool { lock.withLock { writes != nil } }
+  var writesAtReturn: Int? { lock.withLock { writes } }
+  func set(writesAtReturn: Int) { lock.withLock { writes = writesAtReturn } }
 }

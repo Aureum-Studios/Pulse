@@ -121,6 +121,24 @@ struct LibraryMutationsTests {
     #expect(later.notifications == 1)
     #expect(observer.notifications == 1)
   }
+
+  /// r4 O16: the pending change is replayed once: connecting again (another observer, or the
+  /// same one) replays nothing.
+  @Test func aSecondConnectDoesNotReplay() async throws {
+    let (container, observer, _) = try setUp()
+    let relay = LibraryChangeRelay()
+    await relay.libraryDidChange()
+    relay.connect(observer)
+    for _ in 0..<2000 where observer.notifications == 0 { try await Task.sleep(nanoseconds: 1_000_000) }
+    #expect(observer.notifications == 1)
+
+    let second = RecordingLibraryObserver(container: container)
+    relay.connect(second)
+    relay.connect(observer)
+    try await Task.sleep(nanoseconds: 200_000_000)  // a replay is a Task: give one time to land
+    #expect(second.notifications == 0)
+    #expect(observer.notifications == 1)
+  }
 }
 
 /// r2 B4: a sync round that applied remote read / hidden changes notifies the observer after its

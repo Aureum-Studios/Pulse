@@ -95,7 +95,7 @@ struct TodayWidgetSnapshotTests {
   /// Thumbnail sources keep the http(s)-only rule and never carry credentials (r1 O7, PQ2); the
   /// rest of the URL is kept.
   @Test func thumbnailSourceURLsAreWebOnlyWithoutCredentials() {
-    func source(_ raw: String) -> String? { TodayWidgetSnapshot.thumbnailSourceURL(raw)?.absoluteString }
+    func source(_ raw: String) -> String? { ThumbnailRequestPolicy.sourceURL(raw)?.absoluteString }
     #expect(source(" https://user:pw@img.example/a.jpg?s=1 ") == "https://img.example/a.jpg?s=1")
     #expect(source("https://img.example:443/a.jpg") == "https://img.example:443/a.jpg")
     #expect(source("https://img.example:8443/a.jpg") == nil)  // r3 B6: default ports only
