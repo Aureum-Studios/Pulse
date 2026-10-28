@@ -65,7 +65,8 @@ struct OwnershipTests {
     // Retry a joined the batch's fetch of a; c's fetch is queued for a slot (batch + retry).
     #expect(await eventually { await c.fetchWaiterCount("a") == 2 })
     #expect(await eventually { await c.fetchWaiterCount("c") == 2 })
-    #expect(await c.slotWaiterCount == 1)
+    // c's fetch queues for a slot from its own task, unordered with the joins above (AUR-86): wait for it.
+    #expect(await eventually { await c.slotWaiterCount == 1 })
     #expect(await r.inFlight == 2)
     await r.releaseAll()
     let (ra, rc, all) = await (retryA.value, retryC.value, batch.value)
