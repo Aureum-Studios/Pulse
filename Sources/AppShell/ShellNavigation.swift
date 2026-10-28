@@ -32,8 +32,10 @@ public final class ShellNavigation {
 
   /// The screen on top of the selected tab. Setting it means "navigate to": it switches to the
   /// destination's tab with just that screen above the root; a root the tab lists as a row (All
-  /// Following) is pushed too, so its screen, not the root list, shows on iPhone. Destinations the
-  /// platform doesn't show are ignored.
+  /// Following) is pushed too, so its screen, not the root list, shows on iPhone. A pushed-only
+  /// destination (`.feed`) goes above its row (`[owningRow, destination]`), so the split view
+  /// keeps that row highlighted and back returns to it. Destinations the platform doesn't show are
+  /// ignored.
   ///
   /// Not a round-trip at a bare Following root: the getter returns `.following` for the empty
   /// stack, and writing that back pushes All Following one level (`[.following]`). Write it only to
@@ -47,7 +49,11 @@ public final class ShellNavigation {
       // Assumes whether a tab's root is one of its rows never depends on folders (folders only
       // add `.folder` rows, never a root), so the lookup can pass none.
       let rootIsRow = ShellSidebar.rootRows(for: tab, folders: [])?.contains(tab.root) ?? false
-      stacks[tab] = newValue == tab.root && !rootIsRow ? [] : [newValue]
+      if !newValue.isSidebarRow {
+        stacks[tab] = [newValue.owningRow, newValue]
+      } else {
+        stacks[tab] = newValue == tab.root && !rootIsRow ? [] : [newValue]
+      }
     }
   }
 
@@ -57,7 +63,7 @@ public final class ShellNavigation {
   }
 
   /// `List(selection:)` binding. Re-setting the row the stack starts from keeps what's pushed
-  /// above it; `nil` keeps the selection (the sidebar always has a row selected). A bare Saved root
+  /// above it; a pushed-only destination goes above its row, as with `selection`; `nil` keeps the selection (the sidebar always has a row selected). A bare Saved root
   /// shows as Starred, so picking Starred there pushes it: going compact then shows Starred, not
   /// the Saved list.
   public var sidebarSelection: ShellDestination? {

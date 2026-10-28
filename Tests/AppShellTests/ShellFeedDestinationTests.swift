@@ -11,7 +11,9 @@ struct ShellFeedDestinationTests {
     #expect(feed.tab == .following)
     #expect(feed.accessibilityID == "shell.destination.feed.https://a.example/feed")
     #expect(feed.title(folders: []) == "Feed")
-    #expect(ShellSidebar.row(for: feed) == feed)
+    #expect(!feed.isSidebarRow)
+    #expect(feed.owningRow == .following)
+    #expect(ShellSidebar.row(for: feed) == .following)
   }
 
   @Test func onIPhoneAFeedPushesOverItsGrid() {
@@ -57,5 +59,41 @@ struct ShellFeedDestinationTests {
     #expect(nav.path(for: .following) == [.following, feed])
     nav.feedsDidChange(ids: [])
     #expect(nav.path(for: .following) == [.following])
+  }
+
+  /// B2: "navigate to" a feed puts it over its row, never as a column root.
+  @Test func selectingAFeedOnThePadPutsItOverAllFollowing() {
+    let nav = ShellNavigation(platform: .pad)
+    nav.selection = feed
+    #expect(nav.selectedTab == .following)
+    #expect(nav.path(for: .following) == [.following, feed])
+    #expect(nav.splitDestination == .following)
+    #expect(nav.sidebarSelection == .following)
+    #expect(nav.splitPath == [feed])
+    nav.splitPath = []
+    #expect(nav.path(for: .following) == [.following])
+  }
+
+  @Test func selectingAFeedOnThePhonePushesItOverAllFollowing() {
+    let nav = ShellNavigation(platform: .phone)
+    nav.selection = feed
+    #expect(nav.path(for: .following) == [.following, feed])
+    #expect(nav.selection == feed)
+    nav.setPath([.following], for: .following)
+    #expect(nav.selection == .following)
+  }
+
+  @Test func aFeedAsTheSidebarSelectionGoesOverItsRow() {
+    let nav = ShellNavigation(platform: .pad)
+    nav.sidebarSelection = .folder(id: "tech")
+    nav.sidebarSelection = feed
+    #expect(nav.path(for: .following) == [.following, feed])
+    #expect(nav.sidebarSelection == .following)
+  }
+
+  @Test func everyRowIsASidebarRowAndOnlyTheFeedIsPushedOnly() {
+    let rows: [ShellDestination] = [.today, .following, .folder(id: "f"), .saved, .starred, .readLater, .settings]
+    #expect(rows.allSatisfy { $0.isSidebarRow && $0.owningRow == $0 })
+    #expect(ShellSidebar.row(for: .saved) == .starred)
   }
 }

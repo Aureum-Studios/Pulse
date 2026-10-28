@@ -63,6 +63,20 @@ public enum ShellDestination: Hashable, Sendable {
     }
   }
 
+  /// Whether the sidebar can select this: a row, or a tab root it maps to a row (`.saved` shows
+  /// as Starred, `ShellSidebar.row(for:)`). A pushed-only screen (`.feed`, AUR-50's reader later)
+  /// isn't: it sits on a stack above `owningRow`.
+  public var isSidebarRow: Bool {
+    switch self {
+    case .feed: false
+    case .today, .following, .folder, .saved, .starred, .readLater, .settings: true
+    }
+  }
+
+  /// The row a destination is shown under: itself for a row, else its tab's root (a feed opened
+  /// without a grid sits over All Following).
+  public var owningRow: ShellDestination { isSidebarRow ? self : tab.root }
+
   public func title(folders: [ShellFolder]) -> String {
     switch self {
     case .today: ShellCopy.today
