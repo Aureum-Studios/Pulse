@@ -152,6 +152,16 @@ struct ReaderSessionTests {
     #expect(reader.actionFailed)
     #expect(reader.article?.isRead == true)
   }
+
+  @Test("a drag pages only when it's long and mostly horizontal; leftward is next")
+  func swipeClassification() {
+    #expect(ReaderSwipe(dx: -80, dy: 10) == .next)
+    #expect(ReaderSwipe(dx: 80, dy: -10) == .previous)
+    #expect(ReaderSwipe(dx: -59, dy: 0) == nil)
+    #expect(ReaderSwipe(dx: -100, dy: 60) == nil)
+    #expect(ReaderSwipe(dx: 0, dy: -300) == nil)
+    #expect(ReaderSwipe(dx: 120, dy: 60) == .previous)
+  }
 }
 
 extension ReaderArticle {

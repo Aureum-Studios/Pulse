@@ -142,18 +142,21 @@ public struct ReaderWebView {
     }
 
     #if canImport(UIKit)
-    /// Left / right swipe recognizers that run alongside the web view's own scrolling.
+    /// A horizontal-swipe recognizer that runs alongside the web view's own scrolling. A pan judged
+    /// on distance and direction when it ends, not a `UISwipeGestureRecognizer`, so a slow or
+    /// late-delivered swipe (VoiceOver users, a loaded device) still pages.
     func addSwipeRecognizers(to webView: WKWebView) {
-      for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
-        let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
-        recognizer.direction = direction
-        recognizer.delegate = self
-        webView.addGestureRecognizer(recognizer)
-      }
+      let recognizer = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+      recognizer.delegate = self
+      recognizer.cancelsTouchesInView = false
+      webView.addGestureRecognizer(recognizer)
     }
 
-    @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
-      parent?.onSwipe?(recognizer.direction == .left ? .next : .previous)
+    @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
+      guard recognizer.state == .ended, let view = recognizer.view else { return }
+      let translation = recognizer.translation(in: view)
+      guard let swipe = ReaderSwipe(dx: translation.x, dy: translation.y) else { return }
+      parent?.onSwipe?(swipe)
     }
     #endif
   }
