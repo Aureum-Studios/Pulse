@@ -127,12 +127,22 @@ struct LastRefreshRecorderTests {
   }
 }
 
+/// `UserDefaults` whose values live in this object, not in cfprefsd. A real suite's value lives
+/// in cfprefsd, a daemon shared by every process: when it restarts (or runs out of file
+/// descriptors, which leaked suites caused), an unflushed value is dropped between two writes
+/// and the older write wins (AUR-83). The rule tests need only the store's read-compare-write;
+/// `userDefaultsStorePersistsAcrossInstances` keeps a real suite.
+private final class InProcessDefaults: UserDefaults, @unchecked Sendable {
+  private let lock = NSLock()
+  private var values: [String: Any] = [:]
+  init() { super.init(suiteName: nil)! }
+  override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
+  override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
+}
+
 /// Both stores share the rules, so every rule runs against both.
 private func stores() -> [any LastRefreshStoring] {
-  let suite = "pulse.tests.\(UUID().uuidString)"
-  let defaults = UserDefaults(suiteName: suite)!
-  defaults.removePersistentDomain(forName: suite)
-  return [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: defaults)]
+  [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: InProcessDefaults())]
 }
 
 struct LastRefreshStoreTests {
