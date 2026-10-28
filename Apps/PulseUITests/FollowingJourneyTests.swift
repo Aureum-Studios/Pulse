@@ -184,6 +184,7 @@ final class FollowingJourneyTests: XCTestCase {
   func testSelectSeveralFeedsAndUnsubscribeAfterConfirming() {
     openAllFollowing()
     element(ID.select).tap()
+    XCTAssertTrue(element(ID.unsubscribeSelected).waitForExistence(timeout: timeout), "select mode shows Unsubscribe…")
     XCTAssertFalse(element(ID.unsubscribeSelected).isEnabled, "nothing selected yet")
     tile(Feed.alpha).tap()
     tile(Feed.gamma).tap()
