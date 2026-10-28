@@ -55,6 +55,12 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: TodayComposer
+      - package: PulsePackage
+        product: TodayPresentation
+      - package: PulsePackage
+        product: SyncStoreToday
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

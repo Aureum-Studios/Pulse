@@ -31,6 +31,11 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A48F0000000000000000B001 /* TodayPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D001 /* TodayPresentation */; };
+		A48F0000000000000000B002 /* SyncStoreToday in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D002 /* SyncStoreToday */; };
+		A48F0000000000000000B003 /* TodayComposer in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D003 /* TodayComposer */; };
+		A48F0000000000000000B004 /* TodayComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F004 /* TodayComposition.swift */; };
+		A48F0000000000000000B005 /* TodayJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F005 /* TodayJourneyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +54,8 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A48F0000000000000000F004 /* TodayComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayComposition.swift; sourceTree = "<group>"; };
+		A48F0000000000000000F005 /* TodayJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +75,9 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A48F0000000000000000B001 /* TodayPresentation in Frameworks */,
+				A48F0000000000000000B002 /* SyncStoreToday in Frameworks */,
+				A48F0000000000000000B003 /* TodayComposer in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,6 +112,7 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A48F0000000000000000F004 /* TodayComposition.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -138,6 +149,7 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A48F0000000000000000F005 /* TodayJourneyTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -171,6 +183,9 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A48F0000000000000000D001 /* TodayPresentation */,
+				A48F0000000000000000D002 /* SyncStoreToday */,
+				A48F0000000000000000D003 /* TodayComposer */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -273,6 +288,7 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A48F0000000000000000B004 /* TodayComposition.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +298,7 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A48F0000000000000000B005 /* TodayJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -586,6 +603,18 @@
 		A47F0000000000000000D003 /* AppShell */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppShell;
+		};
+		A48F0000000000000000D001 /* TodayPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TodayPresentation;
+		};
+		A48F0000000000000000D002 /* SyncStoreToday */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SyncStoreToday;
+		};
+		A48F0000000000000000D003 /* TodayComposer */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TodayComposer;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;

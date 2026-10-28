@@ -1,13 +1,14 @@
 import AppShell
 import SwiftUI
 
-/// One screen per `ShellDestination` (AUR-47). Placeholders until their issues land: AUR-48 Today,
-/// AUR-49 Following + folders, AUR-50 Saved + reader, AUR-52 Settings. Swap a case's body; the
+/// One screen per `ShellDestination` (AUR-47). Today is `TodayScreen` (AUR-48); placeholders until
+/// their issues land: AUR-49 Following + folders, AUR-50 Saved + reader, AUR-52 Settings. Swap a case's body; the
 /// shell (tabs / sidebar) doesn't change.
 struct ShellScreen: View {
   let destination: ShellDestination
   let folders: [ShellFolder]
   let refresh: RefreshEnvironment
+  let today: TodayEnvironment
 
   var body: some View {
     if destination == .settings {
@@ -22,8 +23,9 @@ struct ShellScreen: View {
   @ViewBuilder private var screen: some View {
     switch destination {
     case .today:
-      // `pulse.home`: the first screen after onboarding (OnboardingJourneyTests).
-      feedList(id: "pulse.home")
+      // `pulse.home` (TodayAccessibilityID.screen): the first screen after onboarding
+      // (OnboardingJourneyTests, AppShellSmokeTests, TodayJourneyTests).
+      TodayScreen(environment: today)
     case .following, .folder:
       feedList(id: destination.accessibilityID)
     case .saved:

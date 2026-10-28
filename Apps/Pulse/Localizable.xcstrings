@@ -300,6 +300,306 @@
           }
         }
       }
+    },
+    "today.card.untitled" : {
+      "comment" : "Today card: story with no title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled"
+          }
+        }
+      }
+    },
+    "today.empty.addFeeds" : {
+      "comment" : "Today empty state: opens the ways to add feeds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Feeds"
+          }
+        }
+      }
+    },
+    "today.empty.allCaughtUp.message" : {
+      "comment" : "Today: everything recent is read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve read everything from the last few days."
+          }
+        }
+      }
+    },
+    "today.empty.allCaughtUp.title" : {
+      "comment" : "Today: everything recent is read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re All Caught Up"
+          }
+        }
+      }
+    },
+    "today.empty.noFeeds.message" : {
+      "comment" : "Today: no subscriptions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a few feeds and their latest stories show up here."
+          }
+        }
+      }
+    },
+    "today.empty.noFeeds.title" : {
+      "comment" : "Today: no subscriptions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Feeds Yet"
+          }
+        }
+      }
+    },
+    "today.empty.noItems.message" : {
+      "comment" : "Today: feeds, but nothing recent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing new arrived lately. Feeds you just added show up after the next refresh."
+          }
+        }
+      }
+    },
+    "today.empty.noItems.title" : {
+      "comment" : "Today: feeds, but nothing recent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No New Stories"
+          }
+        }
+      }
+    },
+    "today.failed.message" : {
+      "comment" : "Today: read failure explanation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your stories are safe. Try again, or refresh."
+          }
+        }
+      }
+    },
+    "today.failed.title" : {
+      "comment" : "Today: the library couldn't be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today Couldn’t Load"
+          }
+        }
+      }
+    },
+    "today.failed.tryAgain" : {
+      "comment" : "Today: reads the library again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        }
+      }
+    },
+    "today.hint.pull" : {
+      "comment" : "Today (iPhone/iPad): how to refresh",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pull down to check for new stories."
+          }
+        }
+      }
+    },
+    "today.hint.refreshCommand" : {
+      "comment" : "Today (Mac): how to refresh",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Refresh or press ⌘R to check for new stories."
+          }
+        }
+      }
+    },
+    "today.loading.title" : {
+      "comment" : "Today: loading, e.g. while the feeds just added are fetched",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting your stories…"
+          }
+        }
+      }
+    },
+    "today.newStories.one" : {
+      "comment" : "Today: pill, one story arrived",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 new story"
+          }
+        }
+      }
+    },
+    "today.newStories.other" : {
+      "comment" : "Today: pill, several stories arrived",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld new stories"
+          }
+        }
+      }
+    },
+    "today.refresh" : {
+      "comment" : "Today (Mac): toolbar button that refreshes every feed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        }
+      }
+    },
+    "today.section.earlierToday" : {
+      "comment" : "Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier Today"
+          }
+        }
+      }
+    },
+    "today.section.lastHour" : {
+      "comment" : "Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Hour"
+          }
+        }
+      }
+    },
+    "today.section.more" : {
+      "comment" : "Today: cards a section didn't show",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld more in Following"
+          }
+        }
+      }
+    },
+    "today.section.older" : {
+      "comment" : "Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older"
+          }
+        }
+      }
+    },
+    "today.section.thisWeek" : {
+      "comment" : "Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Week"
+          }
+        }
+      }
+    },
+    "today.section.timeAndFolder" : {
+      "comment" : "Today: time bucket · folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "today.section.unfiled" : {
+      "comment" : "Today: section of feeds in no folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other Feeds"
+          }
+        }
+      }
+    },
+    "today.section.yesterday" : {
+      "comment" : "Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

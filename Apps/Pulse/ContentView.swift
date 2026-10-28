@@ -6,9 +6,10 @@ import SyncStore
 
 /// The app once first run is done (AUR-47): `AppShellView` (iPhone tabs, iPad/Mac sidebar) over
 /// the shell's destinations. Also hosts the window-scoped refresh triggers: pull-to-refresh on the
-/// feed screens and (macOS) the timer while this window is open.
+/// feed screens (Today: `TodayScreen`) and (macOS) the timer while this window is open.
 struct ContentView: View {
   let refresh: RefreshEnvironment
+  let today: TodayEnvironment
   /// Per window, so each Mac window / iPad scene keeps its own place.
   @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
@@ -21,7 +22,7 @@ struct ContentView: View {
   var body: some View {
     let shellFolders = folders.map(ShellFolder.init)
     AppShellView(navigation: navigation, folders: shellFolders) { destination in
-      ShellScreen(destination: destination, folders: shellFolders, refresh: refresh)
+      ShellScreen(destination: destination, folders: shellFolders, refresh: refresh, today: today)
     } detail: {
       ReaderPlaceholder()
     }

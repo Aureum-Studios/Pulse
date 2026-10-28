@@ -64,6 +64,10 @@ let package = Package(
             targets: ["SyncStoreToday"]
         ),
         .library(
+            name: "TodayPresentation",
+            targets: ["TodayPresentation"]
+        ),
+        .library(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
         ),
@@ -217,6 +221,20 @@ let package = Package(
             name: "SyncStoreTodayTests",
             dependencies: ["SyncStoreToday", "SyncStore", "TodayComposer"],
             path: "Tests/SyncStoreTodayTests"
+        ),
+        // Today screen (AUR-48): library → TodayComposer → TodayScrollSession → what the screen
+        // shows (layout, loading with a refresh hint, empty states with add-feed paths), the
+        // new-stories pill, pull-to-refresh, the adaptive grid rule and its copy. Pure Swift model;
+        // the SwiftUI view is behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "TodayPresentation",
+            dependencies: ["TodayComposer"],
+            path: "Sources/TodayPresentation"
+        ),
+        .testTarget(
+            name: "TodayPresentationTests",
+            dependencies: ["TodayPresentation", "TodayComposer"],
+            path: "Tests/TodayPresentationTests"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.

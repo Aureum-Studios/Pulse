@@ -7,6 +7,7 @@ import StarterCatalog
 import SwiftData
 import SyncAvailability
 import SyncStore
+import TodayPresentation
 
 /// First-run onboarding wiring (AUR-70). Wiring only: the policy lives in `FirstRunPresentation`
 /// (when to show / dismiss), `OnboardingGate` (AUR-43: skip when the library already has feeds
@@ -29,7 +30,9 @@ final class FirstRunComposition {
   /// Holds the first-run refresh task started on dismissal (AUR-74); empty until then.
   private let newFeedsRefresh: TaskSlot
 
-  init(sync: SyncComposition, refresh: RefreshCoordinator) {
+  /// - Parameter todayActivity: marked running for the first-run refresh, so Today shows its
+  ///   loading state (with the refresh hint) until the new feeds' stories land (AUR-48).
+  init(sync: SyncComposition, refresh: RefreshCoordinator, todayActivity: TodayRefreshActivity) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
     let library = Self.library(sync: sync, refresh: refresh)
     #if DEBUG
@@ -41,7 +44,7 @@ final class FirstRunComposition {
     let slot = TaskSlot()
     newFeedsRefresh = slot
     presentation = FirstRunPresentation(
-      store: store, onFinished: { slot.task = Task { await library.onboardingDidFinish() } })
+      store: store, onFinished: { slot.task = todayActivity.track { await library.onboardingDidFinish() } })
     router = OnboardingRouter(model: presentation.model, actions: actions)
 
     let presentation = presentation
@@ -55,7 +58,7 @@ final class FirstRunComposition {
     }
   }
 
-  private static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {
+  static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {
     let controller = sync.controller
     return FirstRunLibrary(
       context: sync.modelContainer.mainContext,
@@ -66,7 +69,7 @@ final class FirstRunComposition {
       didChangeLibrary: { Task { await controller.localChangesDidOccur() } })
   }
 
-  private static func libraryActions(_ library: FirstRunLibrary) -> OnboardingActions {
+  static func libraryActions(_ library: FirstRunLibrary) -> OnboardingActions {
     OnboardingActions(
       loadStarterCatalog: { try await BundledStarterCatalogProvider().loadCatalog() },
       subscribe: { try await library.subscribe($0) },
@@ -97,7 +100,7 @@ private final class TaskSlot {
       return stubActions(arguments: arguments) ?? actions
     }
 
-    private static func stubActions(arguments: [String]) -> OnboardingActions? {
+    static func stubActions(arguments: [String]) -> OnboardingActions? {
       guard let index = arguments.firstIndex(of: stubArgument), index + 1 < arguments.count else { return nil }
       let succeed: Bool
       switch arguments[index + 1] {
