@@ -24,6 +24,17 @@ public protocol ReaderReadStateWriting: AnyObject {
 /// A horizontal swipe in the reader: left goes to the next item of the source list.
 public enum ReaderSwipe: Sendable, Equatable {
   case next, previous
+
+  /// Minimum horizontal travel, in points, for a drag to page.
+  public static let minimumDistance: Double = 60
+
+  /// Classifies a finished drag by its translation: mostly horizontal (at least twice as far
+  /// across as down) and at least ``minimumDistance`` long; leftward is next. Anything else is
+  /// scrolling, not paging.
+  public init?(dx: Double, dy: Double) {
+    guard abs(dx) >= Self.minimumDistance, abs(dx) >= 2 * abs(dy) else { return nil }
+    self = dx < 0 ? .next : .previous
+  }
 }
 
 /// One open reader page: the article, its controls and their actions (stories 65–77). Swiping is
