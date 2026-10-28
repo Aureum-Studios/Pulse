@@ -66,6 +66,10 @@ let package = Package(
             name: "LibraryLoading",
             targets: ["LibraryLoading"]
         ),
+        .library(
+            name: "AppShell",
+            targets: ["AppShell"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -224,6 +228,19 @@ let package = Package(
             name: "LibraryLoading",
             dependencies: [],
             path: "Sources/LibraryLoading"
+        ),
+        // App shell (AUR-47): one destination model for the iPhone tab bar and the iPad/Mac sidebar,
+        // and the layout choice (platform + width class). Pure Swift model; the SwiftUI shell is
+        // behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "AppShell",
+            dependencies: [],
+            path: "Sources/AppShell"
+        ),
+        .testTarget(
+            name: "AppShellTests",
+            dependencies: ["AppShell"],
+            path: "Tests/AppShellTests"
         ),
         .testTarget(
             name: "LibraryLoadingTests",

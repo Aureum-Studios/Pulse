@@ -53,6 +53,8 @@ targets:
         product: StarterCatalog
       - package: PulsePackage
         product: LibraryLoading
+      - package: PulsePackage
+        product: AppShell
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
