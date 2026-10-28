@@ -19,8 +19,9 @@ import SyncStore
 ///
 /// First-run refresh: when first run ends, one `.firstRunFinished` pass runs on the app's single
 /// `RefreshCoordinator`, at most once per first run. `.onboardingDismissed` maps to
-/// `FirstRunLibrary.onboardingDidFinish()`, which refreshes only if first run added feeds (the
-/// launch refresh ran against the empty library; AUR-74). `.skippedForExistingLibrary` maps to
+/// `FirstRunLibrary.onboardingDidFinish()`, which refreshes if first run added feeds or the
+/// library isn't empty at that moment (the launch refresh ran against an emptier library, e.g.
+/// sync delivered one after the gate timed out; AUR-74, AUR-79). `.skippedForExistingLibrary` maps to
 /// `FirstRunLibrary.firstRunSkippedForExistingLibrary()`, which always refreshes (the launch
 /// refresh may have run before sync delivered the feeds, which are in the store once the gate
 /// confirmed them; AUR-79). The task is owned here (like `RefreshEnvironment`'s launch refresh),

@@ -14,10 +14,11 @@ import SyncStoreOPML
 ///   ``FeedSubscriptions/insertFeedIfAbsent(_:in:)``. A feed that is already in the library counts
 ///   as success (a retry after a cancelled load re-subscribes it). A page advertising several feeds
 ///   subscribes the first one it lists: first run has no chooser (the in-app Add Feed flow will
-///   offer one). Fetched items are dropped: ``onboardingDidFinish()`` refreshes the new feeds
+///   offer one). Fetched items are dropped: ``onboardingDidFinish()`` refreshes the library
 ///   through `refreshNewFeeds` (AUR-74), which also covers OPML imports (never fetched here).
 /// - First run ends one of two ways, each with its own entry point: ``onboardingDidFinish()``
-///   (onboarding dismissed; refreshes only if it added feeds, AUR-74) or
+///   (onboarding dismissed; refreshes if it added feeds or the library isn't empty, AUR-74,
+///   AUR-79) or
 ///   ``firstRunSkippedForExistingLibrary()`` (the gate skipped onboarding because the library
 ///   already has feeds; always refreshes, AUR-79). Together they refresh at most once.
 /// - OPML: `OPMLService.importOPML` through `SyncStoreOPMLLibrary`. Succeeds when the file left at
@@ -25,8 +26,9 @@ import SyncStoreOPML
 ///   otherwise, so the flow shows "Couldn’t load any feeds".
 /// - `didChangeLibrary` is a synchronous notification after each write. The app hands sync a
 ///   fire-and-forget task from it: first run never waits for an iCloud round.
-/// - `refreshNewFeeds` refreshes the library after a first run that added feeds (AUR-74) or was
-///   skipped because the library already has feeds (AUR-79). The app
+/// - `refreshNewFeeds` refreshes the library once when first run ends with feeds in it: added
+///   here (AUR-74), synced while onboarding showed, or the reason the gate skipped onboarding
+///   (AUR-79). The app
 ///   runs one `RefreshCoordinator` pass with `.firstRunFinished`; it's required, so a call site
 ///   can't silently drop the refresh.
 @MainActor
@@ -60,15 +62,22 @@ public final class FirstRunLibrary {
   }
 
   /// Call once first-run onboarding was dismissed (load done or the flow's Skip). If it added at
-  /// least one new feed, awaits `refreshNewFeeds` once so the new feeds' items are stored right
-  /// away (AUR-74); otherwise (the flow's Skip with nothing added, all failed, only feeds already
-  /// in the library) does nothing. In the app that is one `RefreshCoordinator` pass, so its rules
-  /// apply: bounded concurrency, per-host permits, FeedHealth, joining a pass already running,
-  /// the post-refresh step. A feed a skipped load adds after this call may wait for the next
-  /// refresh.
+  /// least one new feed, or the library isn't empty now (e.g. sync delivered a library after the
+  /// gate timed out and onboarding showed; AUR-79, PQ1), awaits `refreshNewFeeds` once so the
+  /// feeds' items are stored right away (AUR-74): the launch refresh may have run against an
+  /// emptier library. An empty library with nothing added does nothing. The library is read at
+  /// this moment, not tracked; if the read fails it refreshes anyway (a pass over an empty
+  /// library is a no-op). In the app that is one `RefreshCoordinator` pass, so its rules apply:
+  /// bounded concurrency, per-host permits, FeedHealth, joining a pass already running, the
+  /// post-refresh step. A feed a skipped load adds after this call may wait for the next refresh.
   public func onboardingDidFinish() async {
-    guard addedFeeds else { return }
+    guard addedFeeds || libraryMayHaveFeeds() else { return }
     await refreshOnce()
+  }
+
+  /// Whether the library holds a feed right now (the gate's question, AUR-43); `true` if unknown.
+  private func libraryMayHaveFeeds() -> Bool {
+    (try? LibraryQueries.hasSubscriptions(in: context)) ?? true
   }
 
   /// Call once the gate skipped onboarding because the library already has feeds (AUR-79).

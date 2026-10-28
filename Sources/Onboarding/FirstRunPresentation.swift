@@ -45,8 +45,8 @@ public enum FirstRunEnding: Sendable, Equatable {
 
 extension FirstRunEnding {
   /// Runs the action for this ending. Exhaustive on purpose: a new ending has to pick its rule.
-  /// The app maps `.onboardingDismissed` to the AUR-74 rule and `.skippedForExistingLibrary` to
-  /// the AUR-79 one.
+  /// The app maps `.onboardingDismissed` to the dismissal rule (refresh if feeds were added or
+  /// the library isn't empty) and `.skippedForExistingLibrary` to the skip rule (always refresh).
   @MainActor
   public func route(
     onboardingDismissed: @MainActor () async -> Void,
