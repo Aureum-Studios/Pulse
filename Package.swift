@@ -80,6 +80,15 @@ let package = Package(
             name: "OnboardingLibrary",
             targets: ["OnboardingLibrary"]
         ),
+        .library(
+            name: "Following",
+            targets: ["Following"]
+        ),
+        // Apple platforms only (SwiftData).
+        .library(
+            name: "FollowingLibrary",
+            targets: ["FollowingLibrary"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -236,6 +245,31 @@ let package = Package(
             name: "AppShell",
             dependencies: [],
             path: "Sources/AppShell"
+        ),
+        // Following grid + feed detail (AUR-49): tiles with unread counts, icons and health flags,
+        // sort/group by folder or name, newest-first feed list, unsubscribe confirmations. Pure
+        // Swift model; the SwiftUI views are behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "Following",
+            dependencies: ["AppShell", "FeedHealth", "RefreshPresentation", "WebLink"],
+            path: "Sources/Following"
+        ),
+        .testTarget(
+            name: "FollowingTests",
+            dependencies: ["Following", "AppShell", "FeedHealth"],
+            path: "Tests/FollowingTests"
+        ),
+        // Following over SyncStore (AUR-49): store → tiles/rows, unsubscribe, rename, and the
+        // mark-all-read seam. Apple platforms only (SwiftData).
+        .target(
+            name: "FollowingLibrary",
+            dependencies: ["Following", "FeedHealth", "SyncStore"],
+            path: "Sources/FollowingLibrary"
+        ),
+        .testTarget(
+            name: "FollowingLibraryTests",
+            dependencies: ["FollowingLibrary", "Following", "SyncStore"],
+            path: "Tests/FollowingLibraryTests"
         ),
         .testTarget(
             name: "AppShellTests",

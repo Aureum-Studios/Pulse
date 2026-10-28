@@ -1,0 +1,98 @@
+import XCTest
+
+/// UI journey "Following" (AUR-49): the grid of followed feeds with unread counts, sorted by name
+/// or grouped by folder. Runs on the Debug fixture library (`-PulseUITestLibrary following`,
+/// `Apps/Pulse/UITestLibrary.swift`): an in-memory store, refresh offline, nothing on the network.
+/// The rules themselves are unit-tested in `Tests/FollowingTests` and `Tests/FollowingLibraryTests`.
+@MainActor
+final class FollowingJourneyTests: XCTestCase {
+  // Identifiers mirror `FollowingAccessibilityID` / `ShellDestination` (the UI test bundle doesn't
+  // link the package); feed ids mirror `UITestLibrary`.
+  private enum ID {
+    static let home = "pulse.home"
+    static let skip = "onboarding.choice.skip"
+    static let grid = "shell.destination.following"
+    static let link = "shell.link.following"
+    static let sidebar = "shell.sidebar.following"
+    static let sort = "following.sort"
+    static func tile(_ feed: String) -> String { "following.tile.\(feed)" }
+    static func section(_ id: String) -> String { "following.section.\(id)" }
+  }
+
+  private enum Feed {
+    static let alpha = "https://alpha.example/feed"
+    static let beta = "https://beta.example/feed"
+    static let gamma = "https://gamma.example/feed"
+  }
+
+  private let timeout: TimeInterval = 15
+  private var app: XCUIApplication!
+  private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+  override func setUp() async throws {
+    continueAfterFailure = false
+    XCUIDevice.shared.orientation = .portrait
+    app = XCUIApplication()
+    app.launchArguments += [
+      "-PulseResetFirstRun", "-PulseUITestLibrary", "following", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+    app.launch()
+    // Local-only sessions can't confirm a sync round, so first run shows; skip it.
+    let skip = app.buttons[ID.skip]
+    if skip.waitForExistence(timeout: timeout) { skip.tap() }
+    assertShows(ID.home)
+  }
+
+  private func element(_ id: String) -> XCUIElement {
+    app.descendants(matching: .any)[id].firstMatch
+  }
+
+  private func assertShows(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+    if !element(id).waitForExistence(timeout: timeout) {
+      attachHierarchy()
+      XCTFail("\(id) not shown", file: file, line: line)
+    }
+  }
+
+  private func attachHierarchy() {
+    let attachment = XCTAttachment(string: app.debugDescription)
+    attachment.name = "hierarchy"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  /// All Following: the iPhone Following tab's first row, the iPad sidebar's Following row.
+  private func openAllFollowing() {
+    if isPad {
+      element(ID.sidebar).tap()
+    } else {
+      app.tabBars.firstMatch.buttons.element(boundBy: 1).tap()
+      app.buttons[ID.link].tap()
+    }
+    assertShows(ID.grid)
+  }
+
+  private func tile(_ feed: String) -> XCUIElement { element(ID.tile(feed)) }
+
+  func testGridShowsEveryFeedWithItsUnreadCount() {
+    openAllFollowing()
+    for feed in [Feed.alpha, Feed.beta, Feed.gamma] { assertShows(ID.tile(feed)) }
+    XCTAssertEqual(tile(Feed.alpha).label, "Alpha Daily")
+    XCTAssertEqual(tile(Feed.alpha).value as? String, "2 unread")
+    XCTAssertEqual(tile(Feed.beta).value as? String, "1 unread")
+    XCTAssertEqual(tile(Feed.gamma).value as? String, "0 unread")
+  }
+
+  func testSortByFolderGroupsTheGridAndBackByName() {
+    openAllFollowing()
+    XCTAssertFalse(element(ID.section("folder.news")).exists, "sorted by name has no sections")
+    element(ID.sort).tap()
+    app.buttons["Folder"].tap()
+    assertShows(ID.section("folder.news"))
+    assertShows(ID.section("folder.tech"))
+    assertShows(ID.section("unfiled"))
+    element(ID.sort).tap()
+    app.buttons["Name"].tap()
+    XCTAssertTrue(element(ID.section("folder.news")).waitForNonExistence(timeout: timeout))
+  }
+}

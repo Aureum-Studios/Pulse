@@ -31,6 +31,11 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A49F00000000000000000B01 /* Following in Frameworks */ = {isa = PBXBuildFile; productRef = A49F00000000000000000D01 /* Following */; };
+		A49F00000000000000000B02 /* FollowingLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = A49F00000000000000000D02 /* FollowingLibrary */; };
+		A49F00000000000000001B01 /* FollowingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F01 /* FollowingScreen.swift */; };
+		A49F00000000000000001B02 /* UITestLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F02 /* UITestLibrary.swift */; };
+		A49F00000000000000001B03 /* FollowingJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F00000000000000000F03 /* FollowingJourneyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +54,9 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A49F00000000000000000F01 /* FollowingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingScreen.swift; sourceTree = "<group>"; };
+		A49F00000000000000000F02 /* UITestLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestLibrary.swift; sourceTree = "<group>"; };
+		A49F00000000000000000F03 /* FollowingJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +76,8 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A49F00000000000000000B02 /* FollowingLibrary in Frameworks */,
+				A49F00000000000000000B01 /* Following in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,6 +112,8 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A49F00000000000000000F02 /* UITestLibrary.swift */,
+				A49F00000000000000000F01 /* FollowingScreen.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -138,6 +150,7 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A49F00000000000000000F03 /* FollowingJourneyTests.swift */,
 			);
 			path = PulseUITests;
 			sourceTree = "<group>";
@@ -171,6 +184,8 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A49F00000000000000000D02 /* FollowingLibrary */,
+				A49F00000000000000000D01 /* Following */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -273,6 +288,8 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A49F00000000000000001B02 /* UITestLibrary.swift in Sources */,
+				A49F00000000000000001B01 /* FollowingScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +299,7 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A49F00000000000000001B03 /* FollowingJourneyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -606,6 +624,14 @@
 		A70F0000000000000000D005 /* StarterCatalog */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = StarterCatalog;
+		};
+		A49F00000000000000000D01 /* Following */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Following;
+		};
+		A49F00000000000000000D02 /* FollowingLibrary */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FollowingLibrary;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

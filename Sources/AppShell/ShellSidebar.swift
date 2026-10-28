@@ -44,9 +44,10 @@ public enum ShellSidebar {
     return rows.contains(destination) ? destination : rows.first ?? destination
   }
 
-  /// The one folder order: sort order, then name as Finder sorts it (case- and diacritic-
-  /// insensitive, numbers by value), then id so equal names stay put.
-  static func sorted(_ folders: [ShellFolder]) -> [ShellFolder] {
+  /// The one folder order, shared with the Following grid (AUR-49): sort order, then name as
+  /// Finder sorts it (case- and diacritic-insensitive, numbers by value), then id so equal names
+  /// stay put.
+  public static func sorted(_ folders: [ShellFolder]) -> [ShellFolder] {
     folders.sorted { a, b in
       if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
       switch a.name.localizedStandardCompare(b.name) {

@@ -1,3 +1,4 @@
+import FeedFetching
 import FeedRefreshPipeline
 import Foundation
 import os
@@ -39,8 +40,12 @@ final class RefreshEnvironment {
     self.lastRefreshStore = lastRefreshStore
     var postRefresh = PostRefreshDependencies.app()
     postRefresh.lastRefresh = lastRefreshStore
+    var transport: any HTTPTransport = URLSessionHTTPTransport()
+    #if DEBUG
+      if UITestLibrary.isActive { transport = UITestLibrary.OfflineTransport() }
+    #endif
     let coordinator = FeedRefreshPipeline.makeCoordinator(
-      container: container, postRefresh: postRefresh)
+      container: container, transport: transport, postRefresh: postRefresh)
     self.coordinator = coordinator
 
     #if os(iOS)

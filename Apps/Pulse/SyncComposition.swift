@@ -36,7 +36,15 @@ final class SyncComposition {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
     let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
 
-    modelContainer = try StoreOpener.openStore(logger: logger)
+    #if DEBUG
+      if let fixture = try UITestLibrary.makeContainer() {
+        modelContainer = fixture
+      } else {
+        modelContainer = try StoreOpener.openStore(logger: logger)
+      }
+    #else
+      modelContainer = try StoreOpener.openStore(logger: logger)
+    #endif
 
     var arguments: [String] = []
     #if DEBUG

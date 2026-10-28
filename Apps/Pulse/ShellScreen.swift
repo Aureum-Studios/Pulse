@@ -1,9 +1,10 @@
 import AppShell
+import Following
 import SwiftUI
 
-/// One screen per `ShellDestination` (AUR-47). Placeholders until their issues land: AUR-48 Today,
-/// AUR-49 Following + folders, AUR-50 Saved + reader, AUR-52 Settings. Swap a case's body; the
-/// shell (tabs / sidebar) doesn't change.
+/// One screen per `ShellDestination` (AUR-47); Following and folders are AUR-49's grid.
+/// Placeholders until their issues land: AUR-48 Today, AUR-50 Saved + reader, AUR-52 Settings.
+/// Swap a case's body; the shell (tabs / sidebar) doesn't change.
 struct ShellScreen: View {
   let destination: ShellDestination
   let folders: [ShellFolder]
@@ -25,7 +26,9 @@ struct ShellScreen: View {
       // `pulse.home`: the first screen after onboarding (OnboardingJourneyTests).
       feedList(id: "pulse.home")
     case .following, .folder:
-      feedList(id: destination.accessibilityID)
+      if let scope = FollowingScope(destination) {
+        FollowingScreen(scope: scope, folders: folders, refresh: refresh)
+      }
     case .saved:
       // Normally the Saved tab root (AppShellView lists it); here only if something pushes it.
       // Same row source as every tab root list (PQ2).
