@@ -55,6 +55,8 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: FirstRunRefresh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

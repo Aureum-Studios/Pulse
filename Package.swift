@@ -248,15 +248,11 @@ let package = Package(
             path: "Sources/Onboarding"
         ),
         // Production first-run actions (AUR-70): pasted/starter feed subscribe through FeedFetching
-        // into SyncStore, OPML import through SyncStoreOPML. AUR-74/AUR-79: an injected refresh
-        // when first run ends with feeds in the library, read through SyncAvailability's presence
-        // port. Apple platforms only (SwiftData, FeedKit).
+        // into SyncStore, OPML import through SyncStoreOPML. Writes only; the refresh when first
+        // run ends is FirstRunRefresh's. Apple platforms only (SwiftData, FeedKit).
         .target(
             name: "OnboardingLibrary",
-            dependencies: [
-                "FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML",
-                "SyncAvailability",
-            ],
+            dependencies: ["FeedFetching", "SyncStore", "SyncStoreFeedFetching", "OPMLService", "SyncStoreOPML"],
             path: "Sources/OnboardingLibrary"
         ),
         .testTarget(

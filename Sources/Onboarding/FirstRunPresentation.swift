@@ -110,7 +110,8 @@ public final class FirstRunPresentation {
   }
 
   private func decide(showOnboarding show: Bool) {
-    // Defence in depth: `resolve` already runs once per launch, while deciding.
+    // Defence in depth, untested: `resolve` already runs once per launch, while deciding, so no
+    // test can reach this guard and the mutant removing it is equivalent while `resolve` guards.
     guard phase == .deciding else { return }
     if show {
       phase = .onboarding
