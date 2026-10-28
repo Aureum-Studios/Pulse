@@ -223,19 +223,19 @@ struct FirstRunRefreshTests {
     #expect(try h.itemTitles(feed: added) == ["Example 1"])
   }
 
-  // MARK: - AUR-79: onboarding skipped because sync already has a library
+  // MARK: - AUR-79: onboarding skipped because the library already has feeds
 
   /// Tracer (AUR-79 AC): the gate skipped onboarding because sync delivered a library; nothing
   /// was added locally, yet one `.firstRunFinished` pass stores the synced feeds' items.
-  @Test func syncedLibrarySkipRefreshesSyncedFeedsOnce() async throws {
+  @Test func existingLibrarySkipRefreshesSyncedFeedsOnce() async throws {
     let h = try Harness()
     let synced = "https://synced.example/feed"
     h.server.serve(synced, title: "Synced", guids: ["1", "2"])
     h.container.mainContext.insert(Feed(normalizedURL: synced))
     try h.container.mainContext.save()
 
-    await h.library.onboardingDidFinish(syncedLibrary: true)
-    await h.library.onboardingDidFinish(syncedLibrary: true)
+    await h.library.firstRunSkippedForExistingLibrary()
+    await h.library.firstRunSkippedForExistingLibrary()
 
     #expect(h.refreshes.reports.count == 1)
     let report = try #require(h.refreshes.reports.first)
@@ -246,7 +246,7 @@ struct FirstRunRefreshTests {
   }
 
   /// AUR-79: a pass already running (the launch refresh) is joined, not duplicated.
-  @Test func syncedLibrarySkipJoinsRefreshInFlight() async throws {
+  @Test func existingLibrarySkipJoinsRefreshInFlight() async throws {
     let h = try Harness()
     let synced = "https://synced.example/feed"
     h.server.serve(synced, title: "Synced", guids: ["1"])
@@ -263,7 +263,7 @@ struct FirstRunRefreshTests {
     #expect(h.server.waitingCount(synced) == 1)
 
     let library = h.library
-    let skip = Task { await library.onboardingDidFinish(syncedLibrary: true) }
+    let skip = Task { await library.firstRunSkippedForExistingLibrary() }
     spins = 0
     while await coordinator.batchWaiterCount < 2, spins < 2000 {
       spins += 1
@@ -278,5 +278,61 @@ struct FirstRunRefreshTests {
     #expect(h.refreshes.reports.first?.succeeded == [synced])
     #expect(h.server.requests(for: synced) == 1)  // no duplicate pass
     #expect(try h.itemTitles(feed: synced) == ["Synced 1"])
+  }
+
+  /// AUR-79: the skip rule and the AUR-74 rule share one refresh: after a skip refresh, finishing
+  /// (even with a feed added) doesn't refresh again.
+  @Test func skipThenFinishWithNewFeedsRefreshesOnce() async throws {
+    let h = try Harness()
+    let added = "https://example.com/feed.xml"
+    h.server.serve(added, title: "Example", guids: ["1"])
+    await h.library.firstRunSkippedForExistingLibrary()
+    try await h.library.subscribe(URL(string: added)!)
+    await h.library.onboardingDidFinish()
+    #expect(h.refreshes.reports.count == 1)
+  }
+
+  /// The once-only flag is taken before the refresh is awaited: a second end of first run while
+  /// the first refresh is still running doesn't start another one.
+  @Test func secondEndDuringInFlightRefreshRunsNoSecondRefresh() async throws {
+    let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
+    let pass = ParkedRefresh()
+    let library = FirstRunLibrary(
+      context: container.mainContext,
+      client: FeedFetchingClient(transport: FeedServer()),
+      refreshNewFeeds: { await pass.run() })
+    let first = Task { await library.firstRunSkippedForExistingLibrary() }
+    await pass.untilRunning()
+    await library.firstRunSkippedForExistingLibrary()
+    pass.release()
+    await first.value
+    #expect(pass.calls == 1)
+  }
+}
+
+/// A refresh whose first call parks until `release()`; later calls return at once (so a wrong
+/// implementation fails instead of hanging).
+@MainActor
+private final class ParkedRefresh {
+  private(set) var calls = 0
+  private var parked: CheckedContinuation<Void, Never>?
+  private var runningWaiter: CheckedContinuation<Void, Never>?
+
+  func run() async {
+    calls += 1
+    guard calls == 1 else { return }
+    runningWaiter?.resume()
+    runningWaiter = nil
+    await withCheckedContinuation { parked = $0 }
+  }
+
+  func untilRunning() async {
+    guard calls == 0 else { return }
+    await withCheckedContinuation { runningWaiter = $0 }
+  }
+
+  func release() {
+    parked?.resume()
+    parked = nil
   }
 }

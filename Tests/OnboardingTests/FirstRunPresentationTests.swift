@@ -35,6 +35,47 @@ private final class Latch {
   }
 }
 
+/// A gate that answers only when the test opens it, and tells the test once its answer has been
+/// handed back to `resolve`'s gate task. Ordering, not timing: the gate task runs on the main
+/// actor and yields the answer in the same job the closure returns in, so a main-actor task
+/// enqueued before returning runs after the answer was delivered.
+@MainActor
+private final class ParkedGate {
+  private var parked: CheckedContinuation<Bool, Never>?
+  private var pending: Bool?
+  private var delivered = false
+  private var deliveryWaiter: CheckedContinuation<Void, Never>?
+
+  func answer() async -> Bool {
+    let value: Bool
+    if let pending {
+      value = pending
+    } else {
+      value = await withCheckedContinuation { parked = $0 }
+    }
+    Task { @MainActor in
+      self.delivered = true
+      self.deliveryWaiter?.resume()
+      self.deliveryWaiter = nil
+    }
+    return value
+  }
+
+  func open(returning value: Bool) {
+    if let parked {
+      self.parked = nil
+      parked.resume(returning: value)
+    } else {
+      pending = value
+    }
+  }
+
+  func untilAnswerDelivered() async {
+    guard !delivered else { return }
+    await withCheckedContinuation { deliveryWaiter = $0 }
+  }
+}
+
 // MARK: - AUR-70: present on first launch when the gate allows; dismiss after "You're all set"
 
 @MainActor
@@ -221,29 +262,45 @@ struct FirstRunPresentationFinishTests {
     #expect(finished == [.onboardingDismissed])
   }
 
-  /// AUR-79: the gate skipped onboarding because sync already has a library: one call, so the app
-  /// refreshes the synced feeds (the launch refresh may have run before they arrived).
-  @Test func gateSkipCallsOnFinishedOnceForSyncedLibrary() async {
+  /// AUR-79: the gate skipped onboarding because the library already has feeds: one call, so the
+  /// app refreshes them (the launch refresh may have run before sync delivered them).
+  @Test func gateSkipCallsOnFinishedOnceForExistingLibrary() async {
     var finished: [FirstRunEnding] = []
     let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
     await presentation.resolve { false }
     await presentation.resolve { false }
     presentation.didAnnounce(.finished)
     #expect(presentation.phase == .dismissed)
-    #expect(finished == [.skippedForSyncedLibrary])
+    #expect(finished == [.skippedForExistingLibrary])
   }
 
-  /// AUR-79: a skip answer that arrives after the timeout showed onboarding is ignored, so only
-  /// the dismissal ends first run.
+  /// AUR-79: a skip answer that arrives after the timeout showed onboarding is ignored.
   @Test func lateGateSkipAfterTimeoutDoesNotCallOnFinished() async {
     var finished: [FirstRunEnding] = []
     let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
-    let latch = Latch()
-    await presentation.resolve(timeout: .milliseconds(20)) { await latch.wait() }
-    latch.open(returning: false)
-    for _ in 0..<1_000 { await Task.yield() }
+    let gate = ParkedGate()
+    await presentation.resolve(timeout: .milliseconds(20)) { await gate.answer() }
+    #expect(presentation.phase == .onboarding)
+    gate.open(returning: false)
+    await gate.untilAnswerDelivered()
     #expect(presentation.phase == .onboarding)
     #expect(finished.isEmpty)
+  }
+
+  /// AUR-79: after a timeout (and a late skip answer), dismissing onboarding still ends first run
+  /// exactly once, as a dismissal.
+  @Test func timeoutThenDismissalCallsOnFinishedOnceAsDismissed() async {
+    var finished: [FirstRunEnding] = []
+    let presentation = FirstRunPresentation(store: FakeCompletionStore(), onFinished: { finished.append($0) })
+    let gate = ParkedGate()
+    await presentation.resolve(timeout: .milliseconds(20)) { await gate.answer() }
+    gate.open(returning: false)
+    await gate.untilAnswerDelivered()
+    presentation.model.skip()
+    presentation.didAnnounce(.finished)
+    presentation.didAnnounce(.finished)
+    #expect(presentation.phase == .dismissed)
+    #expect(finished == [.onboardingDismissed])
   }
 
   @Test func completedFirstRunNeverCallsOnFinished() async {
@@ -253,5 +310,26 @@ struct FirstRunPresentationFinishTests {
     await presentation.resolve { false }
     presentation.didAnnounce(.finished)
     #expect(finished.isEmpty)
+  }
+}
+
+/// AUR-79 (B1): each first-run ending runs its own refresh rule. Pins the mapping the app's
+/// composition uses, so an always-dismissed, always-skipped or inverted mapping fails.
+@MainActor
+struct FirstRunEndingRouteTests {
+  @Test func onboardingDismissedRunsTheOnboardingRuleOnly() async {
+    var calls: [String] = []
+    await FirstRunEnding.onboardingDismissed.route(
+      onboardingDismissed: { calls.append("onboardingDismissed") },
+      skippedForExistingLibrary: { calls.append("skippedForExistingLibrary") })
+    #expect(calls == ["onboardingDismissed"])
+  }
+
+  @Test func skippedForExistingLibraryRunsTheSkipRuleOnly() async {
+    var calls: [String] = []
+    await FirstRunEnding.skippedForExistingLibrary.route(
+      onboardingDismissed: { calls.append("onboardingDismissed") },
+      skippedForExistingLibrary: { calls.append("skippedForExistingLibrary") })
+    #expect(calls == ["skippedForExistingLibrary"])
   }
 }
