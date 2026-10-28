@@ -23,10 +23,12 @@ enum UITestArticles {
 
   @MainActor static func seedIfRequested(_ context: ModelContext) throws {
     guard ProcessInfo.processInfo.arguments.contains(argument) else { return }
-    try context.delete(model: ItemState.self)
-    try context.delete(model: Item.self)
-    try context.delete(model: Feed.self)
-    try context.delete(model: Folder.self)
+    // One by one, not `delete(model:)`: Core Data's batch delete refuses `Item` (its mandatory
+    // `feed` inverse), which failed every launch after the first on the same simulator.
+    try deleteAll(ItemState.self, in: context)
+    try deleteAll(Item.self, in: context)
+    try deleteAll(Feed.self, in: context)
+    try deleteAll(Folder.self, in: context)
     let settings = try SyncStoreSchema.settings(in: context)
     settings.textSize = Settings.defaultTextSize
     settings.showUnreadBadge = false
@@ -45,6 +47,12 @@ enum UITestArticles {
       context.insert(state)
     }
     try context.save()
+  }
+
+  @MainActor private static func deleteAll<Model: PersistentModel>(_ type: Model.Type, in context: ModelContext) throws {
+    for model in try context.fetch(FetchDescriptor<Model>()) {
+      context.delete(model)
+    }
   }
 }
 #endif
