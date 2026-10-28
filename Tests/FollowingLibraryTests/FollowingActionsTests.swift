@@ -44,7 +44,7 @@ struct FollowingActionsTests {
     try context.save()
     let spy = MarkAllReadSpy()
     let changes = Counter()
-    let actions = FollowingActions(context: context, markAllRead: spy, now: { self.t0 }) { changes.count += 1 }
+    let actions = FollowingActions(context: context, markAllRead: spy, now: { self.t0 }, didChange: { changes.count += 1 })
     try await actions.markAllRead(feedID: "a")
     #expect(spy.calls.map(\.0) == ["a"])
     #expect(spy.calls.map(\.1) == [t0])
@@ -79,7 +79,7 @@ struct FollowingActionsTests {
     context.insert(starred)
     try context.save()
     let changes = Counter()
-    let actions = FollowingActions(context: context, markAllRead: MarkAllReadSpy()) { changes.count += 1 }
+    let actions = FollowingActions(context: context, markAllRead: MarkAllReadSpy(), didChange: { changes.count += 1 })
 
     try actions.unsubscribe(feedIDs: ["a", "b", "gone"])
     #expect(try feedIDs() == ["c"])
@@ -104,7 +104,7 @@ struct FollowingActionsTests {
     let a = feed("a", items: 0)
     try context.save()
     let changes = Counter()
-    let actions = FollowingActions(context: context, markAllRead: MarkAllReadSpy()) { changes.count += 1 }
+    let actions = FollowingActions(context: context, markAllRead: MarkAllReadSpy(), didChange: { changes.count += 1 })
 
     try actions.rename(feedID: "a", to: "  Mine ")
     #expect(a.customTitle == "Mine")
