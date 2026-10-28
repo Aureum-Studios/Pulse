@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SyncAvailability
 
-/// Pins the module's shared `eventually(timeout:)` wait helper (SyncUnavailableResumeTests.swift),
+/// Pins the module's shared `eventually(timeout:)` wait helper (Eventually.swift),
 /// which the gated recovery tests rely on (AUR-76 r4): a never-true condition fails, one that only
 /// holds after the deadline passes via the final look, and a true condition is checked once.
 @MainActor
