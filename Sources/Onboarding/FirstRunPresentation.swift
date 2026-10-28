@@ -34,31 +34,6 @@ public final class UserDefaultsFirstRunCompletionStore: FirstRunCompletionStorin
   #endif
 }
 
-/// How first run ended on this launch (AUR-74, AUR-79).
-public enum FirstRunEnding: Sendable, Equatable {
-  /// Onboarding was shown and dismissed after "You’re all set".
-  case onboardingDismissed
-  /// The gate skipped onboarding: after a confirmed sync round the library already has feeds
-  /// (synced, or local-only when the cloud is empty).
-  case skippedForExistingLibrary
-}
-
-extension FirstRunEnding {
-  /// Runs the action for this ending. Exhaustive on purpose: a new ending has to pick its rule.
-  /// The app maps `.onboardingDismissed` to the dismissal rule (refresh if feeds were added or
-  /// the library isn't empty) and `.skippedForExistingLibrary` to the skip rule (always refresh).
-  @MainActor
-  public func route(
-    onboardingDismissed: @MainActor () async -> Void,
-    skippedForExistingLibrary: @MainActor () async -> Void
-  ) async {
-    switch self {
-    case .onboardingDismissed: await onboardingDismissed()
-    case .skippedForExistingLibrary: await skippedForExistingLibrary()
-    }
-  }
-}
-
 /// Whether the host shows first-run onboarding (AUR-70).
 ///
 /// `deciding → onboarding | dismissed`, `onboarding → dismissed`.
@@ -69,10 +44,10 @@ extension FirstRunEnding {
 /// - Dismissal waits for the view: ``didAnnounce(_:)`` is called by `OnboardingView` right after
 ///   it posted a step's VoiceOver announcement. Only the `.finished` one ("You’re all set")
 ///   dismisses, so the host never removes the view in the same transaction that sets `.finished`.
-/// - First run ends once: `onFinished` is called with `.onboardingDismissed` on that dismissal
-///   (load done or the flow's Skip; AUR-74), or with `.skippedForExistingLibrary` when the gate's
-///   answer skipped onboarding because the library already has feeds (AUR-79; not a timeout, not
-///   a device that finished first run before). The app runs its one first-run refresh from it.
+/// - First run ends once, and `onFinished` is called then: on that dismissal (load done or the
+///   flow's Skip; AUR-74), or when the gate's answer skipped onboarding because the library
+///   already has feeds (AUR-79; not a timeout, not a device that finished first run before). The
+///   app runs its one first-run refresh from it.
 @MainActor
 @Observable
 public final class FirstRunPresentation {
@@ -91,13 +66,13 @@ public final class FirstRunPresentation {
   public let model: OnboardingModel
 
   @ObservationIgnored private let store: any FirstRunCompletionStoring
-  @ObservationIgnored private let onFinished: @MainActor (FirstRunEnding) -> Void
+  @ObservationIgnored private let onFinished: @MainActor () -> Void
   @ObservationIgnored private var isResolving = false
 
   public init(
     store: any FirstRunCompletionStoring,
     model: OnboardingModel = OnboardingModel(),
-    onFinished: @escaping @MainActor (FirstRunEnding) -> Void = { _ in }
+    onFinished: @escaping @MainActor () -> Void = {}
   ) {
     self.store = store
     self.model = model
@@ -142,7 +117,7 @@ public final class FirstRunPresentation {
     } else {
       store.markCompleted()
       phase = .dismissed
-      onFinished(.skippedForExistingLibrary)
+      onFinished()
     }
   }
 
@@ -151,6 +126,6 @@ public final class FirstRunPresentation {
     guard phase == .onboarding, step == .finished, model.step == .finished else { return }
     store.markCompleted()
     phase = .dismissed
-    onFinished(.onboardingDismissed)
+    onFinished()
   }
 }

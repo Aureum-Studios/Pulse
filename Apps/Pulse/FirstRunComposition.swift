@@ -17,25 +17,24 @@ import SyncStore
 /// window's `.task`, so a second window (macOS) or a re-created view never asks again or cancels
 /// the shared sync round.
 ///
-/// First-run refresh: when first run ends, one `.firstRunFinished` pass runs on the app's single
-/// `RefreshCoordinator`, at most once per first run. `.onboardingDismissed` maps to
-/// `FirstRunLibrary.onboardingDidFinish()`, which refreshes if first run added feeds or the
-/// library isn't empty at that moment (the launch refresh ran against an emptier library, e.g.
-/// sync delivered one after the gate timed out; AUR-74, AUR-79). `.skippedForExistingLibrary` maps to
-/// `FirstRunLibrary.firstRunSkippedForExistingLibrary()`, which always refreshes (the launch
-/// refresh may have run before sync delivered the feeds, which are in the store once the gate
-/// confirmed them; AUR-79). The task is owned here (like `RefreshEnvironment`'s launch refresh),
-/// not by a window's `.task`, so the window swapping to `ContentView` doesn't cancel it.
+/// First-run refresh: first run ends once, on dismissal or a gate skip, and `onFinished` calls
+/// `FirstRunLibrary.firstRunDidEnd()`, which runs one `.firstRunFinished` pass on the app's single
+/// `RefreshCoordinator` if the library has feeds at that moment (added in onboarding, synced after
+/// the gate timed out, or the reason the gate skipped: the launch refresh may have run against an
+/// emptier library; AUR-74, AUR-79). It reads the library through the gate's presence port. The
+/// task is owned here (like `RefreshEnvironment`'s launch refresh), not by a window's `.task`, so
+/// the window swapping to `ContentView` doesn't cancel it.
 @MainActor
 final class FirstRunComposition {
   let presentation: FirstRunPresentation
   let router: OnboardingRouter
-  /// Holds the first-run refresh task started when first run ends (AUR-74, AUR-79); empty until then.
+  /// Holds the refresh task started when first run ends (AUR-74, AUR-79); empty until then.
   private let newFeedsRefresh: TaskSlot
 
   init(sync: SyncComposition, refresh: RefreshCoordinator) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
-    let library = Self.library(sync: sync, refresh: refresh)
+    let presence = LibrarySubscriptionPresence(context: sync.modelContainer.mainContext)
+    let library = Self.library(sync: sync, refresh: refresh, presence: presence)
     #if DEBUG
       let actions = Self.applyLaunchArguments(
         ProcessInfo.processInfo.arguments, store: store, actions: Self.libraryActions(library))
@@ -45,19 +44,11 @@ final class FirstRunComposition {
     let slot = TaskSlot()
     newFeedsRefresh = slot
     presentation = FirstRunPresentation(
-      store: store,
-      onFinished: { ending in
-        slot.task = Task {
-          await ending.route(
-            onboardingDismissed: library.onboardingDidFinish,
-            skippedForExistingLibrary: library.firstRunSkippedForExistingLibrary)
-        }
-      })
+      store: store, onFinished: { slot.task = Task { await library.firstRunDidEnd() } })
     router = OnboardingRouter(model: presentation.model, actions: actions)
 
     let presentation = presentation
     let controller = sync.controller
-    let presence = LibrarySubscriptionPresence(context: sync.modelContainer.mainContext)
     // Capped at FirstRunPresentation.decisionTimeout; no-op when first run finished before.
     Task {
       await presentation.resolve {
@@ -66,7 +57,9 @@ final class FirstRunComposition {
     }
   }
 
-  private static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {
+  private static func library(
+    sync: SyncComposition, refresh: RefreshCoordinator, presence: LibrarySubscriptionPresence
+  ) -> FirstRunLibrary {
     let controller = sync.controller
     return FirstRunLibrary(
       context: sync.modelContainer.mainContext,
@@ -74,7 +67,8 @@ final class FirstRunComposition {
       refreshNewFeeds: { _ = await refresh.refresh(.firstRunFinished) },
       // Fire-and-forget, like every other local write: first run never waits for an iCloud round.
       // The controller coalesces overlapping notifications; local-only sessions keep them pending.
-      didChangeLibrary: { Task { await controller.localChangesDidOccur() } })
+      didChangeLibrary: { Task { await controller.localChangesDidOccur() } },
+      presence: presence)
   }
 
   private static func libraryActions(_ library: FirstRunLibrary) -> OnboardingActions {
