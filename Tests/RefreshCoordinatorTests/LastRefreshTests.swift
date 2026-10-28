@@ -131,9 +131,11 @@ struct LastRefreshRecorderTests {
 /// read-compare-write without shared, process-external storage and leave no suites behind.
 ///
 /// These calls stay in memory: `object(forKey:)`, `string(forKey:)`, `data(forKey:)`,
-/// `url(forKey:)`, `integer(forKey:)`, `double(forKey:)`, `bool(forKey:)`,
-/// `set(_:forKey:)` for `Any?`, `Int`, `Double`, `Bool` and `URL`, `removeObject(forKey:)` and
-/// `dictionaryRepresentation()`. Any other call reaches the real defaults; don't use one here.
+/// `url(forKey:)`, `integer(forKey:)`, `double(forKey:)`, `bool(forKey:)`, `set(_:forKey:)` for
+/// `Any?`, `Int`, `Double`, `Bool` and `URL`, `removeObject(forKey:)` and
+/// `dictionaryRepresentation()`. Foundation routes the other typed getters and the `Int`,
+/// `Double` and `Bool` setters through `object(forKey:)` and `set(_:forKey:)`, so they need no
+/// override. Any other call reaches the real defaults; don't use one here.
 private final class InMemoryUserDefaults: UserDefaults {
   private let lock = NSLock()
   private var values: [String: Any] = [:]
@@ -141,20 +143,12 @@ private final class InMemoryUserDefaults: UserDefaults {
 
   override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
   override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
-  override func removeObject(forKey key: String) { lock.withLock { values[key] = nil } }
   override func dictionaryRepresentation() -> [String: Any] { lock.withLock { values } }
-
-  override func string(forKey key: String) -> String? { object(forKey: key) as? String }
-  override func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
-  override func url(forKey key: String) -> URL? { object(forKey: key) as? URL }
-  override func integer(forKey key: String) -> Int { (object(forKey: key) as? NSNumber)?.intValue ?? 0 }
-  override func double(forKey key: String) -> Double { (object(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
-  override func bool(forKey key: String) -> Bool { (object(forKey: key) as? NSNumber)?.boolValue ?? false }
-
-  override func set(_ value: Int, forKey key: String) { set(value as Any?, forKey: key) }
-  override func set(_ value: Double, forKey key: String) { set(value as Any?, forKey: key) }
-  override func set(_ value: Bool, forKey key: String) { set(value as Any?, forKey: key) }
+  // Foundation doesn't route these through the overrides above: removeObject on Linux,
+  // set(URL) on both platforms, url(forKey:) on macOS.
+  override func removeObject(forKey key: String) { lock.withLock { values[key] = nil } }
   override func set(_ url: URL?, forKey key: String) { set(url as Any?, forKey: key) }
+  override func url(forKey key: String) -> URL? { object(forKey: key) as? URL }
 }
 
 /// Both stores share the rules, so every rule runs against both.
@@ -192,34 +186,45 @@ struct LastRefreshStoreTests {
   /// The test double's documented calls never reach the real defaults.
   @Test func inMemoryUserDefaultsNeverTouchesStandard() {
     let key = "pulse.tests.inMemory.\(UUID().uuidString)"
+    let standard = UserDefaults.standard
+    defer { standard.removeObject(forKey: key) }
     let d = InMemoryUserDefaults()
     let url = URL(string: "https://a.example/feed")!
-    d.set(t0, forKey: key)
-    #expect(d.object(forKey: key) as? Date == t0)
-    d.set(3, forKey: key)
-    #expect(d.integer(forKey: key) == 3)
-    d.set(1.5, forKey: key)
-    #expect(d.double(forKey: key) == 1.5)
-    d.set(true, forKey: key)
-    #expect(d.bool(forKey: key))
-    d.set(url, forKey: key)
-    #expect(d.url(forKey: key) == url)
-    d.set("s", forKey: key)
-    #expect(d.string(forKey: key) == "s")
-    d.set(Data([1]), forKey: key)
-    #expect(d.data(forKey: key) == Data([1]))
-    #expect(d.dictionaryRepresentation().keys.sorted() == [key])
-    #expect(UserDefaults.standard.object(forKey: key) == nil)
-    d.removeObject(forKey: key)
-    #expect(d.object(forKey: key) == nil)
-    #expect(d.dictionaryRepresentation().isEmpty)
-    #expect(UserDefaults.standard.object(forKey: key) == nil)
+    let calls: [(String, (UserDefaults) -> Void, (UserDefaults) -> Bool)] = [
+      ("Date", { $0.set(t0, forKey: key) }, { $0.object(forKey: key) as? Date == t0 }),
+      ("Int", { $0.set(3, forKey: key) }, { $0.integer(forKey: key) == 3 }),
+      ("Double", { $0.set(1.5, forKey: key) }, { $0.double(forKey: key) == 1.5 }),
+      ("Bool", { $0.set(true, forKey: key) }, { $0.bool(forKey: key) }),
+      ("URL", { $0.set(url, forKey: key) }, { $0.url(forKey: key) == url }),
+      ("String", { $0.set("s", forKey: key) }, { $0.string(forKey: key) == "s" }),
+      ("Data", { $0.set(Data([1]), forKey: key) }, { $0.data(forKey: key) == Data([1]) }),
+      ("remove", { $0.removeObject(forKey: key) }, { $0.object(forKey: key) == nil }),
+    ]
+    for (name, write, read) in calls {
+      write(d)
+      #expect(read(d), "\(name) reads back from the double")
+      #expect(d.dictionaryRepresentation().keys.sorted() == (name == "remove" ? [] : [key]), "\(name)")
+      #expect(standard.object(forKey: key) == nil, "\(name) reached UserDefaults.standard")
+    }
   }
 
   @Test func userDefaultsStorePersistsAcrossInstances() {
     let suite = "pulse.tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer {
+      // Delete the suite's plist file instead of calling removePersistentDomain: on macOS that
+      // leaves the file, and cfprefsd writes an empty one some seconds later. synchronize()
+      // flushes the pending write first, so nothing recreates the file after the delete.
+      defaults.synchronize()
+      #if os(macOS)
+        let prefs = FileManager.default.homeDirectoryForCurrentUser
+          .appendingPathComponent("Library/Preferences")
+      #else
+        let prefs = URL(fileURLWithPath: ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
+          ?? NSHomeDirectory() + "/.config")
+      #endif
+      try? FileManager.default.removeItem(at: prefs.appendingPathComponent("\(suite).plist"))
+    }
     UserDefaultsLastRefreshStore(defaults: defaults).recordSuccess(at: t0, now: t0)
     #expect(UserDefaultsLastRefreshStore(defaults: defaults).lastSuccessfulRefresh == t0)
   }
