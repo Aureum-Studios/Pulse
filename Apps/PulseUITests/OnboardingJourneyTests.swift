@@ -143,6 +143,17 @@ final class OnboardingJourneyTests: XCTestCase {
     waitUntil(app, outcome, predicate, message, file: file, line: line)
   }
 
+  /// Gives `field` keyboard focus before typing. The keyboard can come up well after the tap
+  /// under load, and `typeText` with no focused element fails outright.
+  private func focus(
+    _ app: XCUIApplication, _ field: XCUIElement, _ name: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { return }
+    tap(app, field, name, until: field, is: "hasKeyboardFocus == true", "\(name) never took keyboard focus",
+        file: file, line: line)
+  }
+
   /// Lets every stubbed load (held and future) finish; see `FirstRunComposition.StubLoadGate`.
   private func releaseStubbedLoads() {
     CFNotificationCenterPostNotification(
@@ -253,13 +264,14 @@ final class OnboardingJourneyTests: XCTestCase {
     let field = element(app, ID.pasteField)
     tap(app, app.buttons[ID.pasteURL], "Paste URL", until: field, "URL field missing")
 
-    tap(app, field, "URL field")
+    focus(app, field, "URL field")
     field.typeText("file:///etc/passwd")
     tap(app, app.buttons[ID.pasteAdd], "Add", until: element(app, ID.pasteError), "no rejection message")
     waitFor(app, app.staticTexts["Only http and https addresses are supported."], "rejection text missing")
     XCTAssertFalse(element(app, ID.progress).exists, "a rejected address must not start a load")
 
     let rejected = "file:///etc/passwd"
+    focus(app, field, "URL field")
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: rejected.count))
     field.typeText("example.com/feed.xml")
     waitUntil(app, field, "value == 'example.com/feed.xml'", "field not replaced")
