@@ -69,19 +69,46 @@ final class OnboardingJourneyTests: XCTestCase {
     return element
   }
 
-  /// Taps `element` once it is hittable: on screen and settled, not mid-presentation (a sheet
-  /// still sliding in, a step swapping views). Existing alone isn't enough under load: a tap
-  /// synthesized at a stale frame lands on nothing and the flow never moves on.
+  /// Waits until `predicate` (an `NSPredicate` format over the element, e.g. `isEnabled == true`)
+  /// holds. State an earlier tap or keystroke changes lands when the app gets the CPU, so
+  /// assert it by waiting, never by reading it once.
+  private func waitUntil(
+    _ app: XCUIApplication, _ element: XCUIElement, _ predicate: String, _ message: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: element)
+    if XCTWaiter.wait(for: [expectation], timeout: timeout) != .completed {
+      attachHierarchy(app)
+      XCTFail(message, file: file, line: line)
+    }
+  }
+
+  private func waitUntilEnabled(
+    _ app: XCUIApplication, _ element: XCUIElement, _ message: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    waitUntil(app, element, "isEnabled == true", message, file: file, line: line)
+  }
+
+  /// Waits for `element` to go away (a dismissed step can still be in the tree mid-transition).
+  private func waitUntilGone(
+    _ app: XCUIApplication, _ element: XCUIElement, _ message: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    waitUntil(app, element, "exists == false", message, file: file, line: line)
+  }
+
+  /// Taps `element` once it is enabled and hittable: on screen and settled, not mid-presentation
+  /// (a sheet still sliding in, a step swapping views). Existing alone isn't enough under load: a
+  /// tap synthesized at a stale frame, or on a button its selection hasn't enabled yet, does
+  /// nothing and the flow never moves on.
   private func tap(
     _ app: XCUIApplication, _ element: XCUIElement, _ name: String,
     file: StaticString = #filePath, line: UInt = #line
   ) {
     waitFor(app, element, "\(name) missing", file: file, line: line)
-    let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-    if XCTWaiter.wait(for: [hittable], timeout: timeout) != .completed {
-      attachHierarchy(app)
-      XCTFail("\(name) not hittable", file: file, line: line)
-    }
+    waitUntil(app, element, "isEnabled == true AND isHittable == true", "\(name) not enabled and hittable",
+              file: file, line: line)
     element.tap()
   }
 
@@ -94,7 +121,7 @@ final class OnboardingJourneyTests: XCTestCase {
 
   private func assertWelcome(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     waitFor(app, element(app, ID.root), "onboarding not shown", file: file, line: line)
-    XCTAssertTrue(app.staticTexts["Welcome to Pulse"].exists, file: file, line: line)
+    waitFor(app, app.staticTexts["Welcome to Pulse"], "welcome title missing", file: file, line: line)
     for id in [ID.starter, ID.opml, ID.pasteURL, ID.skip] {
       waitFor(app, app.buttons[id], "\(id) missing", file: file, line: line)
     }
@@ -106,7 +133,7 @@ final class OnboardingJourneyTests: XCTestCase {
     waitFor(app, element(app, ID.progress), "no progress", file: file, line: line)
     releaseStubbedLoads()
     waitFor(app, element(app, ID.home), "app not shown", file: file, line: line)
-    XCTAssertFalse(element(app, ID.root).exists, "onboarding still shown", file: file, line: line)
+    waitUntilGone(app, element(app, ID.root), "onboarding still shown", file: file, line: line)
   }
 
   /// Opens the starter picker and selects Technology once the catalog has loaded.
@@ -132,12 +159,12 @@ final class OnboardingJourneyTests: XCTestCase {
     assertWelcome(app)
     tap(app, app.buttons[ID.skip], "skip")
     waitFor(app, element(app, ID.home), "app not shown")
-    XCTAssertFalse(element(app, ID.root).exists)
+    waitUntilGone(app, element(app, ID.root), "onboarding still shown")
 
     app.terminate()
     let relaunched = launch(resetFirstRun: false)
     waitFor(relaunched, element(relaunched, ID.home), "app not shown after relaunch")
-    XCTAssertFalse(element(relaunched, ID.root).exists)
+    waitUntilGone(relaunched, element(relaunched, ID.root), "onboarding shown after relaunch")
   }
 
   // MARK: - Skip while loading (r1): a slow load never traps first run
@@ -151,7 +178,7 @@ final class OnboardingJourneyTests: XCTestCase {
     // The stubbed load is never released: it is still loading when Skip is tapped.
     tap(app, app.buttons[ID.loadingSkip], "Skip while loading")
     waitFor(app, element(app, ID.home), "app not shown")
-    XCTAssertFalse(element(app, ID.root).exists, "onboarding still shown")
+    waitUntilGone(app, element(app, ID.root), "onboarding still shown")
   }
 
   // MARK: - Starter topics
@@ -164,7 +191,7 @@ final class OnboardingJourneyTests: XCTestCase {
     let confirm = waitFor(app, app.buttons[ID.starterConfirm], "Add feeds missing")
     XCTAssertFalse(confirm.isEnabled, "nothing picked yet")
     tap(app, element(app, ID.category("technology")), "technology row")
-    XCTAssertTrue(confirm.isEnabled)
+    waitUntilEnabled(app, confirm, "Add feeds not enabled after picking a category")
     tap(app, confirm, "Add feeds")
 
     assertProgressThenHome(app)
@@ -199,13 +226,13 @@ final class OnboardingJourneyTests: XCTestCase {
     field.typeText("file:///etc/passwd")
     tap(app, app.buttons[ID.pasteAdd], "Add")
     waitFor(app, element(app, ID.pasteError), "no rejection message")
-    XCTAssertTrue(app.staticTexts["Only http and https addresses are supported."].exists)
+    waitFor(app, app.staticTexts["Only http and https addresses are supported."], "rejection text missing")
     XCTAssertFalse(element(app, ID.progress).exists, "a rejected address must not start a load")
 
     let rejected = "file:///etc/passwd"
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: rejected.count))
     field.typeText("example.com/feed.xml")
-    XCTAssertEqual(field.value as? String, "example.com/feed.xml", "field not replaced")
+    waitUntil(app, field, "value == 'example.com/feed.xml'", "field not replaced")
     tap(app, app.buttons[ID.pasteAdd], "Add")
 
     assertProgressThenHome(app)
@@ -221,7 +248,7 @@ final class OnboardingJourneyTests: XCTestCase {
     waitFor(app, element(app, ID.progress), "no progress")
     releaseStubbedLoads()  // from here on every stubbed load fails at once
     waitFor(app, element(app, ID.allFailed), "all-failed not shown")
-    XCTAssertTrue(app.staticTexts["Couldn’t load any feeds"].exists)
+    waitFor(app, app.staticTexts["Couldn’t load any feeds"], "all-failed text missing")
 
     tap(app, app.buttons[ID.retry], "Try again")
     assertWelcome(app)
@@ -232,6 +259,6 @@ final class OnboardingJourneyTests: XCTestCase {
 
     tap(app, app.buttons[ID.allFailedSkip], "Skip")
     waitFor(app, element(app, ID.home), "app not shown")
-    XCTAssertFalse(element(app, ID.root).exists)
+    waitUntilGone(app, element(app, ID.root), "onboarding still shown")
   }
 }
