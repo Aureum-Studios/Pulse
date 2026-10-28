@@ -112,13 +112,14 @@ final class RefreshEnvironment {
     return (NoWidgetBridge(), NoLibraryChangeObserver())
   }
 
-  /// The user's choice; a request to the OS, not a guarantee.
+  /// The user's choice (device mirror of the synced setting); a request to the OS, not a guarantee.
   nonisolated static var interval: RefreshInterval {
     UserDefaults.standard.string(forKey: intervalKey).flatMap(RefreshInterval.init(rawValue:)) ?? .hourly
   }
 
-  /// Settings' interval picker (AUR-41) calls this after its `@AppStorage(intervalKey)` binding
-  /// (the single writer of the key) stored the new value. Re-requests background refresh right
+  /// Called after `intervalKey` (this device's mirror of the synced interval, kept by
+  /// `LibraryEnvironment` / `RefreshIntervalSetting`, AUR-52) changed: from Settings' picker, or
+  /// from a value synced from another device. Re-requests background refresh right
   /// away (iOS: replaces the pending BGAppRefreshTask request, or cancels it for manual-only;
   /// macOS: restarts the background activity). The macOS window timer restarts via
   /// `.task(id:)` in `ContentView`.

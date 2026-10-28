@@ -5,12 +5,13 @@ import SwiftData
 import SwiftUI
 import SyncStore
 
-/// Settings → Refresh (AUR-41): interval picker (a request to the OS, applied via
-/// `RefreshEnvironment.intervalDidChange`), best-effort explanation, and last successful refresh.
+/// Settings → Refresh (AUR-41): interval picker (a request to the OS), best-effort explanation,
+/// and last successful refresh. The interval is the synced setting (AUR-52); setting it goes
+/// through `LibraryEnvironment.setRefreshInterval`, which reschedules at once.
 struct RefreshSettingsSection: View {
   let refresh: RefreshEnvironment
+  @Binding var interval: RefreshInterval
   @Environment(\.locale) private var locale
-  @AppStorage(RefreshEnvironment.intervalKey) private var interval: RefreshInterval = .hourly
 
   var body: some View {
     Section {
@@ -19,7 +20,6 @@ struct RefreshSettingsSection: View {
           Text(RefreshSettingsCopy.title(for: option)).tag(option)
         }
       }
-      .onChange(of: interval) { _, newValue in refresh.intervalDidChange(to: newValue) }
       // Re-evaluated every minute so "5 minutes ago" stays current while Settings is open.
       TimelineView(.periodic(from: .now, by: 60)) { context in
         LabeledContent(
@@ -45,7 +45,11 @@ struct SettingsView: View {
   var body: some View {
     let current = settings.first
     Form {
-      RefreshSettingsSection(refresh: refresh)
+      RefreshSettingsSection(
+        refresh: refresh,
+        interval: Binding(
+          get: { current.map { RefreshInterval(storedSeconds: $0.refreshIntervalSeconds) } ?? library.refreshInterval.interval },
+          set: { library.setRefreshInterval($0) }))
       ReadingSettingsSection(
         textSize: current?.textSize ?? SyncStore.Settings.defaultTextSize,
         setTextSize: { library.setTextSize($0) },

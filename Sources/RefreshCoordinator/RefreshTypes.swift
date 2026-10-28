@@ -123,4 +123,23 @@ public enum RefreshInterval: String, Sendable, CaseIterable, Codable {
   public func earliestBeginDate(after now: Date) -> Date? {
     seconds.map { now.addingTimeInterval($0) }
   }
+
+  /// Whole seconds, as stored in the synced Settings row; 0 means manual only.
+  public var storedSeconds: Int { seconds.map { Int($0) } ?? 0 }
+
+  /// The interval for a synced Settings value. Zero or less is manual only; a value no case
+  /// matches (another app version) snaps to the nearest choice, the longer one on a tie.
+  public init(storedSeconds: Int) {
+    guard storedSeconds > 0 else {
+      self = .manualOnly
+      return
+    }
+    let timed = Self.allCases.filter { $0.seconds != nil }
+    self = timed.reduce(timed[0]) { best, candidate in
+      let bestDistance = abs(best.storedSeconds - storedSeconds)
+      let distance = abs(candidate.storedSeconds - storedSeconds)
+      return distance < bestDistance || (distance == bestDistance && candidate.storedSeconds > best.storedSeconds)
+        ? candidate : best
+    }
+  }
 }

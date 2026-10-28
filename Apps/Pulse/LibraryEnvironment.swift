@@ -1,6 +1,8 @@
 import FeedRefreshPipeline
 import ItemActions
+import Foundation
 import LibraryActions
+import RefreshCoordinator
 import SettingsPresentation
 import SwiftData
 import SyncAvailability
@@ -15,6 +17,8 @@ final class LibraryEnvironment {
   let badge: UnreadBadgeRefresher
   let storage: StorageSettingsModel
   let reading: ReadingSettingsEditor
+  let refreshInterval: RefreshIntervalSetting
+  private let refresh: RefreshEnvironment
   private let edits: ItemStateEdits
 
   init(sync: SyncComposition, refresh: RefreshEnvironment) {
@@ -23,6 +27,9 @@ final class LibraryEnvironment {
     badge = UnreadBadgeRefresher(context: context, badge: refresh.badge)
     storage = StorageSettingsModel(cache: SwiftDataCachedContent(context: context))
     reading = ReadingSettingsEditor(context: context)
+    refreshInterval = RefreshIntervalSetting(
+      context: context, defaults: .standard, key: RefreshEnvironment.intervalKey)
+    self.refresh = refresh
     edits = ItemStateEdits(context: context)
   }
 
@@ -56,6 +63,24 @@ final class LibraryEnvironment {
       Task { [controller] in await controller.localChangesDidOccur() }
     } catch {
       // Rolled back; the Stepper shows the stored value again.
+    }
+  }
+
+  /// Settings → Refresh: saved for sync, mirrored for this device's schedulers, rescheduled now.
+  func setRefreshInterval(_ interval: RefreshInterval) {
+    do {
+      try refreshInterval.choose(interval)
+    } catch {
+      return  // Rolled back; the picker shows the stored value again.
+    }
+    refresh.intervalDidChange(to: interval)
+    Task { [controller] in await controller.localChangesDidOccur() }
+  }
+
+  /// The synced interval changed (e.g. on another device): reschedule here if it differs.
+  func syncedRefreshIntervalDidChange() {
+    if let interval = refreshInterval.mirrorSyncedInterval() {
+      refresh.intervalDidChange(to: interval)
     }
   }
 }

@@ -14,8 +14,10 @@ struct ContentView: View {
   @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
   @Query private var folders: [Folder]
+  /// Watched so an interval synced from another device reschedules refresh here.
+  @Query private var settings: [SyncStore.Settings]
   #if os(macOS)
-  /// Read-only here; restarts the window timer when Settings changes the interval.
+  /// The device mirror (read-only here); restarts the window timer when the interval changes.
   @AppStorage(RefreshEnvironment.intervalKey) private var interval: RefreshInterval = .hourly
   #endif
 
@@ -28,6 +30,9 @@ struct ContentView: View {
     }
     .onChange(of: Set(shellFolders.map(\.id))) { _, ids in
       navigation.foldersDidChange(ids: ids)
+    }
+    .onChange(of: settings.first?.refreshIntervalSeconds, initial: true) {
+      library.syncedRefreshIntervalDidChange()
     }
     #if os(macOS)
     .task(id: interval) {

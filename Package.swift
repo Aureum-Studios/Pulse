@@ -319,12 +319,12 @@ let package = Package(
         // `ItemStateMutating` conformer, article rows per scope, cache + text size writers.
         .target(
             name: "LibraryActions",
-            dependencies: ["SyncStore", "ItemActions", "SettingsPresentation"],
+            dependencies: ["SyncStore", "ItemActions", "SettingsPresentation", "RefreshCoordinator"],
             path: "Sources/LibraryActions"
         ),
         .testTarget(
             name: "LibraryActionsTests",
-            dependencies: ["LibraryActions", "ItemActions", "SyncStore"],
+            dependencies: ["LibraryActions", "ItemActions", "SyncStore", "RefreshCoordinator"],
             path: "Tests/LibraryActionsTests"
         ),
         .testTarget(
