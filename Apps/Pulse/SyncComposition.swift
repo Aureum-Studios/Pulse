@@ -34,7 +34,8 @@ final class SyncComposition {
   /// screen (AUR-72) rather than a session on a temporary store.
   init() throws {
     let logger = Logger(subsystem: "studios.aureum.pulse", category: "sync")
-    let supportDirectory = URL.applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
+    let environment = Self.environment()
+    let supportDirectory = environment.supportDirectory
 
     #if DEBUG
       if let fixture = try UITestLibrary.makeContainer() {
@@ -46,11 +47,7 @@ final class SyncComposition {
       modelContainer = try StoreOpener.openStore(logger: logger)
     #endif
 
-    var arguments: [String] = []
-    #if DEBUG
-      arguments = ProcessInfo.processInfo.arguments
-    #endif
-    let source = CloudAccountSource.resolve(cloudKitEntitled: Self.cloudKitEntitled, arguments: arguments)
+    let source = environment.accountSource
 
     // Loads (or creates and saves) the device ID, then builds the session that uses it. Run at
     // launch and, while it fails, again on Try Again / foreground / account change (AUR-76).
@@ -89,6 +86,24 @@ final class SyncComposition {
       recoverDisabledSession: makeSession
     )
     lifecycle = SyncLifecycle(controller: controller)
+  }
+
+  /// Chosen once per launch. The Debug UI-test fixture library gets an isolated environment (a
+  /// fixed account status, a fresh scratch directory), so it never syncs under the developer's
+  /// iCloud account or touches the real device ID and `Application Support/Sync`.
+  private static func environment() -> SyncEnvironment {
+    #if DEBUG
+      let arguments = ProcessInfo.processInfo.arguments
+      if UITestLibrary.isActive {
+        return .isolated(
+          arguments: arguments,
+          scratchDirectory: URL.temporaryDirectory.appending(
+            path: "PulseUITestLibrary-\(UUID().uuidString)", directoryHint: .isDirectory))
+      }
+    #else
+      let arguments: [String] = []
+    #endif
+    return .live(cloudKitEntitled: cloudKitEntitled, arguments: arguments, applicationSupport: .applicationSupportDirectory)
   }
 
   /// Engine and account source for a session with a persisted device ID.

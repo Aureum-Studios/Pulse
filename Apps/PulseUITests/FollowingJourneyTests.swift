@@ -47,6 +47,8 @@ final class FollowingJourneyTests: XCTestCase {
     app = XCUIApplication()
     app.launchArguments += [
       "-PulseResetFirstRun", "-PulseUITestLibrary", "following", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      // The fixture's sync is isolated anyway; pin the status so a CloudKit build behaves the same.
+      "-PulseForceCloudAccountStatus", "couldNotDetermine",
     ]
     app.launch()
     // Local-only sessions can't confirm a sync round, so first run shows; skip it.

@@ -8,7 +8,11 @@ import SyncStore
 
 /// UI-test library (AUR-49, Debug only): `-PulseUITestLibrary following` opens an in-memory store
 /// seeded with a known Following library, and refresh runs offline, so the Following journey sees
-/// the same feeds, folders and unread counts on every run. Nothing touches the user's store.
+/// the same feeds, folders and unread counts on every run. The library store is in memory, and
+/// sync runs in an isolated `SyncEnvironment` (`SyncComposition.environment()`): a fixed account
+/// status and a scratch directory, so the real iCloud account, device ID and
+/// `Application Support/Sync` are never touched. Other device-local settings (`UserDefaults`, such
+/// as the Following sort) are the simulator's own.
 enum UITestLibrary {
   static let argument = "-PulseUITestLibrary"
 
