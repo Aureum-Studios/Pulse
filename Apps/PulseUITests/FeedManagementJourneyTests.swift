@@ -44,10 +44,13 @@ final class FeedManagementJourneyTests: XCTestCase {
     case today, following, saved, settings
   }
 
-  private let timeout: TimeInterval = 15
+  /// Generous: the shared test Mac runs many simulators at once.
+  private let timeout: TimeInterval = 30
   private var app: XCUIApplication!
 
   override func setUp() async throws {
+    // Navigates by the iPhone tab bar; the screens and sheets are the same on iPad.
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone navigation")
     continueAfterFailure = false
     XCUIDevice.shared.orientation = .portrait
     app = XCUIApplication()
@@ -66,19 +69,19 @@ final class FeedManagementJourneyTests: XCTestCase {
 
   func testAddFeedByURLWarnsOnDuplicateAndOffersChoicesForAHomepage() throws {
     openFollowing()
-    tap(ID.menu)
-    tap(ID.menuAddFeed)
+    tap(ID.menu, until: ID.menuAddFeed)
+    tap(ID.menuAddFeed, until: ID.addField)
 
     add("https://stub.pulse.test/feed.xml")
     assertResult(contains: "Now following Stub Daily")
 
     // The same feed again: a warning, not a second copy.
-    tap(ID.addAnother)
+    tap(ID.addAnother, until: ID.addField)
     add("https://stub.pulse.test/feed.xml")
     assertResult(contains: "You already follow Stub Daily")
 
     // A homepage advertising two feeds: pick one.
-    tap(ID.addAnother)
+    tap(ID.addAnother, until: ID.addField)
     add("stub.pulse.test")
     assertShows(ID.chooser)
     assertShows(ID.choice(1))
@@ -98,21 +101,19 @@ final class FeedManagementJourneyTests: XCTestCase {
   func testImportOrganizeAndExportFromSettings() throws {
     openManageScreen()
 
-    tap(ID.manageImport)
-    assertShows(ID.importSummary)
+    tap(ID.manageImport, until: ID.importSummary)
     assertLabel(of: ID.importCount("added"), contains: "3")
     tap(ID.importSummaryDone)
     assertShows(ID.folderRow("Imported"))
     assertShows(ID.feedRow("Stub Imported A"))
 
     // Importing the same file again adds nothing.
-    tap(ID.manageImport)
-    assertShows(ID.importSummary)
+    tap(ID.manageImport, until: ID.importSummary)
     assertLabel(of: ID.importCount("skipped"), contains: "3")
     tap(ID.importSummaryDone)
 
     // New folder, then rename it.
-    tap(ID.manageNewFolder)
+    tap(ID.manageNewFolder, until: ID.folderNameField)
     type("Reading", into: ID.folderNameField)
     tap(ID.folderNameSave)
     assertShows(ID.folderRow("Reading"))
@@ -154,16 +155,14 @@ final class FeedManagementJourneyTests: XCTestCase {
   // MARK: - Steps
 
   private func openFollowing() {
-    app.tabBars.firstMatch.buttons.element(boundBy: Tab.following.rawValue).tap()
-    let following = app.buttons["shell.link.following"]
-    if following.waitForExistence(timeout: timeout) { following.tap() }
+    tap(app.tabBars.firstMatch.buttons.element(boundBy: Tab.following.rawValue), until: element("shell.link.following"))
+    tap(element("shell.link.following"), until: element(ID.menu))
     assertShows(ID.menu)
   }
 
   private func openManageScreen() {
-    app.tabBars.firstMatch.buttons.element(boundBy: Tab.settings.rawValue).tap()
-    tap(ID.manageLink)
-    assertShows(ID.manageScreen)
+    tap(app.tabBars.firstMatch.buttons.element(boundBy: Tab.settings.rawValue), until: element(ID.manageLink))
+    tap(ID.manageLink, until: ID.manageScreen)
   }
 
   private func add(_ address: String) {
@@ -183,6 +182,22 @@ final class FeedManagementJourneyTests: XCTestCase {
     XCTAssertTrue(field.waitForExistence(timeout: timeout), "\(id) not shown")
     field.tap()
     field.typeText(text)
+  }
+
+  /// Taps until `next` shows: under load a tap can be dropped (see AUR-82).
+  private func tap(_ id: String, until next: String, file: StaticString = #filePath, line: UInt = #line) {
+    tap(element(id), until: element(next), file: file, line: line)
+  }
+
+  private func tap(_ target: XCUIElement, until next: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    let deadline = Date().addingTimeInterval(timeout * 2)
+    while Date() < deadline {
+      if next.exists { return }
+      if target.waitForExistence(timeout: 5), target.isHittable { target.tap() }
+      if next.waitForExistence(timeout: 10) { return }
+    }
+    attachHierarchy()
+    XCTFail("\(next) not shown after tapping \(target)", file: file, line: line)
   }
 
   private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
