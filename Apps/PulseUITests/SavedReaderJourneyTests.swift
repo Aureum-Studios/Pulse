@@ -31,6 +31,7 @@ final class SavedReaderJourneyTests: XCTestCase {
   private func launchPastOnboarding(file: StaticString = #filePath, line: UInt = #line) {
     continueAfterFailure = false
     XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     app = XCUIApplication()
     app.launchArguments += [
       "-PulseResetFirstRun", "-PulseSeedSavedFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
@@ -40,11 +41,6 @@ final class SavedReaderJourneyTests: XCTestCase {
     XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown", file: file, line: line)
     skip.tap()
     XCTAssertTrue(element(ID.home).waitForExistence(timeout: timeout), "Today not shown", file: file, line: line)
-  }
-
-  override func tearDown() {
-    XCUIDevice.shared.orientation = .portrait
-    super.tearDown()
   }
 
   private func element(_ id: String) -> XCUIElement {
