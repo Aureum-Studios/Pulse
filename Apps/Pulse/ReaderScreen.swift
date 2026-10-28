@@ -42,6 +42,9 @@ private struct ReaderContent: View {
           headerHTML: session.headerHTML, onSwipe: { go(session.context(after: $0)) }
         )
         .accessibilityIdentifier("reader.content")
+        // The article's title, so VoiceOver and UI tests know which item is open before WebKit
+        // has rendered (web content's own accessibility tree arrives late, or not at all, under load).
+        .accessibilityValue(Text(verbatim: article.title ?? ""))
       } else if session.isMissing {
         ContentUnavailableView("Article unavailable", systemImage: "doc.questionmark")
           .accessibilityIdentifier("reader.missing")

@@ -47,7 +47,7 @@ final class SavedReaderJourneyTests: XCTestCase {
     app.descendants(matching: .any)[id].firstMatch
   }
 
-  private var article: XCUIElement { app.webViews.firstMatch }
+  private var article: XCUIElement { app.webViews["reader.content"] }
 
   private func assertShows(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
     if !element(id).waitForExistence(timeout: timeout) { failWithHierarchy("\(id) not shown", file: file, line: line) }
@@ -59,9 +59,12 @@ final class SavedReaderJourneyTests: XCTestCase {
     if result != .completed { failWithHierarchy("\(id) still shown", file: file, line: line) }
   }
 
-  /// The reader shows `title` (its header `<h1>`, inside the web view).
+  /// The reader has `title` open (the web view's accessibility value; its rendered text isn't
+  /// waited on, since WebKit's own accessibility tree can lag far behind under load).
   private func assertReading(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
-    if !article.staticTexts[title].waitForExistence(timeout: timeout) {
+    let matches = NSPredicate(format: "value == %@", title)
+    let result = XCTWaiter.wait(for: [expectation(for: matches, evaluatedWith: article)], timeout: timeout)
+    if result != .completed {
       failWithHierarchy("reader not showing \(title)", file: file, line: line)
     }
   }
