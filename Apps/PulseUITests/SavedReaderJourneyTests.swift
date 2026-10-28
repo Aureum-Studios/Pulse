@@ -77,6 +77,14 @@ final class SavedReaderJourneyTests: XCTestCase {
     }
   }
 
+  /// Waits before tapping: under load the next screen can lag the previous tap.
+  private func tap(_ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    if !target.waitForExistence(timeout: timeout) {
+      failWithHierarchy("\(target) not shown", file: file, line: line)
+    }
+    target.tap()
+  }
+
   private func failWithHierarchy(_ message: String, file: StaticString, line: UInt) {
     let attachment = XCTAttachment(string: app.debugDescription)
     attachment.name = "hierarchy"
@@ -102,37 +110,37 @@ final class SavedReaderJourneyTests: XCTestCase {
 
     assertLabel(ID.star, "Unstar")
     assertLabel(ID.save, "Save for Later")
-    app.buttons[ID.save].tap()
+    tap(app.buttons[ID.save])
     assertLabel(ID.save, "Remove from Saved for Later")
-    app.buttons[ID.star].tap()
+    tap(app.buttons[ID.star])
     assertLabel(ID.star, "Star")
     // Independent: unstarring kept it in Read Later.
     assertLabel(ID.save, "Remove from Saved for Later")
-    app.buttons[ID.toggleRead].tap()
+    tap(app.buttons[ID.toggleRead])
     assertLabel(ID.toggleRead, "Mark as Read")
   }
 
   func testPhoneReaderSwipesStarsSavesAndTheItemShowsInSaved() throws {
     try XCTSkipIf(isPad, "iPhone layout")
     launchPastOnboarding()
-    app.tabBars.firstMatch.buttons.element(boundBy: 2).tap()  // Saved
-    app.buttons[ID.starredLink].tap()
+    tap(app.tabBars.firstMatch.buttons.element(boundBy: 2))  // Saved
+    tap(app.buttons[ID.starredLink])
     assertShows(ID.starred)
     for n in 1...3 { assertShows(ID.row(n)) }
-    app.buttons[ID.row(2)].tap()
+    tap(app.buttons[ID.row(2)])
 
     readSwipeStarSaveFromTwo()
 
-    app.navigationBars.buttons.element(boundBy: 0).tap()  // back to Starred
+    tap(app.navigationBars.buttons.element(boundBy: 0))  // back to Starred
     assertShows(ID.starred)
     assertGone(ID.row(1))
     assertShows(ID.row(2))
 
-    app.segmentedControls.buttons["Read Later"].tap()
+    tap(app.segmentedControls.buttons["Read Later"])
     assertShows(ID.readLater)
     assertShows(ID.row(1))
     assertGone(ID.row(2))
-    app.buttons[ID.row(1)].tap()
+    tap(app.buttons[ID.row(1)])
     assertReading("Fixture One")
     assertLabel(ID.star, "Star")
     assertLabel(ID.save, "Remove from Saved for Later")
@@ -140,11 +148,11 @@ final class SavedReaderJourneyTests: XCTestCase {
     assertLabel(ID.toggleRead, "Mark as Unread")
 
     // Remove from Read Later from the reader (story 62): the list empties.
-    app.buttons[ID.save].tap()
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    tap(app.buttons[ID.save])
+    tap(app.navigationBars.buttons.element(boundBy: 0))
     assertShows(ID.readLater)
     assertGone(ID.row(1))
-    app.segmentedControls.buttons["Starred"].tap()
+    tap(app.segmentedControls.buttons["Starred"])
     assertShows(ID.starred)
     assertShows(ID.row(2))
   }
@@ -152,14 +160,14 @@ final class SavedReaderJourneyTests: XCTestCase {
   func testPadReaderOpensInTheDetailColumnAndTheSwitchFollowsTheSidebar() throws {
     try XCTSkipUnless(isPad, "iPad layout")
     launchPastOnboarding()
-    element(ID.sidebar("starred")).tap()
+    tap(element(ID.sidebar("starred")))
     assertShows(ID.starred)
-    app.buttons[ID.row(2)].tap()
+    tap(app.buttons[ID.row(2)])
 
     readSwipeStarSaveFromTwo()
 
     assertGone(ID.row(1))
-    app.segmentedControls.buttons["Read Later"].tap()
+    tap(app.segmentedControls.buttons["Read Later"])
     assertShows(ID.readLater)
     assertShows(ID.row(1))
   }
