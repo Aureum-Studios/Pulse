@@ -22,10 +22,10 @@ struct TodayWidgetBridgeOrderingTests {
     let bridge = TodayWidgetBridge(
       library: library, store: store, reloader: SpyTimelineReloader(), clock: FixedTodayClock(now))
 
-    let first = Task { await bridge.refreshDidWrite() }  // reads "old", then is held
+    let first = Task { await bridge.refreshAndSettle() }  // reads "old", then is held
     #expect(await eventually { await library.arrivedAtGate == 1 })
     await library.set([item("old"), item("new", minutesAgo: 0.5)])  // a later refresh wrote "new"
-    let second = Task { await bridge.refreshDidWrite() }
+    let second = Task { await bridge.refreshAndSettle() }
     #expect(await eventually { await bridge.hasQueuedUpdate })  // waits for the held compose
     #expect(await library.calls == 1)
     await library.release(1)
@@ -45,7 +45,7 @@ struct TodayWidgetBridgeOrderingTests {
     let reloader = SpyTimelineReloader()
     let bridge = TodayWidgetBridge(library: library, store: store, reloader: reloader, clock: FixedTodayClock(now))
 
-    let first = Task { await bridge.refreshDidWrite() }
+    let first = Task { await bridge.refreshAndSettle() }
     #expect(await eventually { await library.arrivedAtGate == 1 })
     let second = Task { try await bridge.update() }
     #expect(await eventually { await bridge.hasQueuedUpdate })
@@ -73,10 +73,10 @@ struct TodayWidgetBridgeOrderingTests {
     let store = InMemoryWidgetSnapshotStore()
     let bridge = TodayWidgetBridge(
       library: library, store: store, reloader: SpyTimelineReloader(), clock: FixedTodayClock(now))
-    let first = Task { await bridge.refreshDidWrite() }
+    let first = Task { await bridge.refreshAndSettle() }
     #expect(await eventually { await library.arrivedAtGate == 1 })
     await library.set([item("old"), item("new", minutesAgo: 0.5)])
-    let second = Task { await bridge.refreshDidWrite() }
+    let second = Task { await bridge.refreshAndSettle() }
     #expect(await eventually { await bridge.hasQueuedUpdate })
     await library.release(1)
     await first.value

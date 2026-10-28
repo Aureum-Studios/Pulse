@@ -28,7 +28,7 @@ struct TodayWidgetSnapshotTests {
         TodaySection(kind: .folder(id: "a", name: "A"), cards: [card("x", minutesAgo: 2), card("h", minutesAgo: 1)]),
         TodaySection(kind: .folder(id: "b", name: "B"), cards: [card("x", minutesAgo: 2), card("y", minutesAgo: 3)]),
       ])
-    let snapshot = TodayWidgetSnapshot(layout: layout, cardLimit: 5)
+    let snapshot = TodayWidgetSelection(layout: layout, cardLimit: 5).snapshot()
     #expect(snapshot.itemIDs == ["h", "x", "y"])
     #expect(snapshot.itemIDs == layout.orderedItemIDs)
   }
@@ -38,13 +38,15 @@ struct TodayWidgetSnapshotTests {
     let layout = TodayLayout(
       generatedAt: now, hero: card("h", minutesAgo: 1, style: .hero),
       sections: [TodaySection(kind: .unfiled, cards: [card("a", minutesAgo: 2), card("b", minutesAgo: 3)])])
-    let snapshot = TodayWidgetSnapshot(layout: layout, cardLimit: 1)
+    let snapshot = TodayWidgetSelection(layout: layout, cardLimit: 1).snapshot()
     #expect(snapshot.hero?.itemID == "h")
     #expect(snapshot.cards.map(\.itemID) == ["a"])
   }
 
   @Test func emptyLayoutHasNoHeroOrCards() {
-    let snapshot = TodayWidgetSnapshot(layout: TodayLayout(generatedAt: now, hero: nil, sections: [], emptyState: .noItems))
+    let snapshot = TodayWidgetSelection(
+      layout: TodayLayout(generatedAt: now, hero: nil, sections: [], emptyState: .noItems), cardLimit: 5
+    ).snapshot()
     #expect(snapshot.hero == nil && snapshot.cards.isEmpty && snapshot.emptyState == .noItems)
   }
 
@@ -94,7 +96,9 @@ struct TodayWidgetSnapshotTests {
   /// rest of the URL is kept.
   @Test func thumbnailSourceURLsAreWebOnlyWithoutCredentials() {
     func source(_ raw: String) -> String? { TodayWidgetSnapshot.thumbnailSourceURL(raw)?.absoluteString }
-    #expect(source(" https://user:pw@img.example:8443/a.jpg?s=1 ") == "https://img.example:8443/a.jpg?s=1")
+    #expect(source(" https://user:pw@img.example/a.jpg?s=1 ") == "https://img.example/a.jpg?s=1")
+    #expect(source("https://img.example:443/a.jpg") == "https://img.example:443/a.jpg")
+    #expect(source("https://img.example:8443/a.jpg") == nil)  // r3 B6: default ports only
     #expect(source("http://me@img.example/a.png") == "http://img.example/a.png")
     #expect(source("https://img.example/a.png") == "https://img.example/a.png")
     #expect(source("data:image/png;base64,AA") == nil)
@@ -102,16 +106,20 @@ struct TodayWidgetSnapshotTests {
     #expect(source("javascript:alert(1)") == nil)
   }
 
-  /// Only the hero and the first `cardLimit` cards with a usable image need a thumbnail (PQ2).
+  /// Only the hero and the first `cardLimit` cards with a usable image need a thumbnail (PQ2),
+  /// each URL once; the snapshot and the downloads come from the same selection (r3 B8).
   @Test func thumbnailSourcesAreTheHeroAndTheKeptCardsOnly() {
     let cards = (1...6).map {
       TodayCard(itemID: "i\($0)", feedID: "f1", imageURL: $0 == 3 ? "javascript:x" : "https://img.example/\($0).jpg",
                 date: now.addingTimeInterval(-Double($0) * 60))
     }
     let layout = TodayLayout(generatedAt: now, hero: cards[0], sections: [TodaySection(kind: .unfiled, cards: Array(cards.dropFirst()))])
-    let sources = TodayWidgetSnapshot.thumbnailSources(layout: layout, cardLimit: 3)
-    #expect(sources.map(\.itemID) == ["i1", "i2", "i4"])
-    #expect(sources.map(\.url.absoluteString) == ["https://img.example/1.jpg", "https://img.example/2.jpg", "https://img.example/4.jpg"])
+    let selection = TodayWidgetSelection(layout: layout, cardLimit: 3)
+    #expect(selection.cards.map(\.itemID) == ["i2", "i3", "i4"])
+    #expect(selection.thumbnailURLs.map(\.absoluteString) == ["https://img.example/1.jpg", "https://img.example/2.jpg", "https://img.example/4.jpg"])
+    let names = Dictionary(uniqueKeysWithValues: selection.thumbnailURLs.map { ($0, $0.lastPathComponent) })
+    let snapshot = selection.snapshot(thumbnails: names)
+    #expect(([snapshot.hero!] + snapshot.cards).map(\.thumbnailFileName) == ["1.jpg", "2.jpg", nil, "4.jpg"])
   }
 
   /// r2 O1: a layout without a hero keeps its first card (no unconditional dropFirst).
@@ -119,7 +127,7 @@ struct TodayWidgetSnapshotTests {
     let layout = TodayLayout(
       generatedAt: now, hero: nil,
       sections: [TodaySection(kind: .unfiled, cards: [card("a", minutesAgo: 1), card("b", minutesAgo: 2)])])
-    let snapshot = TodayWidgetSnapshot(layout: layout, cardLimit: 5)
+    let snapshot = TodayWidgetSelection(layout: layout, cardLimit: 5).snapshot()
     #expect(snapshot.hero == nil)
     #expect(snapshot.cards.map(\.itemID) == ["a", "b"])
   }

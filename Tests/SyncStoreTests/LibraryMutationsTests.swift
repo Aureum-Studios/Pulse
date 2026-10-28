@@ -94,11 +94,32 @@ struct LibraryMutationsTests {
   @Test func theRelayForwardsOnceConnected() async throws {
     let (container, observer, _) = try setUp()
     let relay = LibraryChangeRelay()
-    await relay.libraryDidChange()  // nothing connected: a no-op
     relay.connect(observer)
     await relay.libraryDidChange()
-    #expect(observer.notifications == 1)
+    await relay.libraryDidChange()
+    #expect(observer.notifications == 2)
     _ = container
+  }
+
+  /// r3 O7: a change before the bridge is connected isn't lost: the relay keeps one pending
+  /// change (several collapse into one) and replays it when an observer connects.
+  @Test func theRelayReplaysAChangeMadeBeforeConnecting() async throws {
+    let (container, observer, _) = try setUp()
+    let relay = LibraryChangeRelay()
+    await relay.libraryDidChange()
+    await relay.libraryDidChange()
+    #expect(relay.hasPendingChange)
+
+    relay.connect(observer)
+    #expect(!relay.hasPendingChange)
+    for _ in 0..<2000 where observer.notifications == 0 { try await Task.sleep(nanoseconds: 1_000_000) }
+    #expect(observer.notifications == 1)
+
+    let later = RecordingLibraryObserver(container: container)
+    relay.connect(later)  // nothing pending: no replay
+    await relay.libraryDidChange()
+    #expect(later.notifications == 1)
+    #expect(observer.notifications == 1)
   }
 }
 
@@ -135,5 +156,70 @@ struct SyncEngineLibraryChangeTests {
 
     try await engineB.sync()  // nothing new: no notification
     #expect(observer.notifications == baseline + 1)
+  }
+}
+
+/// Records, at each notification, how many pushes the cloud had seen and whether the engine still
+/// counted itself as syncing (r3 B7).
+@MainActor
+final class TimingLibraryObserver: LibraryChangeObserving {
+  private let cloud: FakeSyncTransport
+  weak var engine: SyncEngine?
+  private(set) var pushesAtNotification: [Int] = []
+  private(set) var syncingAtNotification: [Bool] = []
+  var notifications: Int { pushesAtNotification.count }
+
+  init(cloud: FakeSyncTransport) { self.cloud = cloud }
+
+  func libraryDidChange() async {
+    pushesAtNotification.append(await cloud.pushedPayloads.count)
+    syncingAtNotification.append(engine?.isSyncing ?? true)
+  }
+}
+
+/// r3 B7: the library-change notification is sent once the whole round is done (after the folder
+/// merge and the push, outside `isSyncing`), and a round whose only change is a folder merge
+/// notifies too.
+@MainActor
+struct SyncEngineNotificationTimingTests {
+  private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+  @Test func aFolderMergeOnlyRoundNotifiesAfterThePush() async throws {
+    let cloud = FakeSyncTransport()
+    let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
+    container.mainContext.insert(Folder(id: "folder-a", name: "News", sortOrder: 0))
+    container.mainContext.insert(Folder(id: "folder-b", name: "news ", sortOrder: 1))
+    try container.mainContext.save()
+    let observer = TimingLibraryObserver(cloud: cloud)
+    let engine = SyncEngine(context: container.mainContext, transport: cloud, deviceID: "A", now: { t0 }, libraryChanges: observer)
+    observer.engine = engine
+
+    let report = try await engine.sync()
+
+    #expect(report.applied == 0)
+    #expect(try container.mainContext.fetch(FetchDescriptor<Folder>()).map(\.id) == ["folder-a"])
+    #expect(observer.notifications == 1)
+    #expect(observer.pushesAtNotification.first.map { $0 > 0 } == true, "notified after the push")
+    #expect(observer.syncingAtNotification == [false])
+
+    _ = try await engine.sync()  // nothing changed: no notification
+    #expect(observer.notifications == 1)
+  }
+
+  @Test func aRoundThatAppliedRemoteChangesNotifiesOutsideTheRound() async throws {
+    let cloud = FakeSyncTransport()
+    let a = try SyncStoreSchema.makeModelContainer(inMemory: true)
+    a.mainContext.insert(Feed(normalizedURL: "https://a.example/feed"))
+    try a.mainContext.save()
+    try await SyncEngine(context: a.mainContext, transport: cloud, deviceID: "A", now: { t0 }).sync()
+
+    let b = try SyncStoreSchema.makeModelContainer(inMemory: true)
+    let observer = TimingLibraryObserver(cloud: cloud)
+    let engine = SyncEngine(context: b.mainContext, transport: cloud, deviceID: "B", now: { t0 }, libraryChanges: observer)
+    observer.engine = engine
+    let report = try await engine.sync()
+
+    #expect(report.applied > 0)
+    #expect(observer.syncingAtNotification == [false])
   }
 }

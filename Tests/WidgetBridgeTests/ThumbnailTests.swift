@@ -44,7 +44,14 @@ private struct Setup {
   func bridge(_ library: any TodayLibraryProviding, cardLimit: Int = 5, concurrency: Int = 3) -> TodayWidgetBridge {
     TodayWidgetBridge(
       library: library, store: store, reloader: reloader, clock: FixedTodayClock(now), calendar: utc,
-      cardLimit: cardLimit, thumbnails: thumbnails, maxConcurrentThumbnailDownloads: concurrency)
+      cardLimit: cardLimit, thumbnails: ThumbnailPrefetcher(store: thumbnails, maxConcurrentDownloads: concurrency))
+  }
+
+  /// r3 PQ5: updates write text first and add thumbnails in a background second write; this waits
+  /// for both and returns what the store holds.
+  func settle(_ bridge: TodayWidgetBridge) async throws -> TodayWidgetSnapshot {
+    await bridge.waitUntilIdle()
+    return try #require(try store.read())
   }
 
   var files: Set<String> {
@@ -113,7 +120,9 @@ struct ThumbnailTests {
       feeds: [TodayFeed(id: "f1")],
       items: [item("a", minutesAgo: 1, image: "https://img.example/a.png"), item("b", minutesAgo: 2)])
 
-    let snapshot = try await setup.bridge(library).update()
+    let bridge = setup.bridge(library)
+    _ = try await bridge.update()
+    let snapshot = try await setup.settle(bridge)
 
     #expect(snapshot.hero?.itemID == "a")
     #expect(snapshot.hero?.thumbnailFileName == name("https://img.example/a.png"))
@@ -130,8 +139,9 @@ struct ThumbnailTests {
     defer { setup.remove() }
     let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1, image: "https://img.example/a.png")])
     let bridge = setup.bridge(library)
-    let first = try await bridge.update()
-    let second = try await bridge.update()
+    _ = try await bridge.update()
+    let first = try await setup.settle(bridge)
+    let second = try await bridge.update()  // already stored: in the first write
     #expect(setup.fetcher.requests == ["https://img.example/a.png"])
     #expect(second.hero?.thumbnailFileName == first.hero?.thumbnailFileName)
     #expect(second.hero?.thumbnailFileName != nil)
@@ -144,7 +154,9 @@ struct ThumbnailTests {
     let library = FakeTodayLibrary(
       feeds: [TodayFeed(id: "f1")],
       items: [item("a", minutesAgo: 1, image: "https://img.example/same.jpg"), item("b", minutesAgo: 2, image: "https://img.example/same.jpg")])
-    let snapshot = try await setup.bridge(library).update()
+    let bridge = setup.bridge(library)
+    _ = try await bridge.update()
+    let snapshot = try await setup.settle(bridge)
     #expect(setup.fetcher.requests == ["https://img.example/same.jpg"])
     #expect(setup.files == [name("https://img.example/same.jpg")])
     #expect(snapshot.hero?.thumbnailFileName == name("https://img.example/same.jpg"))
@@ -171,15 +183,17 @@ struct ThumbnailTests {
         item($1, minutesAgo: Double($0 + 1), image: "https://img.example/\($1).jpg")
       })
 
-    let snapshot = try await setup.bridge(library).update()
+    let bridge = setup.bridge(library)
+    _ = try await bridge.update()
+    let snapshot = try await setup.settle(bridge)
 
     #expect(snapshot.itemIDs == ["fails", "huge", "html", "lies", "ok"])
     let byID = Dictionary(uniqueKeysWithValues: ([snapshot.hero!] + snapshot.cards).map { ($0.itemID, $0.thumbnailFileName) })
     for rejected in ["fails", "huge", "html", "lies"] { #expect(byID[rejected]! == nil, "\(rejected)") }
     #expect(byID["ok"]! == name("https://img.example/ok.jpg"))
     #expect(setup.files == [name("https://img.example/ok.jpg")])
-    #expect(try setup.store.read() == snapshot)
-    #expect(setup.reloader.reloadedKinds == [TodayWidgetKind.today])
+    // Text-first write, then the thumbnail write that added "ok".
+    #expect(setup.reloader.reloadedKinds == [TodayWidgetKind.today, TodayWidgetKind.today])
   }
 
   @Test func theSniffingProcessorAcceptsOnlyImageBytes() {
@@ -188,7 +202,15 @@ struct ThumbnailTests {
       Data([0xFF, 0xD8, 0xFF, 0xDB]), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), Data("GIF89a".utf8),
       Data("RIFF".utf8) + Data([0, 0, 0, 0]) + Data("WEBP".utf8), Data([0, 0, 0, 0x18]) + Data("ftypheic".utf8),
     ] { #expect(processor.thumbnailData(from: image) == image) }
-    for other in [Data(), Data("<html>".utf8), Data("%PDF-1.7".utf8), Data([0xFF, 0xD8])] {
+    // r3 O10: RIFF is a container; only RIFF/WEBP is an image (not WAVE or AVI). AVIF isn't on
+    // the allowlist (``ThumbnailImageFormat``).
+    func riff(_ form: String) -> Data { Data("RIFF".utf8) + Data([0, 0, 0, 0]) + Data(form.utf8) }
+    let avif: Data = Data([0, 0, 0, 0x18]) + Data("ftypavif".utf8)
+    let others: [Data] = [
+      Data(), Data("<html>".utf8), Data("%PDF-1.7".utf8), Data([0xFF, 0xD8]),
+      riff("WAVE"), riff("AVI "), riff("WEB"), avif,
+    ]
+    for other in others {
       #expect(processor.thumbnailData(from: other) == nil)
     }
   }
@@ -204,7 +226,9 @@ struct ThumbnailTests {
         item("b", minutesAgo: 2, image: "file:///etc/passwd"),
         item("c", minutesAgo: 3, image: "javascript:alert(1)"),
       ])
-    _ = try await setup.bridge(library).update()
+    let bridge = setup.bridge(library)
+    _ = try await bridge.update()
+    await bridge.waitUntilIdle()
     #expect(setup.fetcher.requests == ["https://img.example/a.jpg"])
   }
 
@@ -215,14 +239,17 @@ struct ThumbnailTests {
     let library = MutableTodayLibrary([item("a", minutesAgo: 1, image: "https://img.example/a.jpg")])
     let bridge = setup.bridge(library)
     _ = try await bridge.update()
+    await bridge.waitUntilIdle()
     #expect(setup.files == [name("https://img.example/a.jpg")])
 
     library.set([item("b", minutesAgo: 0.5, image: "https://img.example/b.jpg")])
     _ = try await bridge.update()
+    await bridge.waitUntilIdle()
     #expect(setup.files == [name("https://img.example/b.jpg")])
 
     library.set([])
     _ = try await bridge.update()
+    await bridge.waitUntilIdle()
     #expect(setup.files.isEmpty)
   }
 
@@ -230,9 +257,13 @@ struct ThumbnailTests {
   @Test func nothingIsPrunedWhenNoSnapshotIsWritten() async throws {
     let setup = Setup()
     defer { setup.remove() }
-    _ = try await setup.bridge(FakeTodayLibrary(
-      feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1, image: "https://img.example/a.jpg")])).update()
-    await setup.bridge(FakeTodayLibrary(failure: FakeFailure())).libraryDidChange()
+    let first = setup.bridge(FakeTodayLibrary(
+      feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1, image: "https://img.example/a.jpg")]))
+    _ = try await first.update()
+    await first.waitUntilIdle()
+    let failing = setup.bridge(FakeTodayLibrary(failure: FakeFailure()))
+    await failing.libraryDidChange()
+    await failing.waitUntilIdle()
     #expect(setup.files.count == 1)
   }
 
@@ -244,7 +275,9 @@ struct ThumbnailTests {
       feeds: [TodayFeed(id: "f1")],
       items: (1...12).map { item("i\($0)", minutesAgo: Double($0), image: "https://img.example/\($0).jpg") })
 
-    let snapshot = try await setup.bridge(library, cardLimit: 5, concurrency: 2).update()
+    let bridge = setup.bridge(library, cardLimit: 5, concurrency: 2)
+    _ = try await bridge.update()
+    let snapshot = try await setup.settle(bridge)
 
     #expect(setup.fetcher.requests.count == 6)
     #expect(Set(setup.fetcher.requests) == Set((1...6).map { "https://img.example/\($0).jpg" }))
@@ -291,6 +324,30 @@ struct ThumbnailTests {
     #expect(max(decoded.width, decoded.height) == 64)
     #expect(processor.thumbnailData(from: Data("<html>".utf8)) == nil)
     #expect(processor.thumbnailData(from: try png(width: 2000, height: 1000)) == nil)  // over the pixel cap
+  }
+
+  /// r3 B6 / O6: only allowlisted formats are decoded (TIFF and BMP are refused even though ImageIO
+  /// reads them), and the default cap is about 16 MP.
+  @Test func theImageIOProcessorDecodesOnlyAllowlistedFormats() throws {
+    func encoded(_ type: UTType, width: Int = 32, height: Int = 32) throws -> Data {
+      let context = try #require(CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      let image = try #require(context.makeImage())
+      let data = NSMutableData()
+      let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+      CGImageDestinationAddImage(destination, image, nil)
+      #expect(CGImageDestinationFinalize(destination))
+      return data as Data
+    }
+    let processor = ImageIOThumbnailProcessor()
+    #expect(ImageIOThumbnailProcessor.defaultMaxSourcePixels == 16_000_000)
+    for allowed in [UTType.jpeg, .png, .gif] {
+      #expect(processor.thumbnailData(from: try encoded(allowed)) != nil, "\(allowed)")
+    }
+    for refused in [UTType.tiff, .bmp] {
+      #expect(processor.thumbnailData(from: try encoded(refused)) == nil, "\(refused)")
+    }
   }
   #endif
 }

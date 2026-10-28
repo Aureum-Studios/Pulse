@@ -47,7 +47,7 @@ struct TodayWidgetBridgeTests {
     let bridge = TodayWidgetBridge(
       library: library, store: store, reloader: reloader, clock: FixedTodayClock(now))
 
-    await bridge.refreshDidWrite()
+    await bridge.refreshAndSettle()
 
     let snapshot = try #require(try store.read())
     #expect(snapshot.hero?.itemID == "a")
@@ -123,7 +123,7 @@ struct TodayWidgetBridgeTests {
       cards: [])
     let store = InMemoryWidgetSnapshotStore(stale)
     let reloader = SpyTimelineReloader()
-    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
+    await bridge(library, store: store, reloader: reloader).refreshAndSettle()
     let snapshot = try #require(try store.read())
     #expect(snapshot.emptyState == expected)
     #expect(snapshot.hero == nil && snapshot.cards.isEmpty)
@@ -174,7 +174,7 @@ struct TodayWidgetBridgeTests {
     let reloader = SpyTimelineReloader()
     let library = FakeTodayLibrary(failure: FakeFailure())
 
-    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
+    await bridge(library, store: store, reloader: reloader).refreshAndSettle()
 
     #expect(try store.read() == previous)
     #expect(store.writeCount == 0)
@@ -185,7 +185,7 @@ struct TodayWidgetBridgeTests {
   @Test func writeFailureDoesNotReload() async throws {
     let reloader = SpyTimelineReloader()
     let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)])
-    await bridge(library, store: FailingSnapshotStore(), reloader: reloader).refreshDidWrite()
+    await bridge(library, store: FailingSnapshotStore(), reloader: reloader).refreshAndSettle()
     #expect(reloader.reloadedKinds.isEmpty)
   }
 
@@ -196,9 +196,9 @@ struct TodayWidgetBridgeTests {
     let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)])
     let clock = SteppingClock(now)
     let b = TodayWidgetBridge(library: library, store: store, reloader: reloader, clock: clock, calendar: utc)
-    await b.refreshDidWrite()
+    await b.refreshAndSettle()
     clock.advance(by: 60)
-    await b.refreshDidWrite()
+    await b.refreshAndSettle()
     #expect(store.writeCount == 2)
     #expect(try store.read()?.generatedAt == now.addingTimeInterval(60))
     #expect(reloader.reloadedKinds == [TodayWidgetKind.today])
@@ -210,11 +210,11 @@ struct TodayWidgetBridgeTests {
     let reloader = SpyTimelineReloader()
     let library = MutableTodayLibrary([item("a", minutesAgo: 1)])
     let b = TodayWidgetBridge(library: library, store: store, reloader: reloader, clock: FixedTodayClock(now), calendar: utc)
-    await b.refreshDidWrite()
+    await b.refreshAndSettle()
     library.set([item("a", minutesAgo: 1), item("b", minutesAgo: 0.5)])
-    await b.refreshDidWrite()
+    await b.refreshAndSettle()
     library.set([item("b", minutesAgo: 0.5)])  // "a" was read
-    await b.refreshDidWrite()
+    await b.refreshAndSettle()
     #expect(store.writeCount == 3)
     #expect(reloader.reloadedKinds == Array(repeating: TodayWidgetKind.today, count: 3))
   }
@@ -224,8 +224,8 @@ struct TodayWidgetBridgeTests {
     let reloader = SpyTimelineReloader()
     let store = UnreadableSnapshotStore()
     let library = FakeTodayLibrary(feeds: [TodayFeed(id: "f1")], items: [item("a", minutesAgo: 1)])
-    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
-    await bridge(library, store: store, reloader: reloader).refreshDidWrite()
+    await bridge(library, store: store, reloader: reloader).refreshAndSettle()
+    await bridge(library, store: store, reloader: reloader).refreshAndSettle()
     #expect(reloader.reloadedKinds.count == 2)
   }
 }

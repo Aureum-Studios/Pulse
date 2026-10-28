@@ -1,6 +1,6 @@
 import Foundation
 import TodayComposer
-import WidgetBridge
+@testable import WidgetBridge
 
 /// Library port fake: fixed settings and library, or a thrown error. Records each `now` asked for.
 struct FakeTodayLibrary: TodayLibraryProviding {
@@ -150,4 +150,65 @@ final class FakeThumbnailFetcher: ThumbnailFetching, @unchecked Sendable {
 
 func temporaryDirectory(_ name: String) -> URL {
   FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+}
+
+extension TodayWidgetBridge {
+  /// r3: `refreshDidWrite()` only schedules; tests that check its result wait for the bridge.
+  func refreshAndSettle() async {
+    await refreshDidWrite()
+    await waitUntilIdle()
+  }
+}
+
+/// A thumbnail fetcher that holds every download until released (r3 X1-X3, PQ5).
+actor HeldThumbnailFetcher: ThumbnailFetching {
+  private var held: [CheckedContinuation<Void, Never>] = []
+  private var isReleased = false
+  private(set) var requests: [String] = []
+  private let body: @Sendable (URL) -> ThumbnailResponse?
+
+  init(body: @escaping @Sendable (URL) -> ThumbnailResponse? = { ThumbnailResponse(data: jpegBody($0), contentType: "image/jpeg") }) {
+    self.body = body
+  }
+
+  var waiting: Int { held.count }
+
+  func release() {
+    isReleased = true
+    for continuation in held { continuation.resume() }
+    held = []
+  }
+
+  func fetch(_ url: URL) async throws -> ThumbnailResponse {
+    requests.append(url.absoluteString)
+    if !isReleased { await withCheckedContinuation { held.append($0) } }
+    guard let response = body(url) else { throw FakeFailure() }
+    return response
+  }
+}
+
+/// Keeps every written snapshot, in order; writes fail while `failsWrites` is set.
+final class RecordingSnapshotStore: WidgetSnapshotStoring, @unchecked Sendable {
+  private let lock = NSLock()
+  private var written: [TodayWidgetSnapshot] = []
+  private var failing = false
+
+  var history: [TodayWidgetSnapshot] { lock.withLock { written } }
+  func setFailsWrites(_ fails: Bool) { lock.withLock { failing = fails } }
+
+  func read() throws -> TodayWidgetSnapshot? { lock.withLock { written.last } }
+  func write(_ snapshot: TodayWidgetSnapshot) throws {
+    try lock.withLock {
+      if failing { throw FakeFailure() }
+      written.append(snapshot)
+    }
+  }
+}
+
+/// Thumbnails that are always stored but whose prune always fails (r3 R07).
+struct PruneFailingThumbnailStore: ThumbnailStoring {
+  func thumbnail(for url: URL) async -> String? { fileName(for: url) }
+  func storedThumbnail(for url: URL) -> String? { fileName(for: url) }
+  func fileName(for url: URL) -> String { FileThumbnailStore.fileName(for: url) }
+  func prune(keeping names: Set<String>) throws { throw FakeFailure() }
 }

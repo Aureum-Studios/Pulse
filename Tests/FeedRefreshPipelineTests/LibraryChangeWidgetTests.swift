@@ -101,18 +101,24 @@ struct LibraryChangeWidgetTests {
       mutations = LibraryMutations(context: context, libraryChanges: bridge)
     }
 
-    func snapshot() throws -> TodayWidgetSnapshot { try #require(try store.read()) }
+    /// r3 B5: mutations schedule the widget update; this waits for it (and its thumbnails).
+    func snapshot() async throws -> TodayWidgetSnapshot {
+      await bridge.waitUntilIdle()
+      return try #require(try store.read())
+    }
+
+    func settle() async { await bridge.waitUntilIdle() }
   }
 
   /// 1. Marking the hero read drops it, promotes the next card, and reloads once.
   @Test func markingTheHeroReadPromotesTheNextCard() async throws {
     let world = try World(items: ["a", "b", "c"])
     _ = try await world.bridge.update()
-    #expect(try world.snapshot().hero?.itemID == "a")
+    #expect(try await world.snapshot().hero?.itemID == "a")
 
     try await world.mutations.setRead(true, itemID: "a", at: t0)
 
-    let snapshot = try world.snapshot()
+    let snapshot = try await world.snapshot()
     #expect(snapshot.hero?.itemID == "b")
     #expect(snapshot.cards.map(\.itemID) == ["c"])
     #expect(world.reloads.count == 2)
@@ -125,7 +131,7 @@ struct LibraryChangeWidgetTests {
 
     try await world.mutations.setHidden(true, itemID: "b", at: t0)
 
-    #expect(try world.snapshot().ids == ["a", "c"])
+    #expect(try await world.snapshot().ids == ["a", "c"])
     #expect(world.reloads.count == 2)
   }
 
@@ -141,7 +147,7 @@ struct LibraryChangeWidgetTests {
       try await world.mutations.markAllRead(at: t0.addingTimeInterval(1))
     }
 
-    let snapshot = try world.snapshot()
+    let snapshot = try await world.snapshot()
     #expect(snapshot.ids.isEmpty)
     #expect(snapshot.emptyState == .allCaughtUp)
     #expect(world.reloads.count == 2)
@@ -158,13 +164,13 @@ struct LibraryChangeWidgetTests {
     try await otherEngine.sync()
     try await hereEngine.sync()
     _ = try await here.bridge.update()
-    #expect(try here.snapshot().ids == ["a", "b"])
+    #expect(try await here.snapshot().ids == ["a", "b"])
 
     try await other.mutations.setRead(true, itemID: "a", at: t0)
     try await otherEngine.sync()
     try await hereEngine.sync()
 
-    #expect(try here.snapshot().ids == ["b"])
+    #expect(try await here.snapshot().ids == ["b"])
   }
 
   /// 5. A burst of 50 marks costs at most 2 composes, and the last snapshot has every mark.
@@ -188,7 +194,7 @@ struct LibraryChangeWidgetTests {
     for task in rest { try await task.value }
 
     #expect(await world.library.composes == 2)
-    let snapshot = try world.snapshot()
+    let snapshot = try await world.snapshot()
     #expect(snapshot.ids.isEmpty)
     #expect(snapshot.emptyState == .allCaughtUp)
   }
@@ -197,9 +203,11 @@ struct LibraryChangeWidgetTests {
   @Test func reMarkingAReadItemRewritesWithoutReloading() async throws {
     let world = try World(items: ["a", "b"])
     try await world.mutations.setRead(true, itemID: "a", at: t0)
+    await world.settle()
     #expect(world.store.writeCount == 1 && world.reloads.count == 1)
 
     try await world.mutations.setRead(true, itemID: "a", at: t0.addingTimeInterval(1))
+    await world.settle()
 
     #expect(world.store.writeCount == 2)
     #expect(world.reloads.count == 1)
@@ -211,6 +219,7 @@ struct LibraryChangeWidgetTests {
     try await world.mutations.setRead(true, itemID: "a", at: t0)
     try await world.mutations.setHidden(true, itemID: "a", at: t0)
     try await world.mutations.markAllRead(at: t0)
+    await world.settle()
     let state = try #require(try ModelContext(world.container).fetch(FetchDescriptor<ItemState>()).first)
     #expect(state.isRead && state.isHidden)
     #expect(world.reloads.count == 0)
@@ -232,6 +241,7 @@ struct LibraryChangeWidgetTests {
         now: { t0 },
         postRefresh: PostRefreshDependencies(widgets: bridge))
       _ = await coordinator.refresh(.launch)
+      await bridge.waitUntilIdle()
       let before = try #require(try store.read()).ids
       #expect(before.count == 2)
       let mutations = LibraryMutations(context: container.mainContext, libraryChanges: bridge)
@@ -240,6 +250,7 @@ struct LibraryChangeWidgetTests {
       async let marked: Void = mutations.setRead(true, itemID: before[0], at: t0)
       _ = await refreshed
       try await marked
+      await bridge.waitUntilIdle()
 
       let after = try #require(try store.read()).ids
       #expect(after.count == 2)
