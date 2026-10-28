@@ -1,3 +1,5 @@
+import ReaderPresentation
+
 /// The four top-level areas (AUR-47): the iPhone tab bar and the iPad/Mac sidebar sections.
 public enum ShellTab: String, CaseIterable, Hashable, Identifiable, Sendable {
   case today
@@ -51,6 +53,9 @@ public enum ShellDestination: Hashable, Sendable {
   /// Read Later: SyncStore `ItemState.isSavedForLater`.
   case readLater
   case settings
+  /// The reader (AUR-50), on top of the stack of the list it was opened from: it belongs to that
+  /// list's tab, so swipe next/prev pages within the list (`ReaderPagingContext`). Never a row.
+  case reader(ReaderPagingContext<String>)
 
   public var tab: ShellTab {
     switch self {
@@ -58,7 +63,26 @@ public enum ShellDestination: Hashable, Sendable {
     case .following, .folder: .following
     case .saved, .starred, .readLater: .saved
     case .settings: .settings
+    case .reader: listDestination.tab
     }
+  }
+
+  /// The list screen a reader was opened from (a feed has no screen of its own yet, so its
+  /// reader sits under All Following); any other destination is its own list.
+  public var listDestination: ShellDestination {
+    guard case .reader(let context) = self else { return self }
+    switch context.source.list {
+    case .today: return .today
+    case .feed: return .following
+    case .folder(let id): return .folder(id: id)
+    case .starred: return .starred
+    case .readLater: return .readLater
+    }
+  }
+
+  public var isReader: Bool {
+    if case .reader = self { return true }
+    return false
   }
 
   public func title(folders: [ShellFolder]) -> String {
@@ -70,6 +94,7 @@ public enum ShellDestination: Hashable, Sendable {
     case .starred: ShellCopy.starred
     case .readLater: ShellCopy.readLater
     case .settings: ShellCopy.settings
+    case .reader: ShellCopy.article
     }
   }
 
@@ -82,6 +107,7 @@ public enum ShellDestination: Hashable, Sendable {
     case .starred: "star"
     case .readLater: "bookmark"
     case .settings: "gear"
+    case .reader: "doc.richtext"
     }
   }
 
@@ -95,6 +121,7 @@ public enum ShellDestination: Hashable, Sendable {
     case .starred: "starred"
     case .readLater: "readLater"
     case .settings: "settings"
+    case .reader: "reader"
     }
   }
 

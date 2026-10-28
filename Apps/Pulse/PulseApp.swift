@@ -18,6 +18,8 @@ final class AppSession {
   let libraryMutations: LibraryMutations
   /// The Today screen (AUR-48): library reader, pull-to-refresh, first-run loading, Add Feeds.
   let today: TodayEnvironment
+  /// Saved lists and the reader (AUR-50).
+  let reader: ReaderComposition
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
@@ -26,6 +28,8 @@ final class AppSession {
       container: sync.modelContainer, backgroundRefresh: backgroundRefresh, todayChanges: todayChanges)
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
+    // Before first run: a debug fixture seed must not count as a subscription.
+    reader = ReaderComposition(sync: sync)
     today = TodayEnvironment(sync: sync, coordinator: refresh.coordinator)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator, todayActivity: today.libraryAdditionsRefresh)
   }
@@ -51,7 +55,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        RootView(firstRun: session.firstRun, refresh: session.refresh, library: session.libraryMutations, today: session.today)
+        RootView(firstRun: session.firstRun, refresh: session.refresh, library: session.libraryMutations, today: session.today, reader: session.reader)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }

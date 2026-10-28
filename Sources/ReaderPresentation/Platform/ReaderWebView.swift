@@ -20,6 +20,11 @@ public struct ReaderWebView {
   public var baseURL: URL?
   public var textSize: Double
   public var preferInAppBrowser: Bool
+  /// Already-escaped header markup (``ReaderHeaderRenderer``) placed above the sanitized body.
+  public var headerHTML: String
+  /// Horizontal swipes on iOS / iPadOS (AUR-50: next / previous item). macOS has none; the app
+  /// offers buttons and shortcuts there.
+  public var onSwipe: (@MainActor (ReaderSwipe) -> Void)?
   public var onOpenLink: @MainActor (URL, ReaderLinkPolicy.Route) -> Void
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -29,12 +34,16 @@ public struct ReaderWebView {
     baseURL: URL?,
     textSize: Double = 1.0,
     preferInAppBrowser: Bool = false,
+    headerHTML: String = "",
+    onSwipe: (@MainActor (ReaderSwipe) -> Void)? = nil,
     onOpenLink: @escaping @MainActor (URL, ReaderLinkPolicy.Route) -> Void = ReaderWebView.openExternally
   ) {
     self.html = html
     self.baseURL = baseURL
     self.textSize = textSize
     self.preferInAppBrowser = preferInAppBrowser
+    self.headerHTML = headerHTML
+    self.onSwipe = onSwipe
     self.onOpenLink = onOpenLink
   }
 
@@ -50,7 +59,7 @@ public struct ReaderWebView {
   var document: String {
     let body = HTMLSanitizer.sanitize(html, baseURL: baseURL)
     return ReaderDocument.html(
-      body: body,
+      body: headerHTML + body,
       baseURL: baseURL,
       direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: Self.dynamicTypeScale)
@@ -131,12 +140,41 @@ public struct ReaderWebView {
       let route = ReaderLinkPolicy.route(url, preferInApp: parent.preferInAppBrowser)
       if route != .ignore { parent.onOpenLink(url, route) }
     }
+
+    #if canImport(UIKit)
+    /// Left / right swipe recognizers that run alongside the web view's own scrolling.
+    func addSwipeRecognizers(to webView: WKWebView) {
+      for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+        let recognizer = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        recognizer.direction = direction
+        recognizer.delegate = self
+        webView.addGestureRecognizer(recognizer)
+      }
+    }
+
+    @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
+      parent?.onSwipe?(recognizer.direction == .left ? .next : .previous)
+    }
+    #endif
   }
 }
 
 #if canImport(UIKit)
+extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool { true }
+}
+#endif
+
+#if canImport(UIKit)
 extension ReaderWebView: UIViewRepresentable {
-  public func makeUIView(context: Context) -> WKWebView { Self.makeWebView(navigationDelegate: context.coordinator) }
+  public func makeUIView(context: Context) -> WKWebView {
+    let webView = Self.makeWebView(navigationDelegate: context.coordinator)
+    context.coordinator.addSwipeRecognizers(to: webView)
+    return webView
+  }
   public func updateUIView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
 }
 #elseif canImport(AppKit)

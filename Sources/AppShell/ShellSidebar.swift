@@ -34,9 +34,10 @@ public enum ShellSidebar {
     }
   }
 
-  /// The sidebar row for a destination: itself, or for a tab root that isn't a row (`.saved`) the
-  /// area's first row.
+  /// The sidebar row for a destination: itself, for a tab root that isn't a row (`.saved`) the
+  /// area's first row, and for the reader the row of the list it was opened from.
   public static func row(for destination: ShellDestination) -> ShellDestination {
+    let destination = destination.listDestination
     guard destination == destination.tab.root else { return destination }
     // Assumes a root's row never depends on folders: folders only add `.folder` rows after All
     // Following, so neither the root nor the first row changes when the lookup passes none.
