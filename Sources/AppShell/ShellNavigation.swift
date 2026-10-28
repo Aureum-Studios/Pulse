@@ -49,12 +49,14 @@ public final class ShellNavigation {
     ShellSidebar.row(for: path(for: selectedTab).first ?? selectedTab.root)
   }
 
-  /// `List(selection:)` binding. Re-setting the current row keeps what's pushed above it; `nil`
-  /// keeps the selection (the sidebar always has a row selected).
+  /// `List(selection:)` binding. Re-setting the row the stack starts from keeps what's pushed
+  /// above it; `nil` keeps the selection (the sidebar always has a row selected). A bare Saved root
+  /// shows as Starred, so picking Starred there pushes it: going compact then shows Starred, not
+  /// the Saved list.
   public var sidebarSelection: ShellDestination? {
     get { splitDestination }
     set {
-      guard let newValue, newValue != splitDestination else { return }
+      guard let newValue, newValue != path(for: selectedTab).first else { return }
       selection = newValue
     }
   }
@@ -64,10 +66,18 @@ public final class ShellNavigation {
     stacks[tab] ?? []
   }
 
-  /// A push or pop in `tab`'s stack. A path with a destination from another tab, or for a tab the
-  /// platform doesn't show, is ignored.
+  /// A push or pop in `tab`'s stack, which also selects `tab`.
+  ///
+  /// The whole path is rejected, for every tab, selected or not, if any entry belongs to another
+  /// tab, or if the platform doesn't show `tab`: the stack stays as it was and the selected tab
+  /// doesn't change. It's rejected silently (no Debug assertion), because tests pass bad paths on
+  /// purpose. AUR-50 needs a different membership rule, since the reader can sit on top of any tab.
+  ///
+  /// Writing back a tab's unchanged path is a no-op: `TabView` keeps every tab's
+  /// `NavigationStack` alive, and a hidden tab echoing its path must not take over the window.
   public func setPath(_ path: [ShellDestination], for tab: ShellTab) {
     guard tabs.contains(tab), path.allSatisfy({ $0.tab == tab }) else { return }
+    guard path != self.path(for: tab) else { return }
     stacks[tab] = path
     selectedTab = tab
   }
