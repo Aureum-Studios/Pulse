@@ -3,15 +3,17 @@ import FeedRefreshPipeline
 import Foundation
 import RefreshCoordinator
 import SwiftData
-import SyncAvailability
 import SyncStore
+import FirstRunRefresh
 import Testing
 @testable import OnboardingLibrary
 @testable import RefreshCoordinator
 
-// AUR-74: when first run finishes with new feeds, one RefreshCoordinator pass stores their items,
-// so the first home/Today isn't empty. Real FirstRunLibrary + the production coordinator
-// (FeedRefreshPipeline) over an in-memory store and a fake transport.
+// AUR-74 / AUR-79: when first run ends with feeds in the library, one RefreshCoordinator pass
+// stores their items, so the first home/Today isn't empty. Integration: the real FirstRunLibrary
+// writes, FirstRunRefresh over the real library read, and the production coordinator
+// (FeedRefreshPipeline) over an in-memory store and a fake transport. The rule itself (once,
+// empty library, failed read, a second end in flight) is FirstRunRefreshRuleTests (Linux too).
 
 /// Serves fixed bodies by URL and records requests. `hold(_:)` blocks a URL until `release(_:)`.
 private final class FeedServer: HTTPTransport, @unchecked Sendable {
@@ -85,19 +87,25 @@ private final class Harness {
   let coordinator: RefreshCoordinator
   let refreshes = RefreshLog()
   let library: FirstRunLibrary
+  let firstRun: FirstRunRefresh
 
-  /// `presence` replaces the library read (default: the real one over this store).
-  init(presence: (any SubscriptionPresenceChecking)? = nil) throws {
+  init() throws {
     container = try SyncStoreSchema.makeModelContainer(inMemory: true)
     let coordinator = FeedRefreshPipeline.makeCoordinator(container: container, transport: server)
     self.coordinator = coordinator
     let refreshes = refreshes
-    // The app's wiring (FirstRunComposition): one `.firstRunFinished` pass on the coordinator.
     library = FirstRunLibrary(
-      context: container.mainContext,
-      client: FeedFetchingClient(transport: server),
-      refreshNewFeeds: { refreshes.reports.append(await coordinator.refresh(.firstRunFinished)) },
-      presence: presence)
+      context: container.mainContext, client: FeedFetchingClient(transport: server))
+    // The app's wiring (FirstRunComposition): one `.firstRunFinished` pass on the coordinator.
+    firstRun = FirstRunRefresh(
+      presence: LibrarySubscriptionPresence(context: container.mainContext),
+      refreshLibrary: { refreshes.reports.append(await coordinator.refresh(.firstRunFinished)) })
+  }
+
+  /// Ends first run and waits for the pass it started, if any.
+  func endFirstRun() async {
+    firstRun.firstRunDidEnd()
+    await firstRun.pass?.value
   }
 
   /// Puts a feed in the store, as sync (or an earlier session) would.
@@ -125,7 +133,7 @@ struct FirstRunRefreshTests {
     h.server.serve(feed, title: "Example", guids: ["1", "2"])
 
     try await h.library.subscribe(URL(string: feed)!)
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
 
     #expect(try h.itemTitles(feed: feed) == ["Example 1", "Example 2"])
   }
@@ -142,7 +150,7 @@ struct FirstRunRefreshTests {
       """
     try await h.library.importOPML(Data(opml.utf8))
     #expect(h.server.requestedURLs.isEmpty)  // import itself never fetches
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
     #expect(h.refreshes.reports.count == 1)
     let report = try #require(h.refreshes.reports.first)
 
@@ -150,19 +158,6 @@ struct FirstRunRefreshTests {
     #expect(report.succeeded == ["https://a.example/feed", "https://b.example/feed"])
     #expect(try h.itemTitles(feed: "https://a.example/feed") == ["A 1"])
     #expect(try h.itemTitles(feed: "https://b.example/feed") == ["B 1", "B 2"])
-  }
-
-  /// The flow's Skip (or a load where everything failed) with an empty library: nothing was
-  /// added and there is nothing to refresh, so no refresh runs.
-  @Test func finishingWithNoNewFeedsRunsNoRefresh() async throws {
-    let h = try Harness()
-    await #expect(throws: (any Error).self) {
-      try await h.library.subscribe(URL(string: "https://unreachable.example/feed")!)
-    }
-    let requestsBefore = h.server.requestedURLs.count
-    await h.library.firstRunDidEnd()
-    #expect(h.refreshes.reports.isEmpty)
-    #expect(h.server.requestedURLs.count == requestsBefore)
   }
 
   /// PQ1 (Osniel, AUR-79): a non-empty library refreshes once at dismissal even when every feed
@@ -178,8 +173,8 @@ struct FirstRunRefreshTests {
       #"<?xml version="1.0"?><opml version="2.0"><head/><body><outline text="A" xmlUrl="https://a.example/feed"/></body></opml>"#
         .utf8))
     #expect(h.server.requestedURLs.isEmpty)
-    await h.library.firstRunDidEnd()
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
+    await h.endFirstRun()
     #expect(h.refreshes.reports.count == 1)
     #expect(h.refreshes.reports.first?.succeeded == [feed])
     #expect(h.server.requests(for: feed) == 1)
@@ -195,8 +190,8 @@ struct FirstRunRefreshTests {
     h.container.mainContext.insert(Feed(normalizedURL: synced))
     try h.container.mainContext.save()
 
-    await h.library.firstRunDidEnd()
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
+    await h.endFirstRun()
 
     #expect(h.refreshes.reports.count == 1)
     let report = try #require(h.refreshes.reports.first)
@@ -209,20 +204,9 @@ struct FirstRunRefreshTests {
   /// PQ1: first run ending with an empty library (nothing added, nothing synced) runs no refresh.
   @Test func emptyLibraryEndRunsNoRefresh() async throws {
     let h = try Harness()
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
     #expect(h.refreshes.reports.isEmpty)
     #expect(h.server.requestedURLs.isEmpty)
-  }
-
-  /// One pass per first run: finishing again doesn't refresh again.
-  @Test func refreshesOnlyOnce() async throws {
-    let h = try Harness()
-    h.server.serve("https://example.com/feed.xml", title: "Example", guids: ["1"])
-    try await h.library.subscribe(URL(string: "https://example.com/feed.xml")!)
-    await h.library.firstRunDidEnd()
-    await h.library.firstRunDidEnd()
-    #expect(h.refreshes.reports.count == 1)
-    #expect(h.server.requests(for: "https://example.com/feed.xml") == 2)  // subscribe + one refresh
   }
 
   /// A refresh already in flight (here: a launch pass over a feed sync brought in) is joined,
@@ -241,13 +225,12 @@ struct FirstRunRefreshTests {
     try await eventually { h.server.waitingCount(synced) == 1 }
 
     try await h.library.subscribe(URL(string: added)!)
-    let library = h.library
-    let finish = Task { await library.firstRunDidEnd() }
+    h.firstRun.firstRunDidEnd()
     try await eventually { await coordinator.batchWaiterCount == 2 }
     h.server.release(synced)
 
     _ = await launch.value
-    await finish.value
+    await h.firstRun.pass?.value
     #expect(h.refreshes.reports.count == 1)
     let report = try #require(h.refreshes.reports.first)
     #expect(report.succeeded == [synced, added])
@@ -267,8 +250,8 @@ struct FirstRunRefreshTests {
     h.server.serve(synced, title: "Synced", guids: ["1", "2"])
     try h.seed(synced)
 
-    await h.library.firstRunDidEnd()
-    await h.library.firstRunDidEnd()
+    await h.endFirstRun()
+    await h.endFirstRun()
 
     #expect(h.refreshes.reports.count == 1)
     let report = try #require(h.refreshes.reports.first)
@@ -290,96 +273,15 @@ struct FirstRunRefreshTests {
     let launch = Task { await coordinator.refresh(.launch) }
     try await eventually { h.server.waitingCount(synced) == 1 }
 
-    let library = h.library
-    let skip = Task { await library.firstRunDidEnd() }
+    h.firstRun.firstRunDidEnd()
     try await eventually { await coordinator.batchWaiterCount == 2 }
     h.server.release(synced)
 
     _ = await launch.value
-    await skip.value
+    await h.firstRun.pass?.value
     #expect(h.refreshes.reports.count == 1)
     #expect(h.refreshes.reports.first?.succeeded == [synced])
     #expect(h.server.requests(for: synced) == 1)  // no duplicate pass
     #expect(try h.itemTitles(feed: synced) == ["Synced 1"])
-  }
-
-  /// AUR-79: one refresh per first run: a gate skip over a synced library refreshes, and a later
-  /// end (even with a feed added since) doesn't refresh again.
-  @Test func secondEndAfterRefreshRunsNoSecondRefresh() async throws {
-    let h = try Harness()
-    let synced = "https://synced.example/feed"
-    let added = "https://example.com/feed.xml"
-    h.server.serve(synced, title: "Synced", guids: ["1"])
-    h.server.serve(added, title: "Example", guids: ["1"])
-    try h.seed(synced)
-    await h.library.firstRunDidEnd()
-    try await h.library.subscribe(URL(string: added)!)
-    await h.library.firstRunDidEnd()
-    #expect(h.refreshes.reports.count == 1)
-    #expect(h.refreshes.reports.first?.succeeded == [synced])
-  }
-
-  /// A2 (AUR-79): when the library can't be read, first run still refreshes, once: a wrong "has
-  /// feeds" costs at most one pass, a wrong "empty" leaves the first home without items.
-  @Test func failedLibraryReadStillRefreshesOnce() async throws {
-    let h = try Harness(presence: FailingPresence())
-    let synced = "https://synced.example/feed"
-    h.server.serve(synced, title: "Synced", guids: ["1"])
-    try h.seed(synced)
-    await h.library.firstRunDidEnd()
-    await h.library.firstRunDidEnd()
-    #expect(h.refreshes.reports.count == 1)
-    #expect(h.refreshes.reports.first?.succeeded == [synced])
-  }
-
-  /// The once-only flag is taken before the refresh is awaited: a second end of first run while
-  /// the first refresh is still running doesn't start another one.
-  @Test func secondEndDuringInFlightRefreshRunsNoSecondRefresh() async throws {
-    let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
-    container.mainContext.insert(Feed(normalizedURL: "https://synced.example/feed"))
-    try container.mainContext.save()
-    let pass = ParkedRefresh()
-    let library = FirstRunLibrary(
-      context: container.mainContext,
-      client: FeedFetchingClient(transport: FeedServer()),
-      refreshNewFeeds: { await pass.run() })
-    let first = Task { await library.firstRunDidEnd() }
-    try await pass.untilRunning()
-    await library.firstRunDidEnd()
-    pass.release()
-    await first.value
-    #expect(pass.calls == 1)
-  }
-}
-
-/// A library read that always fails.
-@MainActor
-private final class FailingPresence: SubscriptionPresenceChecking {
-  struct ReadFailed: Error {}
-  func hasSubscriptions() throws -> Bool { throw ReadFailed() }
-}
-
-/// A refresh whose first call parks until `release()`; later calls return at once, and
-/// `untilRunning()` gives up after a bounded wait, so a wrong implementation fails instead of
-/// hanging.
-@MainActor
-private final class ParkedRefresh {
-  private(set) var calls = 0
-  private var parked: CheckedContinuation<Void, Never>?
-
-  func run() async {
-    calls += 1
-    guard calls == 1 else { return }
-    await withCheckedContinuation { parked = $0 }
-  }
-
-  /// Waits (bounded) until the first call is parked; records an issue if it never comes.
-  func untilRunning(sourceLocation: SourceLocation = #_sourceLocation) async throws {
-    try await eventually(sourceLocation: sourceLocation) { self.parked != nil }
-  }
-
-  func release() {
-    parked?.resume()
-    parked = nil
   }
 }

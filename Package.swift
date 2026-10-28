@@ -89,6 +89,11 @@ let package = Package(
             name: "OnboardingLibrary",
             targets: ["OnboardingLibrary"]
         ),
+        // First-run refresh rule and its onFinished wiring (AUR-74, AUR-79). Pure Swift.
+        .library(
+            name: "FirstRunRefresh",
+            targets: ["FirstRunRefresh", "FirstRunWiring"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/nmdias/FeedKit.git", from: "9.0.0"),
@@ -257,10 +262,29 @@ let package = Package(
         .testTarget(
             name: "OnboardingLibraryTests",
             dependencies: [
-                "OnboardingLibrary", "FeedFetching", "SyncStore", "SyncAvailability", "OPMLService",
+                "OnboardingLibrary", "FirstRunRefresh", "FeedFetching", "SyncStore", "OPMLService",
                 "RefreshCoordinator", "FeedRefreshPipeline",
             ],
             path: "Tests/OnboardingLibraryTests"
+        ),
+        // First-run refresh (AUR-74, AUR-79): one refresh when first run ends with feeds in the
+        // library, read through SyncAvailability's presence port. Pure Swift, so it tests on Linux.
+        .target(
+            name: "FirstRunRefresh",
+            dependencies: ["SyncAvailability"],
+            path: "Sources/FirstRunRefresh"
+        ),
+        // First run ending (FirstRunPresentation's onFinished) starts FirstRunRefresh. Outside the
+        // app target so the wiring tests run on Linux.
+        .target(
+            name: "FirstRunWiring",
+            dependencies: ["FirstRunRefresh", "Onboarding"],
+            path: "Sources/FirstRunWiring"
+        ),
+        .testTarget(
+            name: "FirstRunRefreshTests",
+            dependencies: ["FirstRunRefresh", "FirstRunWiring", "Onboarding", "SyncAvailability"],
+            path: "Tests/FirstRunRefreshTests"
         ),
         // Launch-time library load (AUR-72): loaded / failed state with Retry and the "couldn't load
         // your data" copy. No in-memory fallback. Pure Swift model; the SwiftUI view is behind

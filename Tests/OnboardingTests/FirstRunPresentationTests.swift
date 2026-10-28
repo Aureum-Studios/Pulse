@@ -44,7 +44,6 @@ private final class ParkedGate {
   private var parked: CheckedContinuation<Bool, Never>?
   private var pending: Bool?
   private var delivered = false
-  private var deliveryWaiter: CheckedContinuation<Void, Never>?
 
   func answer() async -> Bool {
     let value: Bool
@@ -53,11 +52,7 @@ private final class ParkedGate {
     } else {
       value = await withCheckedContinuation { parked = $0 }
     }
-    Task { @MainActor in
-      self.delivered = true
-      self.deliveryWaiter?.resume()
-      self.deliveryWaiter = nil
-    }
+    Task { @MainActor in self.delivered = true }
     return value
   }
 
@@ -70,9 +65,11 @@ private final class ParkedGate {
     }
   }
 
-  func untilAnswerDelivered() async {
-    guard !delivered else { return }
-    await withCheckedContinuation { deliveryWaiter = $0 }
+  /// Yields (bounded, like `Latch.untilWaiting`) until the answer was delivered; records an issue
+  /// instead of hanging if it never is.
+  func untilAnswerDelivered(sourceLocation: SourceLocation = #_sourceLocation) async {
+    for _ in 0..<10_000 where !delivered { await Task.yield() }
+    if !delivered { Issue.record("the gate's answer was never delivered", sourceLocation: sourceLocation) }
   }
 }
 
