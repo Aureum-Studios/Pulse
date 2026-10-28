@@ -127,22 +127,39 @@ struct LastRefreshRecorderTests {
   }
 }
 
-/// `UserDefaults` whose values live in this object, not in cfprefsd. A real suite's value lives
-/// in cfprefsd, a daemon shared by every process: when it restarts (or runs out of file
-/// descriptors, which leaked suites caused), an unflushed value is dropped between two writes
-/// and the older write wins (AUR-83). The rule tests need only the store's read-compare-write;
-/// `userDefaultsStorePersistsAcrossInstances` keeps a real suite.
-private final class InProcessDefaults: UserDefaults, @unchecked Sendable {
+/// A `UserDefaults` that keeps values in this object, so the rule tests exercise the store's
+/// read-compare-write without shared, process-external storage and leave no suites behind.
+///
+/// These calls stay in memory: `object(forKey:)`, `string(forKey:)`, `data(forKey:)`,
+/// `url(forKey:)`, `integer(forKey:)`, `double(forKey:)`, `bool(forKey:)`,
+/// `set(_:forKey:)` for `Any?`, `Int`, `Double`, `Bool` and `URL`, `removeObject(forKey:)` and
+/// `dictionaryRepresentation()`. Any other call reaches the real defaults; don't use one here.
+private final class InMemoryUserDefaults: UserDefaults {
   private let lock = NSLock()
   private var values: [String: Any] = [:]
   init() { super.init(suiteName: nil)! }
+
   override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
   override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
+  override func removeObject(forKey key: String) { lock.withLock { values[key] = nil } }
+  override func dictionaryRepresentation() -> [String: Any] { lock.withLock { values } }
+
+  override func string(forKey key: String) -> String? { object(forKey: key) as? String }
+  override func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
+  override func url(forKey key: String) -> URL? { object(forKey: key) as? URL }
+  override func integer(forKey key: String) -> Int { (object(forKey: key) as? NSNumber)?.intValue ?? 0 }
+  override func double(forKey key: String) -> Double { (object(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
+  override func bool(forKey key: String) -> Bool { (object(forKey: key) as? NSNumber)?.boolValue ?? false }
+
+  override func set(_ value: Int, forKey key: String) { set(value as Any?, forKey: key) }
+  override func set(_ value: Double, forKey key: String) { set(value as Any?, forKey: key) }
+  override func set(_ value: Bool, forKey key: String) { set(value as Any?, forKey: key) }
+  override func set(_ url: URL?, forKey key: String) { set(url as Any?, forKey: key) }
 }
 
 /// Both stores share the rules, so every rule runs against both.
 private func stores() -> [any LastRefreshStoring] {
-  [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: InProcessDefaults())]
+  [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: InMemoryUserDefaults())]
 }
 
 struct LastRefreshStoreTests {
@@ -170,6 +187,33 @@ struct LastRefreshStoreTests {
       store.recordSuccess(at: t0, now: t0)
       #expect(store.lastSuccessfulRefresh == t0, "\(type(of: store))")
     }
+  }
+
+  /// The test double's documented calls never reach the real defaults.
+  @Test func inMemoryUserDefaultsNeverTouchesStandard() {
+    let key = "pulse.tests.inMemory.\(UUID().uuidString)"
+    let d = InMemoryUserDefaults()
+    let url = URL(string: "https://a.example/feed")!
+    d.set(t0, forKey: key)
+    #expect(d.object(forKey: key) as? Date == t0)
+    d.set(3, forKey: key)
+    #expect(d.integer(forKey: key) == 3)
+    d.set(1.5, forKey: key)
+    #expect(d.double(forKey: key) == 1.5)
+    d.set(true, forKey: key)
+    #expect(d.bool(forKey: key))
+    d.set(url, forKey: key)
+    #expect(d.url(forKey: key) == url)
+    d.set("s", forKey: key)
+    #expect(d.string(forKey: key) == "s")
+    d.set(Data([1]), forKey: key)
+    #expect(d.data(forKey: key) == Data([1]))
+    #expect(d.dictionaryRepresentation().keys.sorted() == [key])
+    #expect(UserDefaults.standard.object(forKey: key) == nil)
+    d.removeObject(forKey: key)
+    #expect(d.object(forKey: key) == nil)
+    #expect(d.dictionaryRepresentation().isEmpty)
+    #expect(UserDefaults.standard.object(forKey: key) == nil)
   }
 
   @Test func userDefaultsStorePersistsAcrossInstances() {
