@@ -1,6 +1,9 @@
 import RefreshCoordinator
 import RefreshPresentation
+import SettingsPresentation
+import SwiftData
 import SwiftUI
+import SyncStore
 
 /// Settings → Refresh (AUR-41): interval picker (a request to the OS, applied via
 /// `RefreshEnvironment.intervalDidChange`), best-effort explanation, and last successful refresh.
@@ -32,13 +35,25 @@ struct RefreshSettingsSection: View {
   }
 }
 
-/// Settings root. Only the Refresh section exists so far.
+/// Settings root (iPhone tab, iPad/Mac sidebar destination, and the macOS Settings window):
+/// Refresh (AUR-41), then Reading, Storage and iCloud (AUR-52). Every change applies at once.
 struct SettingsView: View {
   let refresh: RefreshEnvironment
+  let library: LibraryEnvironment
+  @Query private var settings: [SyncStore.Settings]
 
   var body: some View {
+    let current = settings.first
     Form {
       RefreshSettingsSection(refresh: refresh)
+      ReadingSettingsSection(
+        textSize: current?.textSize ?? SyncStore.Settings.defaultTextSize,
+        setTextSize: { library.setTextSize($0) },
+        showUnreadBadge: Binding(
+          get: { current?.showUnreadBadge ?? SyncStore.Settings.defaultShowUnreadBadge },
+          set: { library.setShowUnreadBadge($0) }))
+      StorageSettingsSection(model: library.storage)
+      ICloudStatusSection(row: ICloudStatusRow(library.controller.status))
     }
     .formStyle(.grouped)
     .navigationTitle("Settings")

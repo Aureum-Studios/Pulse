@@ -55,6 +55,12 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: ItemActions
+      - package: PulsePackage
+        product: SettingsPresentation
+      - package: PulsePackage
+        product: LibraryActions
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse

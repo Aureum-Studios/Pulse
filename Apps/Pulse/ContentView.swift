@@ -9,6 +9,7 @@ import SyncStore
 /// feed screens and (macOS) the timer while this window is open.
 struct ContentView: View {
   let refresh: RefreshEnvironment
+  let library: LibraryEnvironment
   /// Per window, so each Mac window / iPad scene keeps its own place.
   @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
@@ -21,7 +22,7 @@ struct ContentView: View {
   var body: some View {
     let shellFolders = folders.map(ShellFolder.init)
     AppShellView(navigation: navigation, folders: shellFolders) { destination in
-      ShellScreen(destination: destination, folders: shellFolders, refresh: refresh)
+      ShellScreen(destination: destination, folders: shellFolders, refresh: refresh, library: library)
     } detail: {
       ReaderPlaceholder()
     }

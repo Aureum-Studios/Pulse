@@ -26,6 +26,9 @@ final class RefreshEnvironment {
   /// widget bridge, or nobody when the bridge is off. `AppSession` connects it to the store's
   /// `LibraryChangeRelay`.
   let libraryChanges: any LibraryChangeObserving
+  /// The app badge, one per session: the post-refresh step and Settings / list edits
+  /// (`UnreadBadgeRefresher`, AUR-52) share its once-per-process permission gate.
+  let badge: any UnreadBadgeSetting
   private var launchRefresh: Task<Void, Never>? = nil
   #if os(iOS)
   let backgroundRunner: BackgroundRefreshRunner
@@ -50,6 +53,7 @@ final class RefreshEnvironment {
     let widgets = Self.widgetHandOff(container: container)
     postRefresh.widgets = widgets.refresh
     libraryChanges = widgets.libraryChanges
+    self.badge = postRefresh.badge
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container, postRefresh: postRefresh)
     self.coordinator = coordinator

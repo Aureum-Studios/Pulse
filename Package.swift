@@ -79,6 +79,21 @@ let package = Package(
             name: "AppShell",
             targets: ["AppShell"]
         ),
+        // Bulk multi-select, row swipes, unread filter (AUR-52). Pure model + SwiftUI behind `#if`.
+        .library(
+            name: "ItemActions",
+            targets: ["ItemActions"]
+        ),
+        // Settings beyond Refresh (AUR-52): text size, unread badge, storage, iCloud status.
+        .library(
+            name: "SettingsPresentation",
+            targets: ["SettingsPresentation"]
+        ),
+        // Apple platforms only (SwiftData): article lists and settings over SyncStore (AUR-52).
+        .library(
+            name: "LibraryActions",
+            targets: ["LibraryActions"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreOPML",
@@ -273,6 +288,44 @@ let package = Package(
             name: "AppShell",
             dependencies: [],
             path: "Sources/AppShell"
+        ),
+        // List actions (AUR-52): multi-select + bulk star/save/hide with confirmation for hide, row
+        // swipes for read/star/save, the unread filter. Edits go through the `ItemStateMutating` seam
+        // (LibraryMutations, AUR-55, satisfies it). Pure Swift model; the SwiftUI list is behind
+        // `#if canImport(SwiftUI)`, so it tests on Linux.
+        .target(
+            name: "ItemActions",
+            dependencies: [],
+            path: "Sources/ItemActions"
+        ),
+        .testTarget(
+            name: "ItemActionsTests",
+            dependencies: ["ItemActions"],
+            path: "Tests/ItemActionsTests"
+        ),
+        // Settings sections (AUR-52): text size on the reader's grid, cache size + clear with
+        // confirmation, iCloud status line. Pure; SwiftUI behind `#if`, so it tests on Linux.
+        .target(
+            name: "SettingsPresentation",
+            dependencies: ["ReaderPresentation", "SyncAvailability"],
+            path: "Sources/SettingsPresentation"
+        ),
+        .testTarget(
+            name: "SettingsPresentationTests",
+            dependencies: ["SettingsPresentation", "ReaderPresentation", "SyncAvailability"],
+            path: "Tests/SettingsPresentationTests"
+        ),
+        // Apple platforms only (SwiftData). Lists and settings over the store (AUR-52): the interim
+        // `ItemStateMutating` conformer, article rows per scope, cache + text size writers.
+        .target(
+            name: "LibraryActions",
+            dependencies: ["SyncStore", "ItemActions", "SettingsPresentation"],
+            path: "Sources/LibraryActions"
+        ),
+        .testTarget(
+            name: "LibraryActionsTests",
+            dependencies: ["LibraryActions", "ItemActions", "SyncStore"],
+            path: "Tests/LibraryActionsTests"
         ),
         .testTarget(
             name: "AppShellTests",
