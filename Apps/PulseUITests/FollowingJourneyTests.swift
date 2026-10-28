@@ -22,7 +22,6 @@ final class FollowingJourneyTests: XCTestCase {
     static let unsubscribeSelected = "following.unsubscribeSelected"
     static func feed(_ feed: String) -> String { "shell.destination.feed.\(feed)" }
     static func item(_ id: String) -> String { "feed.item.\(id)" }
-    static let filter = "feed.filter"
     static let markAllRead = "feed.markAllRead"
     static let lastUpdated = "feed.lastUpdated"
     static let problem = "feed.problem"
@@ -119,7 +118,8 @@ final class FollowingJourneyTests: XCTestCase {
   }
 
   private func backToFollowing() {
-    app.navigationBars.buttons["Following"].firstMatch.tap()
+    // The back button (its label is the grid's title).
+    app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
     assertShows(ID.grid)
   }
 
@@ -132,7 +132,7 @@ final class FollowingJourneyTests: XCTestCase {
     XCTAssertLessThan(item(Feed.alpha, "a2").frame.minY, item(Feed.alpha, "a1").frame.minY)
     XCTAssertEqual(element(ID.lastUpdated).label, "Updated: 10 minutes ago")
 
-    app.segmentedControls[ID.filter].buttons["Unread"].tap()
+    app.buttons["Unread"].firstMatch.tap()
     XCTAssertTrue(item(Feed.alpha, "a1").waitForNonExistence(timeout: timeout), "read items leave the Unread list")
     XCTAssertTrue(item(Feed.alpha, "a3").exists)
 

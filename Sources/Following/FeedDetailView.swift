@@ -134,6 +134,8 @@ public struct FeedDetailView: View {
       VStack(alignment: .leading, spacing: 8) {
         Label(FollowingCopy.problemMessage(problem), systemImage: "exclamationmark.triangle.fill")
           .foregroundStyle(.orange)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(FollowingCopy.problemMessage(problem))
           .accessibilityIdentifier(FollowingAccessibilityID.problem)
         Button(FollowingCopy.retryNow) {
           Task { await actions.retry() }
