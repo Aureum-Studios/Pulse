@@ -29,6 +29,10 @@ public enum FollowingCopy {
   public static var retryNow: String { localized("Retry Now") }
   public static var noItems: String { localized("No Items") }
   public static var noItemsMessage: String { localized("This feed has nothing yet.") }
+  /// The feed screen's feed is gone (unsubscribed here or on another device) before the shell
+  /// closes it, so it never says "No Items" for a feed that isn't there.
+  public static var feedRemoved: String { localized("Feed Removed") }
+  public static var feedRemovedMessage: String { localized("You no longer follow this feed.") }
   public static var noUnreadItems: String { localized("No Unread Items") }
   public static var noUnreadItemsMessage: String { localized("You’re all caught up.") }
   public static var unreadState: String { localized("Unread") }
@@ -74,7 +78,8 @@ public enum FollowingCopy {
   /// The tile's accessibility value: unread count, then the health flag when there is one.
   public static func tileValue(unread count: Int, problem: FollowingProblem?) -> String {
     guard problem != nil else { return unread(count) }
-    return "\(unread(count)), \(notUpdating)"
+    // One format string, so a translation can reorder or re-punctuate the two parts.
+    return localized("\(unread(count)), \(notUpdating)")
   }
 
   /// Health flag (story 20): the feed failed often enough for the refresh banner.
@@ -111,32 +116,4 @@ public enum FollowingCopy {
   // swift-corelibs Foundation has no String(localized:); the key is the English source text.
   static func localized(_ key: String) -> String { key }
   #endif
-}
-
-/// UI-test identifiers (AUR-49). Never spoken, so not localized. The grid itself keeps the
-/// shell's `ShellDestination.accessibilityID` (`shell.destination.following` / `folder.<id>`).
-public enum FollowingAccessibilityID {
-  public static func tile(_ feedID: String) -> String { "following.tile.\(feedID)" }
-  public static func section(_ sectionID: String) -> String { "following.section.\(sectionID)" }
-  public static let sort = "following.sort"
-  /// The health flag drawn on a tile (story 20).
-  public static func health(_ feedID: String) -> String { "following.tile.\(feedID).health" }
-  public static func sortOption(_ sort: FollowingSort) -> String { "following.sort.\(sort.rawValue)" }
-
-  public static let select = "following.select"
-  public static let selectAll = "following.selectAll"
-  public static let unsubscribeSelected = "following.unsubscribeSelected"
-  public static let confirmUnsubscribe = "following.confirmUnsubscribe"
-
-  // Feed screen.
-  public static let filter = "feed.filter"
-  public static let markAllRead = "feed.markAllRead"
-  public static let lastUpdated = "feed.lastUpdated"
-  public static let problem = "feed.problem"
-  public static let retry = "feed.retry"
-  public static let more = "feed.more"
-  public static let rename = "feed.rename"
-  public static let renameField = "feed.rename.field"
-  public static let unsubscribe = "feed.unsubscribe"
-  public static func item(_ itemID: String) -> String { "feed.item.\(itemID)" }
 }

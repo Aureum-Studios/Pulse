@@ -37,7 +37,10 @@ struct FeedScreen: View {
         actions: actions)
         .navigationTitle(tile.title)
     } else {
-      ContentUnavailableView(FollowingCopy.noItems, systemImage: "tray")
+      // Special case: the feed is gone until `feedsDidChange` pops this screen.
+      ContentUnavailableView(
+        FollowingCopy.feedRemoved, systemImage: "minus.circle",
+        description: Text(FollowingCopy.feedRemovedMessage))
     }
   }
 

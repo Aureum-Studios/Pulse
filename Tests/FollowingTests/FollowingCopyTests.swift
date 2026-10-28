@@ -30,6 +30,20 @@ struct FollowingCopyTests {
         == "The last 3 updates failed: an unknown error.")
   }
 
+  @Test func aRemovedFeedSaysSoNotNoItems() {
+    #expect(FollowingCopy.feedRemoved == "Feed Removed")
+    #expect(FollowingCopy.feedRemoved != FollowingCopy.noItems)
+    #expect(FollowingCopy.feedRemovedMessage == "You no longer follow this feed.")
+  }
+
+  @Test func everyFailureReasonHasItsOwnWords() {
+    #expect(FollowingCopy.problemReason(.dns) == "the server couldn’t be found")
+    #expect(FollowingCopy.problemReason(.tls) == "a secure connection couldn’t be made")
+    #expect(FollowingCopy.problemReason(.timeout) == "the server took too long to respond")
+    #expect(FollowingCopy.problemReason(.parse) == "the feed couldn’t be read")
+    #expect(FollowingCopy.problemReason(.other) == "an unknown error")
+  }
+
   @Test func lastUpdatedSaysNeverJustNowOrHowLongAgo() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(FollowingCopy.lastUpdated(nil, now: now) == "Updated: Never")
