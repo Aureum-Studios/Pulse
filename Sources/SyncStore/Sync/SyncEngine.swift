@@ -16,12 +16,12 @@ public enum SyncEngineError: Error, Equatable, Sendable {
 /// A sync round is: capture local edits → fetch remote changes → capture again (edits made while
 /// fetching) → merge each remote record into its shadow and apply the result locally → restore
 /// any kept (starred/saved) item that is missing locally from its synced reference → save
-/// (shadows + models + change token in one save) → tell `libraryChanges` if remote changes were
-/// applied → post-apply ``FolderMergeStep`` (AUR-67): merge
+/// (shadows + models + change token in one save) → post-apply ``FolderMergeStep`` (AUR-67): merge
 /// folders whose names match ignoring case and spacing into one, whether created on separate
 /// devices or by renaming a folder into a taken name (also on a single device); the losers become
 /// forwarding tombstones via ``FolderRecord/mergedInto``; capture what that and any redirected late
-/// edits changed → push everything the cloud may lack.
+/// edits changed → push everything the cloud may lack → once the round is over, tell
+/// `libraryChanges` if remote changes were applied or the folder merge changed folders.
 /// Any failure leaves captured edits pending, so the next round resumes without loss; that is how
 /// working offline or signed out of iCloud degrades gracefully.
 @MainActor
@@ -41,14 +41,15 @@ public final class SyncEngine {
   private let capture: SyncChangeCapture
   private let now: @Sendable () -> Date
   private let libraryChanges: (any LibraryChangeObserving)?
-  private var isSyncing = false
+  /// Whether a round is running (readable for tests).
+  private(set) var isSyncing = false
 
   /// - Parameters:
   ///   - deviceID: Stable, unique per installation (used for deterministic tie-breaks). Persist it
   ///     somewhere that is not restored onto other devices from backups.
   ///   - now: Clock used to stamp edits whose model doesn't record when they happened.
-  ///   - libraryChanges: Told after a round's save when it applied remote changes (AUR-55: the
-  ///     Today widget follows reads, hides and mark-all-reads made on other devices).
+  ///   - libraryChanges: Told at the end of a round that changed the library (AUR-55: the Today
+  ///     widget follows reads, hides and mark-all-reads made on other devices).
   public init(
     context: ModelContext,
     transport: any SyncTransport,
@@ -81,12 +82,34 @@ public final class SyncEngine {
 
   /// Runs one full sync round (see type docs). Safe to call repeatedly; a round with nothing new
   /// on either side applies and pushes nothing.
+  ///
+  /// When the round changed the local library (remote changes applied, or the folder merge
+  /// changed folders) it tells `libraryChanges` at the very end: after the push, with the round
+  /// over (`isSyncing` false), and also when the push then failed, since the changes were saved
+  /// (r3 B7).
   @discardableResult
   public func sync() async throws -> Report {
     guard !isSyncing else { throw SyncEngineError.syncAlreadyInProgress }
     isSyncing = true
-    defer { isSyncing = false }
+    var libraryChanged = false
+    let report: Report
+    do {
+      report = try await runRound(libraryChanged: &libraryChanged)
+    } catch {
+      isSyncing = false
+      await notifyLibraryChanged(libraryChanged)
+      throw error
+    }
+    isSyncing = false
+    await notifyLibraryChanged(libraryChanged)
+    return report
+  }
 
+  private func notifyLibraryChanged(_ changed: Bool) async {
+    if changed, let libraryChanges { await libraryChanges.libraryDidChange() }
+  }
+
+  private func runRound(libraryChanged: inout Bool) async throws -> Report {
     let shadows = SyncShadowStore(context: context)
     try captureLocalChanges()
     let changes = try await transport.fetchChanges(since: try shadows.changeToken())
@@ -99,12 +122,13 @@ public final class SyncEngine {
     try applier.reconcileWatermarks(from: shadows, ceiling: watermarkCeiling())
     try shadows.setChangeToken(changes.token)
     try context.save()
-    if applied > 0, let libraryChanges { await libraryChanges.libraryDidChange() }
+    libraryChanged = applied > 0
     // Post-apply reconciliation: one folder per name (AUR-67).
-    try FolderMergeStep(
+    let merged = try FolderMergeStep(
       context: context, shadows: shadows, stamper: capture.stamper,
       captureLocalChanges: { try self.captureLocalChanges() }
     ).run()
+    libraryChanged = libraryChanged || !merged.isEmpty
 
     let pending = try shadows.pendingRecords()
     if !pending.isEmpty {

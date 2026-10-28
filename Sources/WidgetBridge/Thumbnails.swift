@@ -3,10 +3,11 @@ import Foundation
 import ImageIO
 #endif
 
-// AUR-55 PQ2 / r2 B3: widget thumbnails. At refresh (after compose, before the snapshot write) the
-// app downloads the images of the cards the snapshot keeps into `<app group>/Thumbnails/`, named
-// `sha256(url).jpg`, and the snapshot stores only those bare file names. Widgets read the files;
-// they never touch the network. A failed or rejected download leaves that card text-only.
+// AUR-55 PQ2 / r2 B3 / r3 PQ5: widget thumbnails. The app downloads the images of the cards the
+// snapshot keeps into `<app group>/Thumbnails/`, named `sha256(url).jpg`, and the snapshot stores
+// only those bare file names. Widgets read the files; they never touch the network. Downloads run
+// in the background (``ThumbnailPrefetcher``); a failed or rejected download leaves that card
+// text-only.
 
 /// A downloaded image body and its Content-Type header.
 public struct ThumbnailResponse: Sendable, Equatable {
@@ -34,18 +35,30 @@ public protocol ThumbnailStoring: Sendable {
   /// The local file name for `url`'s image, downloading it if it isn't stored yet; nil when the
   /// download fails or is rejected.
   func thumbnail(for url: URL) async -> String?
-  /// Deletes every stored thumbnail whose name isn't in `names`.
+  /// The local file name for `url`'s image when it is already stored; never touches the network.
+  func storedThumbnail(for url: URL) -> String?
+  /// The file name `url`'s image is (or would be) stored under.
+  func fileName(for url: URL) -> String
+  /// Deletes every stored thumbnail whose name isn't in `names`. Keeps going after a failed delete
+  /// and then throws ``ThumbnailPruneError`` naming every file it couldn't delete.
   func prune(keeping names: Set<String>) throws
+}
+
+/// The files a prune couldn't delete (r3 O9).
+public struct ThumbnailPruneError: Error, Equatable {
+  public var failedNames: [String]
 }
 
 /// No thumbnails: every card is text-only (tests, and the default).
 public struct NoThumbnailStore: ThumbnailStoring {
   public init() {}
   public func thumbnail(for url: URL) async -> String? { nil }
+  public func storedThumbnail(for url: URL) -> String? { nil }
+  public func fileName(for url: URL) -> String { FileThumbnailStore.fileName(for: url) }
   public func prune(keeping names: Set<String>) throws {}
 }
 
-/// Accepts JPEG, PNG, GIF, WebP and HEIF/HEIC bodies by their leading bytes and keeps them as is.
+/// Accepts JPEG, PNG, GIF, WebP and HEIF/HEIC bodies (the ``ThumbnailImageFormat`` list) by their leading bytes and keeps them as is.
 /// Used where ImageIO isn't available (Linux) and in tests; production uses
 /// ``ImageIOThumbnailProcessor``.
 public struct SniffingThumbnailProcessor: ThumbnailImageProcessing {
@@ -65,17 +78,17 @@ public struct SniffingThumbnailProcessor: ThumbnailImageProcessing {
       || starts(Array("GIF87a".utf8)) || starts(Array("GIF89a".utf8))
       || (starts(Array("RIFF".utf8)) && starts(Array("WEBP".utf8), at: 8))
       || (starts(Array("ftyp".utf8), at: 4)
-        && ["heic", "heix", "hevc", "mif1", "msf1", "avif"].contains { starts(Array($0.utf8), at: 8) })
+        && ["heic", "heix", "hevc", "mif1", "msf1"].contains { starts(Array($0.utf8), at: 8) })
   }
 }
 
 #if canImport(ImageIO)
-/// Decodes the image, rejects it above `maxSourcePixels` (checked from the header, before
-/// decoding), downsizes it so its longer side is at most `maxPixelSize`, and re-encodes it as JPEG.
+/// Decodes the image, rejects any format outside ``ThumbnailImageFormat/allowedTypeIdentifiers``
+/// and anything above `maxSourcePixels` (both checked from the header, before decoding), downsizes it so its longer side is at most `maxPixelSize`, and re-encodes it as JPEG.
 public struct ImageIOThumbnailProcessor: ThumbnailImageProcessing {
   /// Large enough for the hero of a large widget at 3x.
   public static let defaultMaxPixelSize = 600
-  public static let defaultMaxSourcePixels = 40_000_000
+  public static let defaultMaxSourcePixels = 16_000_000
 
   public let maxPixelSize: Int
   public let maxSourcePixels: Int
@@ -88,6 +101,8 @@ public struct ImageIOThumbnailProcessor: ThumbnailImageProcessing {
   public func thumbnailData(from data: Data) -> Data? {
     let noCache = [kCGImageSourceShouldCache: false] as CFDictionary
     guard let source = CGImageSourceCreateWithData(data as CFData, noCache),
+      let type = CGImageSourceGetType(source) as String?,
+      ThumbnailImageFormat.allowedTypeIdentifiers.contains(type),
       CGImageSourceGetCount(source) > 0,
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, noCache) as? [CFString: Any],
       let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
@@ -121,16 +136,28 @@ public struct FileThumbnailStore: ThumbnailStoring {
   private let fetcher: any ThumbnailFetching
   private let processor: any ThumbnailImageProcessing
   private let maxBytes: Int
+  private let removeItem: @Sendable (URL) throws -> Void
 
   public init(
     container: URL, fetcher: any ThumbnailFetching,
     processor: any ThumbnailImageProcessing = FileThumbnailStore.defaultProcessor,
     maxBytes: Int = FileThumbnailStore.defaultMaxBytes
   ) {
+    self.init(container: container, fetcher: fetcher, processor: processor, maxBytes: maxBytes) {
+      try FileManager.default.removeItem(at: $0)
+    }
+  }
+
+  /// Test seam: `removeItem` deletes one file during a prune.
+  init(
+    container: URL, fetcher: any ThumbnailFetching, processor: any ThumbnailImageProcessing,
+    maxBytes: Int, removeItem: @escaping @Sendable (URL) throws -> Void
+  ) {
     directory = container.appendingPathComponent(Self.directoryName, isDirectory: true)
     self.fetcher = fetcher
     self.processor = processor
     self.maxBytes = maxBytes
+    self.removeItem = removeItem
   }
 
   public static var defaultProcessor: any ThumbnailImageProcessing {
@@ -153,10 +180,17 @@ public struct FileThumbnailStore: ThumbnailStoring {
       .appendingPathComponent(name, isDirectory: false)
   }
 
+  public func fileName(for url: URL) -> String { Self.fileName(for: url) }
+
+  public func storedThumbnail(for url: URL) -> String? {
+    let name = Self.fileName(for: url)
+    return FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) ? name : nil
+  }
+
   public func thumbnail(for url: URL) async -> String? {
+    if let stored = storedThumbnail(for: url) { return stored }
     let name = Self.fileName(for: url)
     let file = directory.appendingPathComponent(name, isDirectory: false)
-    if FileManager.default.fileExists(atPath: file.path) { return name }
     guard let response = try? await fetcher.fetch(url),
       Self.isImageContentType(response.contentType),
       response.data.count <= maxBytes,
@@ -179,9 +213,11 @@ public struct FileThumbnailStore: ThumbnailStoring {
       if FileManager.default.fileExists(atPath: directory.path) { throw error }
       return  // nothing stored yet
     }
-    for name in stored where !names.contains(name) {
-      try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    var failed: [String] = []
+    for name in stored.sorted() where !names.contains(name) {
+      do { try removeItem(directory.appendingPathComponent(name)) } catch { failed.append(name) }
     }
+    if !failed.isEmpty { throw ThumbnailPruneError(failedNames: failed) }
   }
 
   static func isImageContentType(_ contentType: String?) -> Bool {
@@ -193,7 +229,8 @@ public struct FileThumbnailStore: ThumbnailStoring {
 
 #if canImport(Darwin)
 /// Production fetcher: an ephemeral session with no credential storage, cookies or cache, a
-/// timeout, 2xx only, and the body capped at `maxBytes` while streaming.
+/// timeout, 2xx only, ``ThumbnailRequestPolicy`` on the URL and on every redirect, and the body
+/// read in the chunks URLSession delivers into one buffer capped at `maxBytes`.
 public struct URLSessionThumbnailFetcher: ThumbnailFetching {
   private let session: URLSession
   private let maxBytes: Int
@@ -211,19 +248,106 @@ public struct URLSessionThumbnailFetcher: ThumbnailFetching {
   }
 
   public func fetch(_ url: URL) async throws -> ThumbnailResponse {
-    var request = URLRequest(url: url)
+    guard let allowed = ThumbnailRequestPolicy.redirectTarget(url) else { throw URLError(.badURL) }
+    var request = URLRequest(url: allowed)
     request.setValue("image/*", forHTTPHeaderField: "Accept")
-    let (bytes, response) = try await session.bytes(for: request)
+    let download = ThumbnailDownload(maxBytes: maxBytes)
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        download.start(session.dataTask(with: request), continuation: continuation)
+      }
+    } onCancel: {
+      download.cancel()
+    }
+  }
+}
+
+/// One download's task delegate: checks the status and declared length, appends each delivered
+/// chunk to a capped buffer, and applies ``ThumbnailRequestPolicy`` to redirects.
+private final class ThumbnailDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  private let maxBytes: Int
+  private let lock = NSLock()
+  private var task: URLSessionDataTask?
+  private var continuation: CheckedContinuation<ThumbnailResponse, any Error>?
+  private var response: HTTPURLResponse?
+  private var body = Data()
+  private var cancelled = false
+
+  init(maxBytes: Int) { self.maxBytes = maxBytes }
+
+  func start(_ task: URLSessionDataTask, continuation: CheckedContinuation<ThumbnailResponse, any Error>) {
+    let alreadyCancelled = lock.withLock {
+      self.task = task
+      self.continuation = continuation
+      return cancelled
+    }
+    if alreadyCancelled { return finish(URLError(.cancelled)) }
+    task.delegate = self
+    task.resume()
+  }
+
+  func cancel() {
+    let task = lock.withLock {
+      cancelled = true
+      return self.task
+    }
+    task?.cancel()
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    guard let target = ThumbnailRequestPolicy.redirectTarget(request.url) else { return completionHandler(nil) }
+    var allowed = request
+    allowed.url = target
+    completionHandler(allowed)
+  }
+
+  func urlSession(
+    _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
+  ) {
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw URLError(.badServerResponse)
+      finish(URLError(.badServerResponse))
+      return completionHandler(.cancel)
     }
-    if http.expectedContentLength > Int64(maxBytes) { throw URLError(.dataLengthExceedsMaximum) }
-    var data = Data()
-    for try await byte in bytes {
-      data.append(byte)
-      if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+    guard http.expectedContentLength <= Int64(maxBytes) else {
+      finish(URLError(.dataLengthExceedsMaximum))
+      return completionHandler(.cancel)
     }
-    return ThumbnailResponse(data: data, contentType: http.value(forHTTPHeaderField: "Content-Type"))
+    lock.withLock {
+      self.response = http
+      if http.expectedContentLength > 0 { body.reserveCapacity(Int(http.expectedContentLength)) }
+    }
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let tooLarge = lock.withLock {
+      body.append(data)
+      return body.count > maxBytes
+    }
+    if tooLarge {
+      finish(URLError(.dataLengthExceedsMaximum))
+      dataTask.cancel()
+    }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    if let error { return finish(error) }
+    let result = lock.withLock { response.map { ThumbnailResponse(data: body, contentType: $0.value(forHTTPHeaderField: "Content-Type")) } }
+    if let result { finish(result) } else { finish(URLError(.badServerResponse)) }
+  }
+
+  private func finish(_ error: any Error) { take()?.resume(throwing: error) }
+  private func finish(_ result: ThumbnailResponse) { take()?.resume(returning: result) }
+
+  private func take() -> CheckedContinuation<ThumbnailResponse, any Error>? {
+    lock.withLock {
+      defer { continuation = nil }
+      return continuation
+    }
   }
 }
 

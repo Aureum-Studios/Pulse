@@ -36,25 +36,6 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
     self.emptyState = emptyState
   }
 
-  /// The hero plus the next `cardLimit` cards of ``TodayLayout/orderedCards`` (Today's one order
-  /// rule: display order, duplicates dropped). The hero is taken out by item id, so a layout
-  /// without a hero keeps its first card. Cards a section cap hid are not included. A negative
-  /// limit is treated as 0. `thumbnails` maps item ids to local thumbnail file names (see
-  /// ``thumbnailSources(layout:cardLimit:)`` and ``FileThumbnailStore``); a card without one is
-  /// text-only.
-  public init(
-    layout: TodayLayout, cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit, thumbnails: [String: String] = [:]
-  ) {
-    func card(_ card: TodayCard) -> TodayWidgetCard {
-      TodayWidgetCard(card: card, thumbnailFileName: thumbnails[card.itemID])
-    }
-    self.init(
-      generatedAt: layout.generatedAt,
-      hero: layout.hero.map(card),
-      cards: Self.keptCards(layout, cardLimit: cardLimit).map(card),
-      emptyState: layout.emptyState.map(TodayWidgetEmptyState.init))
-  }
-
   /// Everything but ``generatedAt``: two snapshots with the same content draw the same widget.
   /// Compares the whole value, so a field added later counts without touching this.
   func hasSameContent(as other: TodayWidgetSnapshot) -> Bool {
@@ -63,34 +44,48 @@ public struct TodayWidgetSnapshot: Codable, Equatable, Sendable {
     return self == same
   }
 
-  /// One image to download for the snapshot: the card's item id and its web URL.
-  public struct ThumbnailSource: Equatable, Sendable {
-    public var itemID: String
-    public var url: URL
-  }
-
-  /// The images the snapshot built from `layout` can show: the hero's and the kept cards', in
-  /// that order, for cards with a usable web image (``thumbnailSourceURL(_:)``).
-  public static func thumbnailSources(layout: TodayLayout, cardLimit: Int = defaultCardLimit) -> [ThumbnailSource] {
-    ([layout.hero].compactMap { $0 } + keptCards(layout, cardLimit: cardLimit)).compactMap { card in
-      thumbnailSourceURL(card.imageURL).map { ThumbnailSource(itemID: card.itemID, url: $0) }
-    }
-  }
-
-  /// ``WebURLPolicy``'s http(s) URL with any user name or password removed, so a thumbnail is
-  /// never fetched with credentials; nil for anything else (data:, file:, javascript:, ...).
+  /// The URL to download for a card's `imageURL`: ``ThumbnailRequestPolicy/sourceURL(_:)``.
   public static func thumbnailSourceURL(_ raw: String?) -> URL? {
-    guard let url = WebURLPolicy.webURL(from: raw) else { return nil }
-    guard url.user != nil || url.password != nil,
-      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-    else { return url }
-    components.user = nil
-    components.password = nil
-    return components.url
+    ThumbnailRequestPolicy.sourceURL(raw)
+  }
+}
+
+/// The part of a Today layout the widget keeps, computed once per update (r3 B8): the hero plus
+/// the next `cardLimit` cards of ``TodayLayout/orderedCards`` (Today's one order rule: display
+/// order, duplicates dropped). The hero is taken out by item id, so a layout without a hero keeps
+/// its first card. Cards a section cap hid are not included. A negative limit is treated as 0.
+/// Both the snapshot and the thumbnail downloads come from this one value, so they can't disagree
+/// about which cards are kept.
+public struct TodayWidgetSelection: Equatable, Sendable {
+  public var generatedAt: Date
+  public var hero: TodayCard?
+  public var cards: [TodayCard]
+  public var emptyState: TodayEmptyState?
+
+  public init(layout: TodayLayout, cardLimit: Int) {
+    generatedAt = layout.generatedAt
+    hero = layout.hero
+    cards = Array(layout.orderedCards.filter { $0.itemID != layout.hero?.itemID }.prefix(max(0, cardLimit)))
+    emptyState = layout.emptyState
   }
 
-  private static func keptCards(_ layout: TodayLayout, cardLimit: Int) -> ArraySlice<TodayCard> {
-    layout.orderedCards.filter { $0.itemID != layout.hero?.itemID }.prefix(max(0, cardLimit))
+  /// The images the widget can show: the hero's and the kept cards', in that order, each once, for
+  /// cards whose image ``ThumbnailRequestPolicy`` allows.
+  public var thumbnailURLs: [URL] {
+    var seen = Set<URL>()
+    return ([hero].compactMap { $0 } + cards).compactMap { ThumbnailRequestPolicy.sourceURL($0.imageURL) }
+      .filter { seen.insert($0).inserted }
+  }
+
+  /// The snapshot, with the local file names in `thumbnails` (keyed by source URL); a card whose
+  /// image has no file is text-only.
+  public func snapshot(thumbnails: [URL: String] = [:]) -> TodayWidgetSnapshot {
+    func card(_ card: TodayCard) -> TodayWidgetCard {
+      TodayWidgetCard(card: card, thumbnailFileName: ThumbnailRequestPolicy.sourceURL(card.imageURL).flatMap { thumbnails[$0] })
+    }
+    return TodayWidgetSnapshot(
+      generatedAt: generatedAt, hero: hero.map(card), cards: cards.map(card),
+      emptyState: emptyState.map(TodayWidgetEmptyState.init))
   }
 }
 

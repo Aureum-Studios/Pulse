@@ -4,6 +4,9 @@ import SyncStore
 import SyncStoreToday
 import TodayComposer
 import WidgetBridge
+#if canImport(os)
+import os
+#endif
 
 // AUR-55: the post-refresh widget hand-off (`PostRefreshStep`'s third step) is the WidgetBridge:
 // compose Today from the store the refresh just wrote, write the snapshot to the app group, reload.
@@ -31,7 +34,7 @@ extension FeedRefreshPipeline {
     container: ModelContainer,
     store: any WidgetSnapshotStoring,
     reloader: any WidgetTimelineReloading,
-    thumbnails: any ThumbnailStoring = NoThumbnailStore(),
+    thumbnails: ThumbnailPrefetcher = .none(),
     clock: any TodayClock = SystemTodayClock(),
     calendar: Calendar = .current,
     cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit
@@ -65,8 +68,23 @@ extension FeedRefreshPipeline {
       return .bridge(
         todayWidgetBridge(
           container: container, store: store, reloader: WidgetCenterTimelineReloader(),
-          thumbnails: FileThumbnailStore.appGroup() ?? NoThumbnailStore()))
+          thumbnails: appGroupThumbnails()))
     }
+  }
+
+  /// Thumbnails in the app group, or none (text-only cards, logged, r3 O5) when this process can't
+  /// reach the group's container.
+  static func appGroupThumbnails(
+    _ store: () -> FileThumbnailStore? = { FileThumbnailStore.appGroup() }
+  ) -> ThumbnailPrefetcher {
+    guard let store = store() else {
+      #if canImport(os)
+      Logger(subsystem: "studios.aureum.pulse", category: "widgets")
+        .error("App group container unreachable: widget thumbnails are off, cards are text-only")
+      #endif
+      return .none()
+    }
+    return ThumbnailPrefetcher(store: store)
   }
   #endif
 }
