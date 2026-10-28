@@ -40,11 +40,11 @@ public final class LibraryChangeRelay: LibraryChangeObserving, @unchecked Sendab
   }
 
   public func libraryDidChange() async {
-    let observer = lock.withLock {
-      if observer == nil { pending = true }
-      return observer
+    let connected = lock.withLock {
+      if self.observer == nil { pending = true }
+      return self.observer
     }
-    await observer?.libraryDidChange()
+    await connected?.libraryDidChange()
   }
 }
 
