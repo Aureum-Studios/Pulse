@@ -4,26 +4,15 @@ import TodayComposer
 import os
 #endif
 
-/// When a compose writes the snapshot relative to its thumbnail downloads (AUR-55 r3 PQ5).
-public enum TodayWidgetWriteOrder: Sendable {
-  /// The default. Write the snapshot right away with the thumbnails already stored (text-only for
-  /// the rest), then download the missing ones in the background and, when any arrive, write the
-  /// snapshot again with them in a second, serialized write. That write is dropped if a newer
-  /// compose has been written since, and reloads only if the content changed.
-  case textFirst
-  /// Wait (up to the prefetcher's deadline) for the missing thumbnails, then write once. Not used:
-  /// ``TodayWidgetBridge/refreshDidWrite()`` and ``TodayWidgetBridge/update()`` would then wait
-  /// for those downloads (up to the deadline). Kept as the one-line alternative to ``textFirst``.
-  case afterThumbnails
-}
-
 /// The WidgetBridge (AUR-55, story 115). After the library changed (a refresh wrote, the user
 /// read, hid or marked all read, or sync applied remote changes) it composes Today with
 /// ``TodayComposer`` from the library's Today inputs, writes a ``TodayWidgetSnapshot`` (hero + up
 /// to `cardLimit` cards, local thumbnail names only) to the app-group store, then asks WidgetKit to
-/// reload the Today widget's timelines when the content changed. Thumbnails download in the
-/// background through a ``ThumbnailPrefetcher`` (see ``TodayWidgetWriteOrder``). Widgets only read
-/// that snapshot and those files; they never fetch.
+/// reload the Today widget's timelines when the content changed. Each compose writes right away
+/// with the thumbnails already stored (text-only for the rest); a ``ThumbnailPrefetcher`` then
+/// downloads the missing ones in the background and, when any arrive, a second serialized write
+/// adds them (dropped if a newer compose has been written since; reloads only if the content
+/// changed). Widgets only read that snapshot and those files; they never fetch.
 ///
 /// Nobody waits on downloads (r3 B5 / B9, r4 B10). ``refreshDidWrite()`` (the post-refresh step)
 /// waits for the text-only snapshot write, which is local work, so a background task is completed
@@ -51,7 +40,6 @@ public actor TodayWidgetBridge {
   private let cardLimit: Int
   private let kind: String
   private let thumbnails: ThumbnailPrefetcher
-  private let writeOrder: TodayWidgetWriteOrder
 
   /// Finishes when the latest scheduled step (compose or thumbnail write) has finished; the next
   /// step starts only after it.
@@ -71,7 +59,6 @@ public actor TodayWidgetBridge {
   /// - Parameters:
   ///   - thumbnails: Downloads card images (into ``FileThumbnailStore`` in the app group). The
   ///     default stores none, so every card is text-only.
-  ///   - writeOrder: ``TodayWidgetWriteOrder/textFirst`` unless a test says otherwise.
   public init(
     library: any TodayLibraryProviding,
     store: any WidgetSnapshotStoring,
@@ -80,8 +67,7 @@ public actor TodayWidgetBridge {
     calendar: Calendar = .current,
     cardLimit: Int = TodayWidgetSnapshot.defaultCardLimit,
     kind: String = TodayWidgetKind.today,
-    thumbnails: ThumbnailPrefetcher = .none(),
-    writeOrder: TodayWidgetWriteOrder = .textFirst
+    thumbnails: ThumbnailPrefetcher = .none()
   ) {
     self.library = library
     self.store = store
@@ -91,13 +77,13 @@ public actor TodayWidgetBridge {
     self.cardLimit = cardLimit
     self.kind = kind
     self.thumbnails = thumbnails
-    self.writeOrder = writeOrder
   }
 
   /// The post-refresh hand-off: runs ``update()`` and returns once its text-only snapshot is
   /// written (or the update failed, which is logged), never waiting for thumbnail downloads. The
   /// coordinator completes a background task after its post-refresh step, so the snapshot is
-  /// written before the app is suspended (r4 B10).
+  /// written before the app is suspended (r4 B10). A cancelled refresh returns at once; its
+  /// update still runs to its write (see ``update()``).
   public func refreshDidWrite() async {
     _ = try? await update()
   }
@@ -110,17 +96,33 @@ public actor TodayWidgetBridge {
     scheduleUpdate()
   }
 
-  /// Schedules a compose (or joins the queued one) and waits for its write: composes, writes,
-  /// prunes unreferenced thumbnails and (if the content changed) reloads; returns what was written.
-  /// With ``TodayWidgetWriteOrder/textFirst`` (the default) that is the text-only write: the
-  /// missing thumbnails download afterwards in the background and aren't waited for. Throws, before
-  /// writing or reloading, if the library can't be read, and before reloading if the write fails.
-  /// Serialised as described on the type. The compose runs in its own task, so it completes even if
-  /// the caller is cancelled (a cancelled refresh that wrote items still reaches widgets, AUR-38);
-  /// a cancelled caller just stops waiting.
+  /// Schedules a compose (or joins the queued one) and waits for its write: composes, writes the
+  /// text-only snapshot, prunes unreferenced thumbnails and (if the content changed) reloads;
+  /// returns what was written. The missing thumbnails download afterwards in the background and
+  /// aren't waited for. Throws, before writing or reloading, if the library can't be read, and
+  /// before reloading if the write fails. Serialised as described on the type.
+  ///
+  /// Cancellation (r5 B13): the compose runs in its own task, so it is scheduled and runs to its
+  /// write even if the caller is cancelled, before or during the call (a cancelled refresh that
+  /// wrote items still reaches widgets, AUR-38). A cancelled caller stops waiting at once and
+  /// throws `CancellationError`; other callers of the same compose keep waiting for it.
   @discardableResult
   public func update() async throws -> TodayWidgetSnapshot {
-    try await scheduleCompose().value
+    try await Self.value(of: scheduleCompose())
+  }
+
+  /// `task`'s value, or `CancellationError` as soon as the caller is cancelled (`task` keeps
+  /// running; `Task.value` alone would wait for it).
+  private static func value<Value: Sendable>(of task: Task<Value, any Error>) async throws -> Value {
+    let waiter = Waiter<Value>()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        waiter.install(continuation)
+        Task { waiter.resume(with: await task.result) }
+      }
+    } onCancel: {
+      waiter.resume(with: .failure(CancellationError()))
+    }
   }
 
   /// Test seam: returns once no step is scheduled or running and no thumbnail download that would
@@ -181,14 +183,10 @@ public actor TodayWidgetBridge {
     let layout = TodayComposer.compose(inputs.library, settings: inputs.settings, now: now, calendar: calendar)
     let selection = TodayWidgetSelection(layout: layout, cardLimit: cardLimit)
     let urls = selection.thumbnailURLs
-    let names: [URL: String]
-    switch writeOrder {
-    case .textFirst: names = await thumbnails.storedNames(for: urls)
-    case .afterThumbnails: names = await thumbnails.fetch(urls)
-    }
+    let names = await thumbnails.storedNames(for: urls)
     let snapshot = try await write(selection, thumbnails: names)
     generation += 1
-    if writeOrder == .textFirst, urls.contains(where: { names[$0] == nil }) {
+    if urls.contains(where: { names[$0] == nil }) {
       prefetchThenWrite(selection, written: names, generation: generation)
     }
     return snapshot
@@ -209,8 +207,7 @@ public actor TodayWidgetBridge {
     }
   }
 
-  /// The second write of ``TodayWidgetWriteOrder/textFirst``: the same selection with the
-  /// thumbnails now stored. Dropped when a newer compose has been written since.
+  /// A compose's second write: the same selection with the thumbnails now stored. Dropped when a newer compose has been written since.
   private func writeThumbnails(_ selection: TodayWidgetSelection, generation: Int) async throws {
     guard generation == self.generation else { return }
     do {
@@ -245,5 +242,38 @@ public actor TodayWidgetBridge {
     // Private: file errors carry paths, which include the user name on macOS.
     logger.error("\(String(describing: message), privacy: .public): \(String(describing: error), privacy: .private)")
     #endif
+  }
+}
+
+/// One caller's wait in ``TodayWidgetBridge/update()``: resumed once, by whichever comes first,
+/// the compose's result or the caller's cancellation (which may come before the continuation is
+/// installed).
+private final class Waiter<Value: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<Value, any Error>?
+  private var early: Result<Value, any Error>?
+  private var done = false
+
+  func install(_ continuation: CheckedContinuation<Value, any Error>) {
+    let early: Result<Value, any Error>? = lock.withLock {
+      if let early = self.early { return early }
+      self.continuation = continuation
+      return nil
+    }
+    if let early { continuation.resume(with: early) }
+  }
+
+  func resume(with result: Result<Value, any Error>) {
+    let continuation: CheckedContinuation<Value, any Error>? = lock.withLock {
+      guard !done else { return nil }
+      done = true
+      guard let continuation = self.continuation else {
+        early = result
+        return nil
+      }
+      self.continuation = nil
+      return continuation
+    }
+    continuation?.resume(with: result)
   }
 }
