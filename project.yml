@@ -119,8 +119,6 @@ targets:
         product: WidgetBridge
       - package: PulsePackage
         product: TodayWidgetContent
-      - sdk: WidgetKit.framework
-      - sdk: SwiftUI.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse.widgets
