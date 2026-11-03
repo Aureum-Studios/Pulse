@@ -69,6 +69,10 @@ targets:
         # CloudKit: add `SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PULSE_CLOUDKIT"` only
         # together with the iCloud/CloudKit entitlement (CKContainer traps without it). Until then
         # the app runs local-only (AUR-69, Apps/Pulse/SyncComposition.swift).
+        # Widgets: add `PULSE_APP_GROUP` to the same setting only together with the app-group
+        # entitlement (group.studios.aureum.pulse, the same ID on iOS and macOS; both profiles must
+        # carry it). Until then no Today widget snapshot is written on any platform (AUR-55,
+        # Apps/Pulse/RefreshEnvironment.swift).
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         LD_RUNPATH_SEARCH_PATHS:

@@ -14,13 +14,15 @@ public protocol UnreadBadgeSetting: Sendable {
   func apply(_ update: UnreadBadgeUpdate) async
 }
 
-/// The WidgetBridge hand-off point: called once refresh results are in SyncStore. Widgets read
-/// the store themselves, so this only tells them to reload.
+/// The WidgetBridge hand-off point: called once refresh results are in SyncStore. Production is
+/// `TodayWidgetBridge` (AUR-55, see `FeedRefreshPipeline.appWidgetHandOff(container:appGroupEntitled:appGroupStore:)`): it writes
+/// the Today snapshot to the app group and reloads the widget's timelines. Widgets never read the
+/// library or fetch feeds themselves.
 public protocol WidgetBridging: Sendable {
   func refreshDidWrite() async
 }
 
-/// Until a widget extension exists there is nothing to reload.
+/// No widget hand-off (package tests by default, or when the app group is unreachable).
 public struct NoWidgetBridge: WidgetBridging {
   public init() {}
   public func refreshDidWrite() async {}

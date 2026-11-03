@@ -275,6 +275,14 @@ struct TodayScrollSessionTests {
     #expect(l.orderedItemIDs == ["h", "a", "b", "c"])
   }
 
+  /// AUR-55 r1: `orderedCards` is the one order rule; `orderedItemIDs` (and the widget snapshot) derive from it.
+  @Test func orderedCardsIsDedupedFirstWinsAndMatchesOrderedItemIDs() {
+    let l = layout(hero: hero("h"), [(.time(.lastHour), [card("a"), card("h"), card("b")]), (.time(.older), [card("a"), card("c")])])
+    #expect(l.orderedCards.map(\.itemID) == ["h", "a", "b", "c"])
+    #expect(l.orderedCards.first?.style == .hero)
+    #expect(l.orderedCards.map(\.itemID) == l.orderedItemIDs)
+  }
+
   // MARK: Apply
 
   @Test func acceptingAppliesLatestAndClearsAffordance() {
