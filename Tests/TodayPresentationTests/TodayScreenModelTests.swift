@@ -207,7 +207,7 @@ struct TodayScreenModelTests {
     let (model, _, _) = await scrolledModelWithNewStory()
     #expect(model.content == .layout(composed(Fixture.stories)))
     #expect(model.newStories?.itemIDs == ["new"])
-    #expect(model.newStories.map { TodayCopy.newStories($0.count) } == "1 new story")
+    #expect(model.newStories?.count == 1)
   }
 
   @Test func tappingThePillShowsTheNewStories() async {
@@ -232,9 +232,11 @@ struct TodayScreenModelTests {
     #expect(model.content == .layout(composed(library.inputs, at: clock.now)))
   }
 
-  @Test func newStoriesCopyIsSingularForOne() {
-    #expect(TodayCopy.newStories(1) == "1 new story")
+  @Test func newStoriesCopyCountsTheStories() {
+    // With no catalog (tests) the source default is the `other` form; the app's String Catalog
+    // supplies "1 new story" (TodayStringCatalogTests.pluralsReadNaturallyInEnglish).
     #expect(TodayCopy.newStories(3) == "3 new stories")
+    #expect(TodayCopy.moreInSection(4) == "+4 more in Following")
   }
 
   // MARK: Read failures: recover in place, never by relaunching

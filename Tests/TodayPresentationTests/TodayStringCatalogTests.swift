@@ -29,13 +29,24 @@ struct TodayStringCatalogTests {
     return keys
   }
 
-  /// `key → English value` from `Apps/Pulse/Localizable.xcstrings`.
-  private static func catalogKeys() throws -> [String: String] {
+  /// One catalog entry's English text: a plain string, or plural variations (`one`, `other`, …).
+  struct English: Equatable {
+    var value: String?
+    var plural: [String: String]
+  }
+
+  /// `key → English text` from `Apps/Pulse/Localizable.xcstrings`.
+  private static func catalogKeys() throws -> [String: English] {
     struct Catalog: Decodable {
       struct Entry: Decodable {
+        struct StringUnit: Decodable { let value: String }
         struct Localization: Decodable {
-          struct StringUnit: Decodable { let value: String }
-          let stringUnit: StringUnit
+          struct Variations: Decodable {
+            struct Variant: Decodable { let stringUnit: StringUnit }
+            let plural: [String: Variant]?
+          }
+          let stringUnit: StringUnit?
+          let variations: Variations?
         }
         let localizations: [String: Localization]?
       }
@@ -46,8 +57,18 @@ struct TodayStringCatalogTests {
     let catalog = try JSONDecoder().decode(Catalog.self, from: data)
     #expect(catalog.sourceLanguage == "en")
     return catalog.strings.reduce(into: [:]) { result, item in
-      result[item.key] = item.value.localizations?["en"]?.stringUnit.value
+      guard let english = item.value.localizations?["en"] else { return }
+      result[item.key] = English(
+        value: english.stringUnit?.value,
+        plural: english.variations?.plural?.mapValues(\.stringUnit.value) ?? [:])
     }
+  }
+
+  /// What the app shows for `count` in English: the catalog's `one` / `other` variation, formatted.
+  private static func englishPlural(_ key: String, _ count: Int) throws -> String {
+    let plural = try #require(try catalogKeys()[key]?.plural)
+    let format = try #require(count == 1 ? plural["one"] : plural["other"])
+    return String(format: format, count)
   }
 
   @Test func everyTodayKeyIsInTheAppCatalogWithItsEnglishText() throws {
@@ -55,7 +76,9 @@ struct TodayStringCatalogTests {
     let catalog = try Self.catalogKeys()
     #expect(source.count >= 20)
     for (key, english) in source.sorted(by: { $0.key < $1.key }) {
-      #expect(catalog[key] == english, "\(key)")
+      let entry = catalog[key]
+      // A plural key's source default is its `other` form (what shows with no catalog).
+      #expect((entry?.plural.isEmpty ?? true ? entry?.value : entry?.plural["other"]) == english, "\(key)")
     }
   }
 
@@ -63,5 +86,24 @@ struct TodayStringCatalogTests {
     let source = try Self.sourceKeys()
     let stale = try Self.catalogKeys().keys.filter { $0.hasPrefix("today.") && source[$0] == nil }
     #expect(stale.isEmpty, "\(stale.sorted())")
+  }
+
+  /// Counts go through plural variations (one rule per language), never a `count == 1` branch.
+  @Test func everyCountedTodayStringHasPluralVariations() throws {
+    let catalog = try Self.catalogKeys()
+    let counted = try Self.sourceKeys().filter { $0.value.contains("%lld") }
+    #expect(Set(counted.keys) == ["today.newStories", "today.section.more"])
+    for key in counted.keys.sorted() {
+      let plural = catalog[key]?.plural ?? [:]
+      #expect(plural["one"] != nil && plural["other"] != nil, "\(key)")
+      #expect(catalog[key]?.value == nil, "\(key): a plural key has no plain string too")
+    }
+  }
+
+  @Test func pluralsReadNaturallyInEnglish() throws {
+    #expect(try Self.englishPlural("today.newStories", 1) == "1 new story")
+    #expect(try Self.englishPlural("today.newStories", 3) == "3 new stories")
+    #expect(try Self.englishPlural("today.section.more", 1) == "+1 more in Following")
+    #expect(try Self.englishPlural("today.section.more", 4) == "+4 more in Following")
   }
 }

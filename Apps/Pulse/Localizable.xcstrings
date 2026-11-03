@@ -301,6 +301,30 @@
         }
       }
     },
+    "today.card.read" : {
+      "comment" : "Today card, VoiceOver value: story already read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        }
+      }
+    },
+    "today.card.unread" : {
+      "comment" : "Today card, VoiceOver value: story not read yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread"
+          }
+        }
+      }
+    },
     "today.card.untitled" : {
       "comment" : "Today card: story with no title",
       "extractionState" : "manual",
@@ -469,26 +493,26 @@
         }
       }
     },
-    "today.newStories.one" : {
-      "comment" : "Today: pill, one story arrived",
+    "today.newStories" : {
+      "comment" : "Today: pill, how many stories arrived while scrolled",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 new story"
-          }
-        }
-      }
-    },
-    "today.newStories.other" : {
-      "comment" : "Today: pill, several stories arrived",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld new stories"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new story"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new stories"
+                }
+              }
+            }
           }
         }
       }
@@ -534,9 +558,21 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%lld more in Following"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld more in Following"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld more in Following"
+                }
+              }
+            }
           }
         }
       }

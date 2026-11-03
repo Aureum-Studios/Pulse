@@ -42,17 +42,23 @@ public enum TodayCopy {
     NSLocalizedString("today.card.untitled", value: "Untitled", comment: "Today card: story with no title")
   }
 
-  /// The new-stories pill.
+  /// VoiceOver value of a card: the unread dot and the dimming of read cards are visual only.
+  public static func readState(isUnread: Bool) -> String {
+    isUnread
+      ? NSLocalizedString("today.card.unread", value: "Unread", comment: "Today card, VoiceOver value: story not read yet")
+      : NSLocalizedString("today.card.read", value: "Read", comment: "Today card, VoiceOver value: story already read")
+  }
+
+  /// The new-stories pill. Plural variations in the String Catalog pick the form ("1 new story");
+  /// the default here is the `other` form.
   public static func newStories(_ count: Int) -> String {
-    if count == 1 {
-      return NSLocalizedString("today.newStories.one", value: "1 new story", comment: "Today: pill, one story arrived")
-    }
-    return String.localizedStringWithFormat(
-      NSLocalizedString("today.newStories.other", value: "%lld new stories", comment: "Today: pill, several stories arrived"),
+    String.localizedStringWithFormat(
+      NSLocalizedString("today.newStories", value: "%lld new stories", comment: "Today: pill, how many stories arrived while scrolled"),
       count)
   }
 
-  /// Under a capped section: how many more it holds (all of them are in Following).
+  /// Under a capped section: how many more it holds (all of them are in Following). Plural
+  /// variations in the String Catalog.
   public static func moreInSection(_ count: Int) -> String {
     String.localizedStringWithFormat(
       NSLocalizedString("today.section.more", value: "+%lld more in Following", comment: "Today: cards a section didn't show"),
