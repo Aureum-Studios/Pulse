@@ -25,7 +25,7 @@ final class AppSession {
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     today = TodayEnvironment(sync: sync, coordinator: refresh.coordinator)
-    firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator, todayActivity: today.firstRunRefresh)
+    firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator, todayActivity: today.libraryAdditionsRefresh)
   }
 }
 

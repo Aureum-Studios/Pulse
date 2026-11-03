@@ -14,7 +14,8 @@ import TodayComposer
 public final class TodayScreenModel {
   /// What the screen shows.
   public enum Content: Equatable, Sendable {
-    /// Nothing read yet, or the first-run refresh (AUR-74) is still fetching and nothing arrived.
+    /// Nothing read yet, or the refresh of feeds just added (first run, AUR-74, or Add Feeds) is
+    /// still fetching and nothing arrived.
     case loading
     case empty(TodayEmptyContent)
     /// Hero and sections: `session.displayed`.
@@ -41,20 +42,20 @@ public final class TodayScreenModel {
   @ObservationIgnored private var generation = 0
   /// The generation of the read whose result is on screen (0: none yet).
   @ObservationIgnored private var appliedGeneration = 0
-  public let firstRunRefresh: TodayRefreshActivity
+  public let libraryAdditionsRefresh: TodayRefreshActivity
 
   /// - Parameters:
-  ///   - firstRunRefresh: the first-run refresh (AUR-74); Today shows loading while it runs and
-  ///     there is nothing to show yet.
+  ///   - libraryAdditionsRefresh: the refresh of feeds just added, by first run (AUR-74) or by
+  ///     Today's Add Feeds; Today shows loading while it runs and there is nothing to show yet.
   ///   - refresh: one user-initiated refresh (`RefreshCoordinator` `.pullToRefresh` in the app).
   public init(
     library: any TodayLibraryProviding, clock: any TodayClock = SystemTodayClock(), calendar: Calendar = .current,
-    firstRunRefresh: TodayRefreshActivity, refresh: @escaping @MainActor () async -> Void
+    libraryAdditionsRefresh: TodayRefreshActivity, refresh: @escaping @MainActor () async -> Void
   ) {
     self.library = library
     self.clock = clock
     self.calendar = calendar
-    self.firstRunRefresh = firstRunRefresh
+    self.libraryAdditionsRefresh = libraryAdditionsRefresh
     self.refresh = refresh
   }
 
@@ -62,7 +63,7 @@ public final class TodayScreenModel {
     guard let session else { return lastReadFailed ? .failed : .loading }
     let displayed = session.displayed
     guard let emptyState = displayed.emptyState else { return .layout(displayed) }
-    if firstRunRefresh.isRunning { return .loading }
+    if libraryAdditionsRefresh.isRunning { return .loading }
     return .empty(TodayEmptyContent(emptyState))
   }
 
