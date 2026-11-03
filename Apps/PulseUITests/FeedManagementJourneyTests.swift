@@ -146,8 +146,7 @@ final class FeedManagementJourneyTests: XCTestCase {
     name.tap()
     dismissKeyboardIntro()
     name.typeText("My Pick")
-    tap(ID.feedSave)
-    assertShows(ID.feedRow("My Pick"))
+    tap(ID.feedSave, until: ID.feedRow("My Pick"))
 
     // Export opens the share sheet.
     tap(ID.manageExport)
