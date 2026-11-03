@@ -14,12 +14,19 @@
   ///   the first pull (like a first-run refresh still fetching).
   /// - `arrivals`: twenty stories; the first time the reader scrolls away from the top, one more
   ///   story ("Arrival") arrives, so the new-stories pill shows (`TodayJourneyTests`).
+  /// - `refreshFails`: six stories; the first pull fails for every feed (the banner shows), later
+  ///   pulls succeed.
+  /// - `someRead`: three unread stories and, newest of all, one read story ("Read story"), for
+  ///   Settings → Today "Show only unread".
+  ///
+  /// `-PulseResetTodaySettings` forgets the stored unread-only choice first (back to on).
   @MainActor
   struct TodayFixture {
     static let argument = "-PulseTodayFixture"
+    static let resetSettingsArgument = "-PulseResetTodaySettings"
 
     let library: any TodayLibraryProviding
-    let refresh: @MainActor () async -> Void
+    let refresh: @MainActor () async -> TodayRefreshOutcome
     /// Runs on every model the environment makes.
     let attach: @MainActor (TodayScreenModel) -> Void
 
@@ -38,18 +45,38 @@
           refresh: {
             library.content = .stories(count: 6)
             pulled.open()
+            return .succeeded
           },
           attach: { _ in })
       case "arrivals":
         let library = FixtureTodayLibrary(.stories(count: 20))
         let arrival = FixtureArrival(library: library)
-        return TodayFixture(library: library, refresh: {}, attach: { arrival.watch($0) })
+        return TodayFixture(library: library, refresh: { .succeeded }, attach: { arrival.watch($0) })
+      case "refreshFails":
+        let library = FixtureTodayLibrary(.stories(count: 6))
+        var pulls = 0
+        return TodayFixture(
+          library: library,
+          refresh: {
+            pulls += 1
+            return pulls == 1 ? .failed(failed: 2, attempted: 2) : .succeeded
+          },
+          attach: { _ in })
+      case "someRead":
+        return pullingStories(FixtureTodayLibrary(.stories(count: 3, read: 1)))
       default: return nil
       }
     }
 
     private static func pullingStories(_ library: FixtureTodayLibrary) -> TodayFixture {
-      TodayFixture(library: library, refresh: { library.content = .stories(count: 6) }, attach: { _ in })
+      TodayFixture(
+        library: library,
+        refresh: {
+          if case .noFeeds = library.content { library.content = .stories(count: 6) }
+          if case .noItems = library.content { library.content = .stories(count: 6) }
+          return .succeeded
+        },
+        attach: { _ in })
     }
   }
 
@@ -102,7 +129,7 @@
   /// In-memory Today library for the fixtures. Story dates are fixed when it's made, so a later
   /// read never makes an existing story look newly arrived.
   final class FixtureTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
-    enum Content { case noFeeds, noItems, stories(count: Int) }
+    enum Content { case noFeeds, noItems, stories(count: Int, read: Int = 0) }
     private let lock = NSLock()
     private var _content: Content
     private var arrivedAt: Date?
@@ -125,13 +152,21 @@
       switch content {
       case .noFeeds: return TodayInputs()
       case .noItems: return TodayInputs(library: TodayLibrarySnapshot(feeds: [feed]))
-      case .stories(let count):
+      case .stories(let count, let read):
         var items = (0..<count).map { index in
           let date = base.addingTimeInterval(Double(-index) * 10 * 60 - 60)
           return TodayItem(
             id: "fixture-\(index)", feedID: feed.id, title: "Fixture story \(index)",
             summary: "A story from the Today fixture.", published: date, firstSeenAt: date,
             imageURL: nil, isUnread: true)
+        }
+        // Read stories are the newest (hero when shown), so turning unread-only off is visible.
+        items += (0..<read).map { index in
+          let date = base.addingTimeInterval(Double(-index) - 30)
+          return TodayItem(
+            id: "fixture-read-\(index)", feedID: feed.id, title: "Read story \(index)",
+            summary: "A story you've already read.", published: date, firstSeenAt: date,
+            imageURL: nil, isUnread: false)
         }
         if let arrivedAt {
           items.append(

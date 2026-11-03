@@ -21,7 +21,9 @@ final class AppSession {
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
-    refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
+    let todayChanges = TodayLibraryChanges()
+    refresh = RefreshEnvironment(
+      container: sync.modelContainer, backgroundRefresh: backgroundRefresh, todayChanges: todayChanges)
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     today = TodayEnvironment(sync: sync, coordinator: refresh.coordinator)
