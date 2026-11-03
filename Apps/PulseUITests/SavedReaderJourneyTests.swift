@@ -106,6 +106,17 @@ final class SavedReaderJourneyTests: XCTestCase {
     XCTFail(message, file: file, line: line)
   }
 
+  /// Pages the reader with a slow horizontal drag through the middle of the article (`dx` < 0 is
+  /// next). Not `swipeLeft()` / `swipeRight()`: their quick synthetic flick can reach a loaded
+  /// simulator with too few touch moves for the reader's pan to recognize (seen: the item didn't
+  /// change), and they start near the element's edge, where the system's back / sidebar edge
+  /// gestures live. 150 pt is well past `ReaderSwipe.minimumDistance` and stays clear of both edges.
+  private func drag(_ dx: CGFloat) {
+    let start = article.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)), withVelocity: .slow,
+      thenHoldForDuration: 0)
+  }
+
   /// Reader on item Two: opened (so marked read), swipes next / previous, then on One: save, unstar,
   /// mark unread. Shared by both layouts.
   private func readSwipeStarSaveFromTwo() {
@@ -114,11 +125,11 @@ final class SavedReaderJourneyTests: XCTestCase {
     assertLabel(ID.toggleRead, "Mark as Unread")
     for id in [ID.share, ID.openOriginal, ID.textLarger, ID.star, ID.save] { assertShows(id) }
 
-    article.swipeLeft()
+    drag(-150)
     assertReading("Fixture Three")
-    article.swipeRight()
+    drag(150)
     assertReading("Fixture Two")
-    article.swipeRight()
+    drag(150)
     assertReading("Fixture One")
 
     assertLabel(ID.star, "Unstar")
