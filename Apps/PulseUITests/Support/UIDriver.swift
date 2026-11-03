@@ -162,12 +162,18 @@ struct UIDriver {
 
   /// Enabled, with its centre on screen, and hittable. Asking `isHittable` of an element with no
   /// on-screen point (a sheet still sliding in) records a test failure rather than answering
-  /// false, so the frame is checked first.
+  /// false, so the frame is checked first. Even with its frame on screen, an element
+  /// mid-transition can have no hit point yet ("Activation point invalid"). That means "not yet",
+  /// so the question is asked inside a non-strict expected failure that matches only that issue,
+  /// and the poll goes on; a real miss still fails at the step deadline.
   private static func isTappable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     guard element.exists, element.isEnabled else { return false }
     let frame = element.frame
     guard !frame.isEmpty, app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
-    return element.isHittable
+    let options = XCTExpectedFailure.Options()
+    options.isStrict = false
+    options.issueMatcher = { $0.compactDescription.contains("hittability") }
+    return XCTExpectFailure("hit point not ready yet (AUR-82)", options: options) { element.isHittable }
   }
 
   private func isBelowScreen(_ element: XCUIElement) -> Bool {
