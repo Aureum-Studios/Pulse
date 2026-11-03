@@ -13,15 +13,18 @@ final class AppSession {
   let refresh: RefreshEnvironment
   /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
   let firstRun: FirstRunComposition
-  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
-  /// yet; the reader UI should use it rather than the model methods.
+  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget, then sync (AUR-84)
+  /// so the change is pushed promptly. No screen calls it yet; the reader UI should use it rather
+  /// than the model methods.
   let libraryMutations: LibraryMutations
 
   init(backgroundRefresh: BackgroundRefreshForwarder) throws {
     sync = try SyncComposition()
     refresh = RefreshEnvironment(container: sync.modelContainer, backgroundRefresh: backgroundRefresh)
     sync.libraryChanges.connect(refresh.libraryChanges)
-    libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
+    libraryMutations = LibraryMutations(
+      context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges,
+      localChanges: SyncControllerLocalChanges(sync.controller))
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
   }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SyncAvailability
 
 /// Told after the library changed and the change was saved (AUR-55 PQ4 / r2 B4). The Today widget
 /// bridge implements it (FeedRefreshPipeline), so read, hide, mark-all-read and remote changes
@@ -48,6 +49,35 @@ public final class LibraryChangeRelay: LibraryChangeObserving, @unchecked Sendab
   }
 }
 
+/// Told after a local library change was saved, so sync captures it and pushes it promptly
+/// (AUR-84). ``LibraryMutations`` calls it once per saved change, right after
+/// ``LibraryChangeObserving/libraryDidChange()``. Synchronous on purpose: an implementation only
+/// schedules the sync and returns, so a mark never waits for iCloud (SPEC § Sync, local-first).
+@MainActor
+public protocol LocalChangesSyncing {
+  func localChangesDidOccur()
+}
+
+/// No sync (tests, previews).
+public struct NoLocalChangesSync: LocalChangesSyncing {
+  public init() {}
+  public func localChangesDidOccur() {}
+}
+
+/// The app's ``LocalChangesSyncing``: hands each saved change to the sync controller's
+/// ``SyncAvailabilityController/localChangesDidOccur()`` (capture now, push when sync can run)
+/// without waiting for it, like every other local write (`FirstRunLibrary.didChangeLibrary`).
+public struct SyncControllerLocalChanges: LocalChangesSyncing {
+  private let controller: SyncAvailabilityController
+
+  public init(_ controller: SyncAvailabilityController) { self.controller = controller }
+
+  public func localChangesDidOccur() {
+    let controller = controller
+    Task { await controller.localChangesDidOccur() }
+  }
+}
+
 public enum LibraryMutationError: Error, Equatable, Sendable {
   case feedNotFound(String)
 }
@@ -61,42 +91,60 @@ public enum LibraryMutationError: Error, Equatable, Sendable {
 public final class LibraryMutations {
   private let context: ModelContext
   private let libraryChanges: any LibraryChangeObserving
+  private let localChanges: any LocalChangesSyncing
 
-  public init(context: ModelContext, libraryChanges: any LibraryChangeObserving) {
+  public init(
+    context: ModelContext, libraryChanges: any LibraryChangeObserving, localChanges: any LocalChangesSyncing
+  ) {
     self.context = context
     self.libraryChanges = libraryChanges
+    self.localChanges = localChanges
   }
 
+  /// No-op (nothing saved, told or pushed) when the item already has that read state.
   public func setRead(_ read: Bool, itemID: String, at date: Date = .now) async throws {
-    try itemState(itemID).markRead(read, at: date)
+    let existing = try existingItemState(itemID)
+    guard (existing?.isRead ?? false) != read else { return }
+    (existing ?? insertItemState(itemID)).markRead(read, at: date)
     try await saveAndNotify()
   }
 
+  /// No-op (nothing saved, told or pushed) when the item already has that hidden state.
   public func setHidden(_ hidden: Bool, itemID: String, at date: Date = .now) async throws {
-    try itemState(itemID).markHidden(hidden, at: date)
+    let existing = try existingItemState(itemID)
+    guard (existing?.isHidden ?? false) != hidden else { return }
+    (existing ?? insertItemState(itemID)).markHidden(hidden, at: date)
     try await saveAndNotify()
   }
 
-  /// Marks everything read (the global watermark).
+  /// Marks everything read (the global watermark). No-op when the watermark is already at or
+  /// past `date` (it only moves forward).
   public func markAllRead(at date: Date = .now) async throws {
+    let current = try SyncStoreSchema.settings(in: context).globalMarkAllReadBefore
+    guard ReadState.advanced(current, to: date) != current else { return }
     try SyncStoreSchema.advanceGlobalMarkAllRead(in: context, to: date)
     try await saveAndNotify()
   }
 
   /// Marks one feed read (its watermark). Throws ``LibraryMutationError/feedNotFound(_:)``,
-  /// changing nothing, for an unknown feed.
+  /// changing nothing, for an unknown feed; no-op when the feed's watermark is already at or past
+  /// `date`.
   public func markAllRead(feedID: String, at date: Date = .now) async throws {
     var descriptor = FetchDescriptor<Feed>(predicate: #Predicate { $0.normalizedURL == feedID })
     descriptor.fetchLimit = 1
     guard let feed = try context.fetch(descriptor).first else { throw LibraryMutationError.feedNotFound(feedID) }
+    guard ReadState.advanced(feed.markAllReadBefore, to: date) != feed.markAllReadBefore else { return }
     feed.advanceMarkAllRead(to: date)
     try await saveAndNotify()
   }
 
-  private func itemState(_ itemID: String) throws -> ItemState {
+  private func existingItemState(_ itemID: String) throws -> ItemState? {
     var descriptor = FetchDescriptor<ItemState>(predicate: #Predicate { $0.itemID == itemID })
     descriptor.fetchLimit = 1
-    if let existing = try context.fetch(descriptor).first { return existing }
+    return try context.fetch(descriptor).first
+  }
+
+  private func insertItemState(_ itemID: String) -> ItemState {
     let created = ItemState(itemID: itemID)
     context.insert(created)
     return created
@@ -109,6 +157,9 @@ public final class LibraryMutations {
       context.rollback()
       throw error
     }
+    // Widget first, then sync (AUR-84): both only schedule their work, so neither delays the
+    // other, and the snapshot never waits behind an iCloud round.
     await libraryChanges.libraryDidChange()
+    localChanges.localChangesDidOccur()
   }
 }
