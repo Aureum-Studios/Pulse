@@ -141,15 +141,31 @@ struct UIDriver {
 
   /// Waits until `element` can take a tap, scrolling it up into view if it sits below the
   /// screen (a list row on a small phone), then taps it.
+  ///
+  /// On a loaded simulator `isHittable` can stay false for the whole step with the target
+  /// enabled and sitting still on screen (a settled sheet). A frame unchanged across one poll
+  /// (2 s or more) means the transition is over, so the centre is tapped by coordinate, which
+  /// asks for no hit point. A dropped tap is still caught by the step's outcome wait.
   private func tapWhenReady(_ element: XCUIElement, _ name: String, by step: Date, at site: CallSite) -> Bool {
     let app = app
     let tappable = NSPredicate { _, _ in MainActor.assumeIsolated { Self.isTappable(element, in: app) } }
+    var lastFrame: CGRect?
     while !wait(tappable, on: nil, by: min(step, deadline(2))) {
       guard Date() < step else {
         fail(element.exists ? "\(name) not enabled and hittable" : "\(name) missing", at: site)
         return false
       }
-      if isBelowScreen(element) { app.swipeUp(velocity: .slow) }
+      if isBelowScreen(element) {
+        app.swipeUp(velocity: .slow)
+        lastFrame = nil
+        continue
+      }
+      let frame = Self.onScreenFrame(element, in: app)
+      if let frame, frame == lastFrame {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        return true
+      }
+      lastFrame = frame
     }
     element.tap()
     return true
@@ -172,13 +188,19 @@ struct UIDriver {
   /// so the question is asked inside a non-strict expected failure that matches only that issue,
   /// and the poll goes on; a real miss still fails at the step deadline.
   private static func isTappable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-    guard element.exists, element.isEnabled else { return false }
-    let frame = element.frame
-    guard !frame.isEmpty, app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+    guard onScreenFrame(element, in: app) != nil else { return false }
     let options = XCTExpectedFailure.Options()
     options.isStrict = false
     options.issueMatcher = { $0.compactDescription.contains("hittability") }
     return XCTExpectFailure("hit point not ready yet (AUR-82)", options: options) { element.isHittable }
+  }
+
+  /// The frame of `element` if it exists, is enabled, and has its centre on screen.
+  private static func onScreenFrame(_ element: XCUIElement, in app: XCUIApplication) -> CGRect? {
+    guard element.exists, element.isEnabled else { return nil }
+    let frame = element.frame
+    guard !frame.isEmpty, app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+    return frame
   }
 
   private func isBelowScreen(_ element: XCUIElement) -> Bool {
