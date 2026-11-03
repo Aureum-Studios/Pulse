@@ -19,6 +19,7 @@ func eventually(
   sourceLocation: SourceLocation = #_sourceLocation,
   _ condition: @MainActor () async -> Bool
 ) async throws {
+  precondition(pollInterval > .zero, "pollInterval must be positive")
   let deadline = clock.now.advanced(by: timeout)
   while clock.now < deadline {
     if await condition() { return }
