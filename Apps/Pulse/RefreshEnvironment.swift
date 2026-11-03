@@ -94,11 +94,15 @@ final class RefreshEnvironment {
   private static func widgetHandOff(
     container: ModelContainer
   ) -> (refresh: any WidgetBridging, libraryChanges: any LibraryChangeObserving) {
-    switch FeedRefreshPipeline.appWidgetHandOff(container: container, appGroupEntitled: appGroupEntitled) {
+    switch FeedRefreshPipeline.appWidgetHandOff(
+      container: container, appGroupEntitled: appGroupEntitled, isolated: widgetIsolated)
+    {
     case .bridge(let bridge):
       return (bridge, bridge)
     case .off:
       log.info("PULSE_APP_GROUP not set; the Today widget snapshot is not written")
+    case .isolated:
+      log.info("Test or sample-data launch; the real Today widget and snapshot are left alone")
     case .misconfigured:
       // Entitled build, unreachable container: the entitlement is missing or doesn't match
       // `PulseAppGroup.identifier`. Loud in Debug; Release logs and carries on.

@@ -46,7 +46,7 @@ struct PulseApp: App {
   var body: some Scene {
     WindowGroup {
       LibraryGate(loader) { session in
-        RootView(firstRun: session.firstRun, refresh: session.refresh)
+        RootView(firstRun: session.firstRun, refresh: session.refresh, library: session.libraryMutations)
           .localOnlyNotice(session.sync.controller)
           // Every window (several on macOS) activates; SyncLifecycle runs the work once.
           .onAppear { session.sync.lifecycle.activate() }
