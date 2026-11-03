@@ -48,6 +48,8 @@
 		A48F0000000000000000B002 /* SyncStoreToday in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D002 /* SyncStoreToday */; };
 		A48F0000000000000000B003 /* TodayComposer in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D003 /* TodayComposer */; };
 		A48F0000000000000000B004 /* TodayComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F004 /* TodayComposition.swift */; };
+		A48F0000000000000000B006 /* TodayFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F006 /* TodayFixtures.swift */; };
+		A48F0000000000000000B007 /* SettingsPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = A48F0000000000000000D004 /* SettingsPresentation */; };
 		A48F0000000000000000B005 /* TodayJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48F0000000000000000F005 /* TodayJourneyTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -95,6 +97,7 @@
 		A56F0000000000000000F015 /* PulseWidgets-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-iOS.entitlements"; sourceTree = "<group>"; };
 		A56F0000000000000000F016 /* PulseWidgets-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-macOS.entitlements"; sourceTree = "<group>"; };
 		A48F0000000000000000F004 /* TodayComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayComposition.swift; sourceTree = "<group>"; };
+		A48F0000000000000000F006 /* TodayFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayFixtures.swift; sourceTree = "<group>"; };
 		A48F0000000000000000F005 /* TodayJourneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayJourneyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -121,6 +124,7 @@
 				A48F0000000000000000B001 /* TodayPresentation in Frameworks */,
 				A48F0000000000000000B002 /* SyncStoreToday in Frameworks */,
 				A48F0000000000000000B003 /* TodayComposer in Frameworks */,
+				A48F0000000000000000B007 /* SettingsPresentation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,6 +173,7 @@
 				A56F0000000000000000F001 /* WidgetArticleView.swift */,
 				A56F0000000000000000F002 /* WidgetIsolation.swift */,
 				A48F0000000000000000F004 /* TodayComposition.swift */,
+				A48F0000000000000000F006 /* TodayFixtures.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -272,6 +277,7 @@
 				A48F0000000000000000D001 /* TodayPresentation */,
 				A48F0000000000000000D002 /* SyncStoreToday */,
 				A48F0000000000000000D003 /* TodayComposer */,
+				A48F0000000000000000D004 /* SettingsPresentation */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -411,6 +417,7 @@
 				A56F0000000000000000B001 /* WidgetArticleView.swift in Sources */,
 				A56F0000000000000000B002 /* WidgetIsolation.swift in Sources */,
 				A48F0000000000000000B004 /* TodayComposition.swift in Sources */,
+				A48F0000000000000000B006 /* TodayFixtures.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -831,6 +838,10 @@
 		A48F0000000000000000D003 /* TodayComposer */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TodayComposer;
+		};
+		A48F0000000000000000D004 /* SettingsPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SettingsPresentation;
 		};
 		70F52336322A4AE1C579607C /* FeedRefreshPipeline */ = {
 			isa = XCSwiftPackageProductDependency;
