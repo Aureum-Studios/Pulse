@@ -13,6 +13,11 @@ public struct TodayView: View {
 
   private static let topID = "today.top"
 
+  /// The loading, empty and failed states fill the viewport minus this much (pt): tall enough that
+  /// a pull can start anywhere on screen, short enough that with the bottom padding the content
+  /// never outgrows the viewport and scrolls on its own.
+  private static let centeredStateHeightAllowance: Double = 40
+
   public init(model: TodayScreenModel, onAddFeeds: @escaping () -> Void) {
     self.model = model
     self.onAddFeeds = onAddFeeds
@@ -22,14 +27,14 @@ public struct TodayView: View {
     GeometryReader { geometry in
       ScrollViewReader { proxy in
         ScrollView {
-          // Tracks whether the reader is at the top (the session holds new stories otherwise).
-          Color.clear.frame(height: 1).id(Self.topID)
-            .onAppear { model.isAtTop = true }
-            .onDisappear { model.isAtTop = false }
-          screen(minHeight: max(geometry.size.height - 40, 0))
+          // Where the pill scrolls to; also the marker the pre-iOS 18 scroll-top fallback reads.
+          Color.clear.frame(height: 1).id(Self.topID).scrollTopMarker()
+          screen(minHeight: max(geometry.size.height - Self.centeredStateHeightAllowance, 0))
             .padding(.horizontal)
             .padding(.bottom)
         }
+        // Whether the reader is at the top (the session holds new stories otherwise).
+        .trackingScrollTop(of: model)
         .accessibilityIdentifier(TodayAccessibilityID.screen)
         .refreshable { await model.pullToRefresh() }
         .overlay(alignment: .top) {
@@ -136,7 +141,7 @@ struct TodayLayoutView: View {
   let columns: Int
 
   var body: some View {
-    LazyVStack(alignment: .leading, spacing: 24, pinnedViews: []) {
+    LazyVStack(alignment: .leading, spacing: 24) {
       if let hero = layout.hero {
         TodayCardView(card: hero, isHero: true)
           .accessibilityIdentifier(TodayAccessibilityID.hero)
@@ -210,6 +215,7 @@ struct TodayCardView: View {
     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     .opacity(card.isUnread ? 1 : 0.6)
     .accessibilityElement(children: .combine)
+    .accessibilityValue(TodayCopy.readState(isUnread: card.isUnread))
   }
 }
 #endif
