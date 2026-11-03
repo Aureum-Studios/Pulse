@@ -7,6 +7,9 @@ import XCTest
 /// Budgets: a plain wait gets `timeout`. A tap step (find the target, wait until it can take a
 /// tap, tap, see the outcome, maybe tap again) gets one deadline of `2 × timeout`, the same as
 /// the two waits a step had before (target exists, then outcome exists), not one per stage.
+/// A retap is a new tap, so its outcome gets a plain wait (`timeout`) from the retap: on a
+/// loaded simulator one snapshot can take most of the step, and the outcome would otherwise be
+/// checked once, with no time left, right after the second tap.
 @MainActor
 struct UIDriver {
   let app: XCUIApplication
@@ -86,8 +89,9 @@ struct UIDriver {
     guard tapWhenReady(element, name, by: step, at: site) else { return }
     let expected = NSPredicate(format: predicate)
     if wait(expected, on: outcome, by: halfway(to: step)) { return }
-    if isTappable(element) { retap(element, name, at: site) }
-    if !wait(expected, on: outcome, by: step) { fail(message, at: site) }
+    var by = step
+    if isTappable(element) { retap(element, name, at: site); by = deadline(timeout) }
+    if !wait(expected, on: outcome, by: by) { fail(message, at: site) }
   }
 
   /// Selects a toggle row (`isSelected`). Taps it, and taps again only while it is still
@@ -99,8 +103,9 @@ struct UIDriver {
     guard tapWhenReady(toggle, name, by: step, at: site) else { return }
     let selected = NSPredicate(format: "isSelected == true")
     if wait(selected, on: toggle, by: halfway(to: step)) { return }
-    if !toggle.isSelected, isTappable(toggle) { retap(toggle, name, at: site) }
-    if !wait(selected, on: toggle, by: step) { fail("\(name) not selected", at: site) }
+    var by = step
+    if !toggle.isSelected, isTappable(toggle) { retap(toggle, name, at: site); by = deadline(timeout) }
+    if !wait(selected, on: toggle, by: by) { fail("\(name) not selected", at: site) }
   }
 
   /// Gives `field` keyboard focus before typing: the keyboard can come up well after the tap
