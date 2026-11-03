@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SyncAvailability
 import Testing
 @testable import SyncStore
 
@@ -38,7 +39,7 @@ struct LibraryMutationsTests {
     container.mainContext.insert(ItemState(itemID: "b", isStarred: true, starredChangedAt: t0))
     try container.mainContext.save()
     let observer = RecordingLibraryObserver(container: container)
-    return (container, observer, LibraryMutations(context: container.mainContext, libraryChanges: observer))
+    return (container, observer, LibraryMutations(context: container.mainContext, libraryChanges: observer, localChanges: NoLocalChangesSync()))
   }
 
   private func states(_ container: ModelContainer) throws -> [String: ItemState] {
@@ -165,7 +166,8 @@ struct SyncEngineLibraryChangeTests {
     try await engineB.sync()
     let baseline = observer.notifications  // the first round applies A's feed and settings
 
-    try await LibraryMutations(context: a.mainContext, libraryChanges: LibraryChangeRelay()).setRead(true, itemID: "a", at: t0)
+    try await LibraryMutations(context: a.mainContext, libraryChanges: LibraryChangeRelay(), localChanges: NoLocalChangesSync())
+      .setRead(true, itemID: "a", at: t0)
     try await engineA.sync()
     try await engineB.sync()
 
@@ -239,5 +241,192 @@ struct SyncEngineNotificationTimingTests {
 
     #expect(report.applied > 0)
     #expect(observer.syncingAtNotification == [false])
+  }
+}
+
+// MARK: - AUR-84: every saved change also tells sync
+
+/// One ordered log for the widget-side and sync-side doubles. Each entry carries what a fresh
+/// context saw as read at that moment, so a test can tell "after the save" from "before".
+@MainActor
+final class LibraryNotificationLog {
+  enum Event: Equatable {
+    case libraryDidChange(savedReadIDs: Set<String>)
+    case localChangesDidOccur(savedReadIDs: Set<String>)
+  }
+
+  private let container: ModelContainer
+  private(set) var events: [Event] = []
+
+  init(container: ModelContainer) { self.container = container }
+
+  var savedReadIDs: Set<String> {
+    let states = (try? ModelContext(container).fetch(FetchDescriptor<ItemState>())) ?? []
+    return Set(states.filter(\.isRead).map(\.itemID))
+  }
+
+  func record(_ event: (Set<String>) -> Event) { events.append(event(savedReadIDs)) }
+}
+
+@MainActor
+final class LoggingLibraryObserver: LibraryChangeObserving {
+  private let log: LibraryNotificationLog
+  init(_ log: LibraryNotificationLog) { self.log = log }
+  func libraryDidChange() async { log.record { .libraryDidChange(savedReadIDs: $0) } }
+}
+
+@MainActor
+final class LoggingLocalChangesSync: LocalChangesSyncing {
+  private let log: LibraryNotificationLog
+  init(_ log: LibraryNotificationLog) { self.log = log }
+  func localChangesDidOccur() { log.record { .localChangesDidOccur(savedReadIDs: $0) } }
+}
+
+/// AUR-84: LibraryMutations tells sync about each saved change (so it is pushed without waiting for
+/// the next scheduled round), after telling the widget; a change that changes nothing tells nobody.
+@MainActor
+struct LibraryMutationsSyncTests {
+  private let feedURL = "https://a.example/feed"
+  private let clock = TestClock()
+  private let accounts = FakeICloudAccounts()
+
+  /// Real chain: LibraryMutations → SyncControllerLocalChanges → SyncAvailabilityController →
+  /// SyncEngine → (fake) iCloud.
+  private func syncedDevice(_ id: String) async throws -> (AvailabilityDevice, LibraryMutations) {
+    let device = try AvailabilityDevice(id, accounts: accounts, account: .available(accountID: "A"), clock: clock)
+    let feed = Feed(normalizedURL: feedURL)
+    device.context.insert(feed)
+    device.context.insert(Item(id: "a", published: clock.now, firstSeenAt: clock.now, feed: feed))
+    try device.context.save()
+    await device.controller.start()
+    let mutations = LibraryMutations(
+      context: device.context, libraryChanges: NoLibraryChangeObserver(),
+      localChanges: SyncControllerLocalChanges(device.controller))
+    return (device, mutations)
+  }
+
+  private var cloud: FakeSyncTransport { get async { await accounts.database(for: "A") } }
+
+  /// Polls (the hook only schedules the sync); a hang guard, not a latency assertion.
+  private func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
+    for _ in 0..<10_000 {
+      if try await condition() { return true }
+      try await Task.sleep(nanoseconds: 1_000_000)
+    }
+    return try await condition()
+  }
+
+  private func cloudItemStateIDs() async throws -> Set<String> {
+    Set(try await cloud.records(of: .itemState).map(\.key.id))
+  }
+
+  /// Tracer: a read reaches iCloud and another device without anyone calling sync.
+  @Test func aReadIsPushedWithoutAnExplicitSync() async throws {
+    let (_, mutations) = try await syncedDevice("phone")
+    #expect(try await cloudItemStateIDs().isEmpty)
+
+    try await mutations.setRead(true, itemID: "a", at: clock.now)
+
+    #expect(try await eventually { try await cloudItemStateIDs().contains("a") })
+    let mac = try AvailabilityDevice("mac", accounts: accounts, account: .available(accountID: "A"), clock: clock)
+    await mac.controller.start()
+    let state = try mac.context.fetch(FetchDescriptor<ItemState>()).first { $0.itemID == "a" }
+    #expect(state?.isRead == true)
+  }
+
+  @Test func hideAndMarkAllReadArePushedToo() async throws {
+    let (_, mutations) = try await syncedDevice("phone")
+
+    try await mutations.setHidden(true, itemID: "a", at: clock.now)
+    #expect(try await eventually { try await cloudItemStateIDs().contains("a") })
+
+    clock.advance()
+    let beforeGlobal = await cloud.pushedPayloads.count
+    try await mutations.markAllRead(at: clock.now)
+    #expect(try await eventually { await cloud.pushedPayloads.count > beforeGlobal })
+    #expect(!(try await cloud.records(of: .settings)).isEmpty)
+
+    clock.advance()
+    let pushesBefore = await cloud.pushedPayloads.count
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now)
+    #expect(try await eventually { await cloud.pushedPayloads.count > pushesBefore })
+    #expect(try await cloud.records(of: .feed).count == 1)
+  }
+
+  /// A change that changes nothing is not pushed, even when a round runs right after it.
+  @Test func aNoOpMutationPushesNothing() async throws {
+    let (device, mutations) = try await syncedDevice("phone")
+    try await mutations.setRead(true, itemID: "a", at: clock.now)
+    try await mutations.setHidden(true, itemID: "a", at: clock.now)
+    try await mutations.markAllRead(at: clock.now)
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now)
+    #expect(try await eventually { device.controller.pendingChangeCount == 0 && (try? device.engine.pendingChangeCount()) == 0 })
+    await device.controller.syncNow()
+    let settled = await cloud.pushedPayloads.count
+
+    clock.advance()
+    try await mutations.setRead(true, itemID: "a", at: clock.now)  // already read
+    try await mutations.setHidden(true, itemID: "a", at: clock.now)  // already hidden
+    try await mutations.setRead(false, itemID: "never-seen", at: clock.now)  // unread by default
+    try await mutations.markAllRead(at: clock.now.addingTimeInterval(-120))  // older than the watermark
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now.addingTimeInterval(-120))
+    await device.controller.syncNow()
+
+    #expect(await cloud.pushedPayloads.count == settled)
+    #expect(try device.context.fetch(FetchDescriptor<ItemState>()).map(\.itemID) == ["a"])
+  }
+
+  // MARK: Notification contract (recording doubles)
+
+  private func logged() throws -> (ModelContainer, LibraryNotificationLog, LibraryMutations) {
+    let container = try SyncStoreSchema.makeModelContainer(inMemory: true)
+    let feed = Feed(normalizedURL: feedURL)
+    container.mainContext.insert(feed)
+    container.mainContext.insert(Item(id: "a", published: clock.now, firstSeenAt: clock.now, feed: feed))
+    try container.mainContext.save()
+    let log = LibraryNotificationLog(container: container)
+    let mutations = LibraryMutations(
+      context: container.mainContext, libraryChanges: LoggingLibraryObserver(log), localChanges: LoggingLocalChangesSync(log))
+    return (container, log, mutations)
+  }
+
+  /// The defined order: save, then the widget (libraryDidChange), then sync
+  /// (localChangesDidOccur), once each per change.
+  @Test func eachChangeSavesThenTellsTheWidgetThenSync() async throws {
+    let (_, log, mutations) = try logged()
+
+    try await mutations.setRead(true, itemID: "a", at: clock.now)
+    try await mutations.setHidden(true, itemID: "b", at: clock.now)
+    try await mutations.markAllRead(at: clock.now)
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now)
+
+    let afterEachSave: Set<String> = ["a"]
+    #expect(log.events == Array(repeating: [
+      .libraryDidChange(savedReadIDs: afterEachSave), .localChangesDidOccur(savedReadIDs: afterEachSave),
+    ], count: 4).flatMap { $0 })
+  }
+
+  @Test func aNoOpTellsNobody() async throws {
+    let (_, log, mutations) = try logged()
+    try await mutations.setRead(true, itemID: "a", at: clock.now)
+    try await mutations.markAllRead(at: clock.now)
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now)
+    let before = log.events
+
+    try await mutations.setRead(true, itemID: "a", at: clock.now.addingTimeInterval(1))
+    try await mutations.setHidden(false, itemID: "a", at: clock.now)
+    try await mutations.setRead(false, itemID: "b", at: clock.now)
+    try await mutations.markAllRead(at: clock.now.addingTimeInterval(-1))
+    try await mutations.markAllRead(feedID: feedURL, at: clock.now)
+
+    #expect(log.events == before)
+  }
+
+  @Test func anUnknownFeedTellsNobody() async throws {
+    let (_, log, mutations) = try logged()
+    await #expect(throws: LibraryMutationError.feedNotFound("https://nope.example")) {
+      try await mutations.markAllRead(feedID: "https://nope.example", at: clock.now)
+    }
+    #expect(log.events.isEmpty)
   }
 }

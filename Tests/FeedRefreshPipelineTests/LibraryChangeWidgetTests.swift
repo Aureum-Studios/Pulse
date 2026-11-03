@@ -73,6 +73,13 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
   return false
 }
 
+/// Counts AUR-84 "tell sync" calls.
+@MainActor
+private final class CountingLocalChangesSync: LocalChangesSyncing {
+  private(set) var count = 0
+  func localChangesDidOccur() { count += 1 }
+}
+
 @MainActor
 struct LibraryChangeWidgetTests {
   private struct World {
@@ -82,6 +89,7 @@ struct LibraryChangeWidgetTests {
     let library: CountingLibrary
     let bridge: TodayWidgetBridge
     let mutations: LibraryMutations
+    let sync = CountingLocalChangesSync()
 
     /// `items` newest first, all in `feedID`, first seen at t0 - their index in minutes.
     @MainActor
@@ -98,7 +106,7 @@ struct LibraryChangeWidgetTests {
       library = CountingLibrary(container: container, holdFirst: holdFirst)
       bridge = TodayWidgetBridge(
         library: library, store: store ?? self.store, reloader: reloads, clock: FixedTodayClock(t0))
-      mutations = LibraryMutations(context: context, libraryChanges: bridge)
+      mutations = LibraryMutations(context: context, libraryChanges: bridge, localChanges: sync)
     }
 
     /// r3 B5: mutations schedule the widget update; this waits for it (and its thumbnails).
@@ -199,18 +207,52 @@ struct LibraryChangeWidgetTests {
     #expect(snapshot.emptyState == .allCaughtUp)
   }
 
-  /// 6. Marking an item that's already read rewrites the snapshot but doesn't reload.
-  @Test func reMarkingAReadItemRewritesWithoutReloading() async throws {
+  /// 6. A change that leaves the snapshot as it was (hiding an item that's already read, so not
+  /// shown) rewrites the snapshot but doesn't reload.
+  @Test func aChangeThatKeepsTheSnapshotRewritesWithoutReloading() async throws {
     let world = try World(items: ["a", "b"])
     try await world.mutations.setRead(true, itemID: "a", at: t0)
     await world.settle()
     #expect(world.store.writeCount == 1 && world.reloads.count == 1)
 
-    try await world.mutations.setRead(true, itemID: "a", at: t0.addingTimeInterval(1))
+    try await world.mutations.setHidden(true, itemID: "a", at: t0.addingTimeInterval(1))
     await world.settle()
 
     #expect(world.store.writeCount == 2)
     #expect(world.reloads.count == 1)
+  }
+
+  /// 6b. AUR-84: re-marking an item that's already read changes nothing, so it tells nobody: no
+  /// snapshot write, no reload, no sync.
+  @Test func reMarkingAReadItemTellsNobody() async throws {
+    let world = try World(items: ["a", "b"])
+    try await world.mutations.setRead(true, itemID: "a", at: t0)
+    await world.settle()
+    #expect(world.store.writeCount == 1 && world.reloads.count == 1 && world.sync.count == 1)
+
+    try await world.mutations.setRead(true, itemID: "a", at: t0.addingTimeInterval(1))
+    await world.settle()
+
+    #expect(world.store.writeCount == 1)
+    #expect(world.reloads.count == 1)
+    #expect(world.sync.count == 1)
+  }
+
+  /// 6c. AUR-84: with sync wired in, each mark still updates the widget right away, and tells
+  /// sync once.
+  @Test func eachMarkStillUpdatesTheWidgetAndTellsSyncOnce() async throws {
+    let world = try World(items: ["a", "b", "c"])
+    _ = try await world.bridge.update()
+
+    try await world.mutations.setRead(true, itemID: "a", at: t0)
+    #expect(try await world.snapshot().hero?.itemID == "b")
+    try await world.mutations.setHidden(true, itemID: "c", at: t0)
+    #expect(try await world.snapshot().ids == ["b"])
+    try await world.mutations.markAllRead(at: t0.addingTimeInterval(1))
+    #expect(try await world.snapshot().emptyState == .allCaughtUp)
+
+    #expect(world.sync.count == 3)
+    #expect(world.reloads.count == 4)
   }
 
   /// 7. A widget failure neither fails nor rolls back the mutation.
@@ -244,7 +286,7 @@ struct LibraryChangeWidgetTests {
       await bridge.waitUntilIdle()
       let before = try #require(try store.read()).ids
       #expect(before.count == 2)
-      let mutations = LibraryMutations(context: container.mainContext, libraryChanges: bridge)
+      let mutations = LibraryMutations(context: container.mainContext, libraryChanges: bridge, localChanges: NoLocalChangesSync())
 
       async let refreshed = coordinator.refresh(.pullToRefresh)
       async let marked: Void = mutations.setRead(true, itemID: before[0], at: t0)
