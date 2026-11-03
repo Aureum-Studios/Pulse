@@ -5,7 +5,7 @@ import SyncStore
 
 /// ``ReaderLibrary`` over SyncStore's SwiftData models (AUR-50): the reader's article snapshot,
 /// Star / Save for Later and `Settings.textSize`. Each write saves at once. Read state is not
-/// here; it goes through ``ReaderReadStateWriting`` (LibraryMutations, AUR-55).
+/// here; it goes through ``LibraryMutationsReadState`` (LibraryMutations, AUR-55).
 @MainActor
 public final class SyncStoreReaderLibrary: ReaderLibrary {
   private let context: ModelContext
@@ -54,23 +54,22 @@ public final class SyncStoreReaderLibrary: ReaderLibrary {
   }
 }
 
-/// TODO(AUR-55): delete once `LibraryMutations` is on main and the app passes it instead
-/// (`extension LibraryMutations: ReaderReadStateWriting {}` — its `setRead(_:itemID:at:)` already
-/// matches). Until then this is the reader's only read/unread write: the same model change
-/// (`ItemState.markRead`) and save, minus the widget notification LibraryMutations adds.
+/// The reader's read / unread write (``ReaderReadStateWriting``): `LibraryMutations.setRead`
+/// (AUR-55, the app's one read-state path: saves, then tells the Today widget), then the same
+/// sync nudge as the reader's other writes. Nothing else here touches read state.
 @MainActor
-public final class InterimReadStateWriter: ReaderReadStateWriting {
-  private let context: ModelContext
+public final class LibraryMutationsReadState: ReaderReadStateWriting {
+  private let mutations: LibraryMutations
   private let didChangeLibrary: @MainActor () -> Void
 
-  public init(context: ModelContext, didChangeLibrary: @escaping @MainActor () -> Void = {}) {
-    self.context = context
+  /// - Parameter didChangeLibrary: Called after each saved change (the app nudges sync).
+  public init(_ mutations: LibraryMutations, didChangeLibrary: @escaping @MainActor () -> Void = {}) {
+    self.mutations = mutations
     self.didChangeLibrary = didChangeLibrary
   }
 
   public func setRead(_ read: Bool, itemID: String, at date: Date) async throws {
-    try SavedQueries.stateForWriting(itemID, in: context).markRead(read, at: date)
-    try SavedQueries.save(context)
+    try await mutations.setRead(read, itemID: itemID, at: date)
     didChangeLibrary()
   }
 }
