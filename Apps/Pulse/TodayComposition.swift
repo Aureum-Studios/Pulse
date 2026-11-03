@@ -8,6 +8,7 @@ import SwiftUI
 import SyncStoreToday
 import TodayComposer
 import TodayPresentation
+import os
 
 /// Today screen wiring (AUR-48). Wiring only: the screen's rules live in `TodayScreenModel`
 /// (TodayPresentation), the layout in `TodayComposer`, and the library read in
@@ -32,7 +33,10 @@ final class TodayEnvironment {
 
   init(sync: SyncComposition, coordinator: RefreshCoordinator) {
     library = SyncStoreTodayLibrary(modelContainer: sync.modelContainer)
-    refresh = { _ = await coordinator.refresh(.pullToRefresh) }
+    refresh = {
+      let report = await coordinator.refresh(.pullToRefresh)
+      Self.log(report)
+    }
     addFeedsActions = {
       let library = FirstRunComposition.library(sync: sync, refresh: coordinator)
       #if DEBUG
@@ -45,6 +49,22 @@ final class TodayEnvironment {
     #if DEBUG
       applyFixture(ProcessInfo.processInfo.arguments)
     #endif
+  }
+
+  nonisolated private static let log = Logger(subsystem: "studios.aureum.pulse", category: "Today")
+
+  /// What a pull did. Today has no failure note yet (FeedHealth's banner shows feed failures).
+  nonisolated private static func log(_ report: RefreshReport) {
+    let failed = report.failed.count
+    if report.wasCancelled || failed > 0 {
+      log.error(
+        "Today pull-to-refresh: wasCancelled=\(report.wasCancelled, privacy: .public) failed=\(failed, privacy: .public) succeeded=\(report.succeeded.count, privacy: .public) skippedForBackoff=\(report.skippedForBackoff.count, privacy: .public)"
+      )
+    } else {
+      log.info(
+        "Today pull-to-refresh: wasCancelled=false failed=0 succeeded=\(report.succeeded.count, privacy: .public) skippedForBackoff=\(report.skippedForBackoff.count, privacy: .public)"
+      )
+    }
   }
 
   func makeModel() -> TodayScreenModel {

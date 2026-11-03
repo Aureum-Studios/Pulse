@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import TodayComposer
 
+#if canImport(os)
+  import os
+#endif
+
 /// The Today screen (AUR-48): reads the library through ``TodayLibraryProviding`` (SyncStore in the
 /// app, the same reader as the widget, AUR-55), composes it with ``TodayComposer`` and keeps it in a
 /// ``TodayScrollSession``, so the screen renders `session.displayed` and new stories wait behind the
@@ -84,6 +88,7 @@ public final class TodayScreenModel {
     do {
       inputs = try await library.todayInputs(now: now)
     } catch {
+      Self.logReadFailure(error, generation: current, newest: generation)
       // Keep whatever is on screen; with nothing yet, offer Try Again.
       if current == generation { lastReadFailed = true }
       return
@@ -108,5 +113,18 @@ public final class TodayScreenModel {
   /// The user tapped the pill; the view scrolls to the top.
   public func showNewStories() {
     session?.acceptNewStories()
+  }
+
+  #if canImport(os)
+    nonisolated private static let log = Logger(subsystem: "studios.aureum.pulse", category: "Today")
+  #endif
+
+  /// Read failures are logged (the screen keeps what it shows, or offers Try Again).
+  nonisolated private static func logReadFailure(_ error: any Error, generation: Int, newest: Int) {
+    #if canImport(os)
+      log.error(
+        "Today read \(generation, privacy: .public) of \(newest, privacy: .public) failed: \(String(describing: error), privacy: .public)"
+      )
+    #endif
   }
 }
