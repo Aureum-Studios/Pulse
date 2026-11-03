@@ -13,6 +13,7 @@ struct TodayCopyTests {
       TodayCopy.loadingTitle, TodayCopy.refreshHint, TodayCopy.addFeeds, TodayCopy.failedTitle,
       TodayCopy.failedMessage, TodayCopy.tryAgain, TodayCopy.refresh, TodayCopy.newStories(2),
       TodayCopy.moreInSection(4), TodayCopy.untitled, TodayCopy.sectionTitle(.unfiled),
+      TodayCopy.readState(isUnread: true), TodayCopy.readState(isUnread: false),
     ]
   }
 
@@ -31,6 +32,12 @@ struct TodayCopyTests {
     #else
     #expect(TodayCopy.refreshHint.lowercased().contains("pull down"))
     #endif
+  }
+
+  /// VoiceOver hears read vs unread (the dot and the dimming are visual only).
+  @Test func cardsSayWhetherTheyAreRead() {
+    #expect(TodayCopy.readState(isUnread: true) == "Unread")
+    #expect(TodayCopy.readState(isUnread: false) == "Read")
   }
 
   @Test func sectionTitlesNameTheirBucketAndFolder() {
