@@ -1,4 +1,5 @@
 import Observation
+import PulseDeepLink
 
 /// Per-window shell state (AUR-47): one stack per tab, read by both layouts, so switching between
 /// the tab bar and the sidebar (iPad Split View / Stage Manager) keeps where the user was.
@@ -16,6 +17,10 @@ public final class ShellNavigation {
   private let tabs: [ShellTab]
   private var currentTab: ShellTab
   private var stacks: [ShellTab: [ShellDestination]] = [:]
+
+  /// The article a deep link (a Today widget tap, AUR-56) asked to open, shown over the shell until
+  /// dismissed. See `ShellNavigation+DeepLink.swift`.
+  public internal(set) var openedArticle: ArticleDeepLink?
 
   /// A `selection` outside the platform's areas starts on Today.
   public init(selection: ShellDestination = .today, platform: ShellPlatform) {

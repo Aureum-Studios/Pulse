@@ -26,6 +26,9 @@ public enum AppWidgetHandOff {
   case bridge(TodayWidgetBridge)
   /// Built as entitled but the app-group container is unreachable.
   case misconfigured
+  /// A UI-test / sample-data run (``WidgetSnapshotIsolation``, AUR-56): no snapshot is written and
+  /// the real widget is never reloaded.
+  case isolated
 }
 
 extension FeedRefreshPipeline {
@@ -48,21 +51,23 @@ extension FeedRefreshPipeline {
   /// The app's widget hand-off. `appGroupEntitled` is the app's build-time answer (the
   /// `PULSE_APP_GROUP` compilation condition): on macOS `containerURL` returns a URL even without
   /// the entitlement, so reachability alone can't decide. `appGroupStore` is only called when
-  /// entitled. The bridge writes to the app group (``PulseAppGroup/identifier``, the same ID on iOS
+  /// entitled and not `isolated` (``WidgetSnapshotIsolation``). The bridge writes to the app group (``PulseAppGroup/identifier``, the same ID on iOS
   /// and macOS), downloads thumbnails into its `Thumbnails/` folder, and reloads via `WidgetCenter`.
   public static func appWidgetHandOff(
     container: ModelContainer,
     appGroupEntitled: Bool,
+    isolated: Bool = false,
     appGroupStore: () -> (any WidgetSnapshotStoring)? = { FileWidgetSnapshotStore.appGroup() }
   ) -> AppWidgetHandOff {
     var store: (any WidgetSnapshotStoring)?
-    let gate = WidgetBridgeGate.resolve(appGroupEntitled: appGroupEntitled) {
+    let gate = WidgetBridgeGate.resolve(appGroupEntitled: appGroupEntitled, isolated: isolated) {
       store = appGroupStore()
       return store != nil
     }
     switch gate {
     case .off: return .off
     case .misconfigured: return .misconfigured
+    case .isolated: return .isolated
     case .bridge:
       guard let store else { return .misconfigured }
       return .bridge(
