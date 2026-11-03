@@ -13,14 +13,15 @@ struct SyncStoreReaderTests {
     let container: ModelContainer
     let context: ModelContext
     let library: SyncStoreReaderLibrary
-    let readState: InterimReadStateWriter
+    let readState: LibraryMutationsReadState
+    let widget = ChangeCount()
     let feed: Feed
 
     init() throws {
       container = try SyncStoreSchema.makeModelContainer(inMemory: true)
       context = ModelContext(container)
       library = SyncStoreReaderLibrary(context: context)
-      readState = InterimReadStateWriter(context: context)
+      readState = LibraryMutationsReadState(LibraryMutations(context: context, libraryChanges: widget))
       feed = Feed(normalizedURL: "https://example.com/feed", title: "Example", customTitle: nil)
       context.insert(feed)
       for id in ["a", "b", "c"] {
@@ -34,6 +35,12 @@ struct SyncStoreReaderTests {
 
     /// A fresh context on the same store: proves the write was saved, not just staged.
     func reopened() -> SyncStoreReaderLibrary { SyncStoreReaderLibrary(context: ModelContext(container)) }
+  }
+
+  /// Counts `LibraryMutations`' change notifications (the Today widget's hook).
+  actor ChangeCount: LibraryChangeObserving {
+    var value = 0
+    func libraryDidChange() { value += 1 }
   }
 
   let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -90,12 +97,14 @@ struct SyncStoreReaderTests {
     #expect(try f.library.article(id: "a")?.isRead == true)
   }
 
-  @Test func interimReadStateWriterSavesReadAndUnread() async throws {
+  @Test func readAndUnreadAreSavedThroughLibraryMutations() async throws {
     let f = try Fixture()
     try await f.readState.setRead(true, itemID: "a", at: t0)
     #expect(try f.reopened().article(id: "a")?.isRead == true)
     try await f.readState.setRead(false, itemID: "a", at: t0.addingTimeInterval(1))
     #expect(try f.reopened().article(id: "a")?.isRead == false)
+    // LibraryMutations told its observer (the Today widget) after each save.
+    #expect(await f.widget.value == 2)
   }
 
   @Test func everySavedWriteTellsTheApp() async throws {
@@ -103,7 +112,9 @@ struct SyncStoreReaderTests {
     @MainActor final class Counter { var value = 0 }
     let changes = Counter()
     let library = SyncStoreReaderLibrary(context: f.context, didChangeLibrary: { changes.value += 1 })
-    let readState = InterimReadStateWriter(context: f.context, didChangeLibrary: { changes.value += 1 })
+    let readState = LibraryMutationsReadState(
+      LibraryMutations(context: f.context, libraryChanges: NoLibraryChangeObserver()),
+      didChangeLibrary: { changes.value += 1 })
     try library.setStarred(true, itemID: "a", at: t0)
     try library.setSavedForLater(true, itemID: "a", at: t0)
     try library.setTextSize(1.2)

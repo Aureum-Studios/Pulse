@@ -10,17 +10,16 @@ import SyncStoreReader
 @MainActor
 final class ReaderComposition {
   let library: SyncStoreReaderLibrary
-  /// Read / unread. TODO(AUR-55): pass `LibraryMutations` here (it conforms as-is) and delete
-  /// `InterimReadStateWriter`.
+  /// Read / unread, through the app's one `LibraryMutations` (AUR-55).
   let readState: any ReaderReadStateWriting
 
-  init(sync: SyncComposition) {
+  init(sync: SyncComposition, libraryMutations: LibraryMutations) {
     let controller = sync.controller
     let context = sync.modelContainer.mainContext
     // Fire-and-forget, like every other local write: the reader never waits for an iCloud round.
     let didChange: @MainActor () -> Void = { Task { await controller.localChangesDidOccur() } }
     library = SyncStoreReaderLibrary(context: context, didChangeLibrary: didChange)
-    readState = InterimReadStateWriter(context: context, didChangeLibrary: didChange)
+    readState = LibraryMutationsReadState(libraryMutations, didChangeLibrary: didChange)
     #if DEBUG
       Self.applyLaunchArguments(ProcessInfo.processInfo.arguments, context: context)
     #endif

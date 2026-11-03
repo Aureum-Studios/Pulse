@@ -13,8 +13,8 @@ final class AppSession {
   let refresh: RefreshEnvironment
   /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
   let firstRun: FirstRunComposition
-  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
-  /// yet; the reader UI should use it rather than the model methods.
+  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. The reader's
+  /// read / unread goes through it (AUR-50).
   let libraryMutations: LibraryMutations
   /// The Today screen (AUR-48): library reader, pull-to-refresh, first-run loading, Add Feeds.
   let today: TodayEnvironment
@@ -29,7 +29,7 @@ final class AppSession {
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     // Before first run: a debug fixture seed must not count as a subscription.
-    reader = ReaderComposition(sync: sync)
+    reader = ReaderComposition(sync: sync, libraryMutations: libraryMutations)
     today = TodayEnvironment(sync: sync, coordinator: refresh.coordinator)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator, todayActivity: today.libraryAdditionsRefresh)
   }
