@@ -45,12 +45,12 @@ final class FakeTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
 /// A library whose reads wait until the test releases them, in any order (stale-read tests).
 final class GatedTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
   private let lock = NSLock()
-  private var waiting: [CheckedContinuation<TodayInputs, Never>] = []
+  private var waiting: [CheckedContinuation<TodayInputs, any Error>] = []
 
   var waitingCount: Int { lock.withLock { waiting.count } }
 
   func todayInputs(now: Date) async throws -> TodayInputs {
-    await withCheckedContinuation { continuation in
+    try await withCheckedThrowingContinuation { continuation in
       lock.withLock { waiting.append(continuation) }
     }
   }
@@ -59,6 +59,12 @@ final class GatedTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
   func release(_ index: Int, with inputs: TodayInputs) {
     let continuation = lock.withLock { waiting.remove(at: index) }
     continuation.resume(returning: inputs)
+  }
+
+  /// Fails the read that started `index`-th among those still waiting.
+  func fail(_ index: Int) {
+    let continuation = lock.withLock { waiting.remove(at: index) }
+    continuation.resume(throwing: LibraryReadFailed())
   }
 }
 

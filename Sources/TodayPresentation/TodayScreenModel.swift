@@ -37,7 +37,10 @@ public final class TodayScreenModel {
   @ObservationIgnored private let clock: any TodayClock
   @ObservationIgnored private let calendar: Calendar
   @ObservationIgnored private let refresh: @MainActor () async -> Void
+  /// Bumped by every read; each read keeps the value it started with.
   @ObservationIgnored private var generation = 0
+  /// The generation of the read whose result is on screen (0: none yet).
+  @ObservationIgnored private var appliedGeneration = 0
   public let firstRunRefresh: TodayRefreshActivity
 
   /// - Parameters:
@@ -69,7 +72,9 @@ public final class TodayScreenModel {
   /// The pill: stories that arrived while the reader was scrolled down.
   public var newStories: TodayNewStoriesAffordance? { session?.newStories }
 
-  /// Reads the library and composes Today again. A read that finishes after a newer one is dropped.
+  /// Reads the library and composes Today again. A read older than the one on screen is dropped;
+  /// an older read still applies when no newer one has (e.g. the newer one failed). A failure shows
+  /// only for the newest read, and only while nothing is on screen yet.
   public func reload() async {
     generation += 1
     let current = generation
@@ -82,7 +87,8 @@ public final class TodayScreenModel {
       if current == generation { lastReadFailed = true }
       return
     }
-    guard current == generation else { return }
+    guard current > appliedGeneration else { return }
+    appliedGeneration = current
     lastReadFailed = false
     let layout = TodayComposer.compose(inputs.library, settings: inputs.settings, now: now, calendar: calendar)
     if session == nil {

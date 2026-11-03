@@ -86,6 +86,10 @@ struct TodayScreenModelTests {
     #expect(Set(contents.map(\.title)).count == 3)
     #expect(Set(contents.map(\.message)).count == 3)
     #expect(contents.allSatisfy { !$0.title.isEmpty && !$0.message.isEmpty })
+    for content in contents {
+      #expect(content.title == TodayCopy.emptyTitle(content.kind))
+      #expect(content.message == TodayCopy.emptyMessage(content.kind))
+    }
   }
 
   // MARK: First-run refresh (AUR-74): loading, not empty, while it runs
@@ -213,6 +217,14 @@ struct TodayScreenModelTests {
     #expect(model.content == .layout(composed(library.inputs, at: clock.now)))
   }
 
+  @Test func scrolledAwayTwiceStillHoldsTheNewStories() async {
+    // The scroll tracker may report "not at top" again while the reader keeps scrolling.
+    let (model, _, _) = await scrolledModelWithNewStory()
+    model.isAtTop = false
+    #expect(model.newStories?.itemIDs == ["new"])
+    #expect(model.content == .layout(composed(Fixture.stories)))
+  }
+
   @Test func returningToTheTopShowsTheNewStories() async {
     let (model, library, clock) = await scrolledModelWithNewStory()
     model.isAtTop = true
@@ -259,6 +271,60 @@ struct TodayScreenModelTests {
     library.release(1, with: Fixture.stories)
     await newer.value
     library.release(0, with: Fixture.noFeeds)
+    await older.value
+
+    #expect(model.content == .layout(composed(Fixture.stories)))
+  }
+
+  @Test func anOlderReadThatFailsWhileANewerOneIsPendingKeepsLoading() async {
+    let library = GatedTodayLibrary()
+    let model = makeModel(library)
+    let older = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 1 }
+    let newer = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 2 }
+
+    library.fail(0)
+    await older.value
+    #expect(model.content == .loading)
+
+    library.release(0, with: Fixture.stories)
+    await newer.value
+    #expect(model.content == .layout(composed(Fixture.stories)))
+  }
+
+  @Test func anOlderSuccessfulReadStillShowsWhenTheNewerOneFails() async {
+    // First load: the newer read fails, the older one brought the library. Show it, not `.failed`.
+    let library = GatedTodayLibrary()
+    let model = makeModel(library)
+    let older = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 1 }
+    let newer = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 2 }
+
+    library.fail(1)
+    await newer.value
+    library.release(0, with: Fixture.stories)
+    await older.value
+
+    #expect(model.content == .layout(composed(Fixture.stories)))
+  }
+
+  @Test func anOlderReadNeverReplacesANewerOneThatAlreadyApplied() async {
+    let library = GatedTodayLibrary()
+    let model = makeModel(library)
+    let older = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 1 }
+    let newer = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 2 }
+    let newest = Task { await model.reload() }
+    await waitUntil { library.waitingCount == 3 }
+
+    library.release(1, with: Fixture.stories)  // the middle read applies first
+    await newer.value
+    library.fail(1)  // the newest read fails
+    await newest.value
+    library.release(0, with: Fixture.noFeeds)  // the oldest read is older than what applied
     await older.value
 
     #expect(model.content == .layout(composed(Fixture.stories)))
