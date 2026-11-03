@@ -12,6 +12,10 @@ public enum TodayAccessibilityID {
   public static let failed = "today.failed"
   public static let tryAgain = "today.failed.tryAgain"
   public static let refresh = "today.refresh"
+  /// The failed-refresh banner (PQ2), its message and its Try Again.
+  public static let refreshFailed = "today.refreshFailed"
+  public static let refreshFailedMessage = "today.refreshFailed.message"
+  public static let refreshFailedTryAgain = "today.refreshFailed.tryAgain"
 
   public static func empty(_ kind: TodayEmptyState) -> String {
     switch kind {

@@ -92,7 +92,7 @@ struct TodayStringCatalogTests {
   @Test func everyCountedTodayStringHasPluralVariations() throws {
     let catalog = try Self.catalogKeys()
     let counted = try Self.sourceKeys().filter { $0.value.contains("%lld") }
-    #expect(Set(counted.keys) == ["today.newStories", "today.section.more"])
+    #expect(Set(counted.keys) == ["today.newStories", "today.section.more", "today.refreshFailed.some"])
     for key in counted.keys.sorted() {
       let plural = catalog[key]?.plural ?? [:]
       #expect(plural["one"] != nil && plural["other"] != nil, "\(key)")
@@ -105,5 +105,7 @@ struct TodayStringCatalogTests {
     #expect(try Self.englishPlural("today.newStories", 3) == "3 new stories")
     #expect(try Self.englishPlural("today.section.more", 1) == "+1 more in Following")
     #expect(try Self.englishPlural("today.section.more", 4) == "+4 more in Following")
+    #expect(try Self.englishPlural("today.refreshFailed.some", 1) == "1 feed couldn’t refresh. Try again in a moment.")
+    #expect(try Self.englishPlural("today.refreshFailed.some", 2) == "2 feeds couldn’t refresh. Try again in a moment.")
   }
 }

@@ -4,8 +4,8 @@ import TodayComposer
 
 /// The Today screen (AUR-48): hero, then each section's cards in an adaptive grid (one column on
 /// iPhone and narrow windows, more as the window widens), the new-stories pill, pull-to-refresh
-/// (iOS/iPadOS) or Refresh / ⌘R (macOS), and the loading, empty and failed states. Every state
-/// sits in the scroll view, so pulling down works from any of them.
+/// (iOS/iPadOS) or Refresh / ⌘R (macOS), the failed-refresh banner, and the loading, empty and
+/// failed states. Every state sits in the scroll view, so pulling down works from any of them.
 public struct TodayView: View {
   private let model: TodayScreenModel
   private let onAddFeeds: () -> Void
@@ -54,6 +54,16 @@ public struct TodayView: View {
           }
         }
         .animation(.default, value: model.newStories)
+        // The failed-refresh banner sits above the scroll view, so it stays put while scrolling.
+        .safeAreaInset(edge: .top, spacing: 0) {
+          if let problem = model.refreshProblem {
+            TodayRefreshBanner(problem: problem) {
+              Task { await model.retryRefresh() }
+            }
+            .transition(.move(edge: .top).combined(with: .opacity))
+          }
+        }
+        .animation(.default, value: model.refreshProblem)
       }
       .onAppear { width = geometry.size.width }
       .onChange(of: geometry.size.width) { _, newWidth in width = newWidth }

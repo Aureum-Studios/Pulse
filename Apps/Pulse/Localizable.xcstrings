@@ -301,6 +301,42 @@
         }
       }
     },
+    "settings.today.section" : {
+      "comment" : "Settings: header of the Today section",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        }
+      }
+    },
+    "settings.today.unreadOnly" : {
+      "comment" : "Settings → Today: toggle; off also shows stories already read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show only unread"
+          }
+        }
+      }
+    },
+    "settings.today.unreadOnly.footer" : {
+      "comment" : "Settings → Today: footer under the unread-only toggle",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off to also see stories you’ve already read on Today."
+          }
+        }
+      }
+    },
     "today.card.read" : {
       "comment" : "Today card, VoiceOver value: story already read",
       "extractionState" : "manual",
@@ -525,6 +561,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh"
+          }
+        }
+      }
+    },
+    "today.refreshFailed.all" : {
+      "comment" : "Today banner: a pull-to-refresh where every feed failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t refresh your feeds. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "today.refreshFailed.some" : {
+      "comment" : "Today banner: a pull-to-refresh where some feeds failed; the number of failed feeds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld feed couldn’t refresh. Try again in a moment."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld feeds couldn’t refresh. Try again in a moment."
+                }
+              }
+            }
           }
         }
       }
