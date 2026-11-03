@@ -119,16 +119,16 @@ final class FeedManagementJourneyTests: XCTestCase {
     // New folder, then rename it.
     tap(ID.manageNewFolder, until: ID.folderNameField)
     type("Reading", into: ID.folderNameField)
-    tap(ID.folderNameSave)
-    assertShows(ID.folderRow("Reading"))
+    // On a loaded simulator a tap right after typing is sometimes dropped; Save closes the sheet,
+    // so retrying until the row shows can't save twice.
+    tap(ID.folderNameSave, until: ID.folderRow("Reading"))
     tap(ID.folderRename("Reading"), until: ID.folderNameField)
     let field = element(ID.folderNameField)
     field.tap()
     dismissKeyboardIntro()
     field.clearText()
     field.typeText("Later")
-    tap(ID.folderNameSave)
-    assertShows(ID.folderRow("Later"))
+    tap(ID.folderNameSave, until: ID.folderRow("Later"))
     XCTAssertFalse(element(ID.folderRow("Reading")).exists)
 
     // Deleting a folder keeps its feeds.
