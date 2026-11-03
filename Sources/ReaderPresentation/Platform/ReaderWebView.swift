@@ -173,6 +173,23 @@ extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool { true }
+
+  /// iOS 26's navigation controllers pop on a horizontal swipe anywhere in the content
+  /// (`interactiveContentPopGestureRecognizer`), which takes a right swipe (previous) away from the
+  /// reader and cancels its pan. In the reader that swipe pages; the content pop waits for the
+  /// pan to fail, so it never wins there. The edge swipe (`interactivePopGestureRecognizer`) still
+  /// goes back.
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard #available(iOS 26.0, *), let view = gestureRecognizer.view else { return false }
+      let navigation = sequence(first: view as UIResponder, next: \.next)
+        .lazy.compactMap { $0 as? UINavigationController }.first
+      return navigation.map { otherGestureRecognizer === $0.interactiveContentPopGestureRecognizer } ?? false
+    }
+  }
 }
 #endif
 
