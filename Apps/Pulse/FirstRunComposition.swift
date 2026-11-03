@@ -58,7 +58,22 @@ final class FirstRunComposition {
     }
   }
 
-  static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {
+  /// The onboarding ways in over a fresh library writer, and `finish`, which refreshes the feeds
+  /// they added (like first run's dismissal). Today's Add Feeds hosts them (AUR-48) until the in-app
+  /// Add Feed flow (AUR-51). Debug builds honor `-PulseOnboardingStub` here too.
+  static func addFeedsActions(
+    sync: SyncComposition, refresh: RefreshCoordinator, arguments: [String]
+  ) -> (OnboardingActions, finish: @MainActor () async -> Void) {
+    let library = library(sync: sync, refresh: refresh)
+    #if DEBUG
+      let actions = stubActions(arguments: arguments) ?? libraryActions(library)
+    #else
+      let actions = libraryActions(library)
+    #endif
+    return (actions, { await library.onboardingDidFinish() })
+  }
+
+  private static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {
     let controller = sync.controller
     return FirstRunLibrary(
       context: sync.modelContainer.mainContext,
@@ -69,7 +84,7 @@ final class FirstRunComposition {
       didChangeLibrary: { Task { await controller.localChangesDidOccur() } })
   }
 
-  static func libraryActions(_ library: FirstRunLibrary) -> OnboardingActions {
+  private static func libraryActions(_ library: FirstRunLibrary) -> OnboardingActions {
     OnboardingActions(
       loadStarterCatalog: { try await BundledStarterCatalogProvider().loadCatalog() },
       subscribe: { try await library.subscribe($0) },
@@ -100,7 +115,7 @@ private final class TaskSlot {
       return stubActions(arguments: arguments) ?? actions
     }
 
-    static func stubActions(arguments: [String]) -> OnboardingActions? {
+    private static func stubActions(arguments: [String]) -> OnboardingActions? {
       guard let index = arguments.firstIndex(of: stubArgument), index + 1 < arguments.count else { return nil }
       let succeed: Bool
       switch arguments[index + 1] {

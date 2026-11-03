@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import Onboarding
-import OnboardingLibrary
 import RefreshCoordinator
 import SwiftData
 import SwiftUI
@@ -38,16 +37,11 @@ final class TodayEnvironment {
       Self.log(report)
     }
     addFeedsActions = {
-      let library = FirstRunComposition.library(sync: sync, refresh: coordinator)
-      #if DEBUG
-        if let stub = FirstRunComposition.stubActions(arguments: ProcessInfo.processInfo.arguments) {
-          return (stub, { await library.onboardingDidFinish() })
-        }
-      #endif
-      return (FirstRunComposition.libraryActions(library), { await library.onboardingDidFinish() })
+      FirstRunComposition.addFeedsActions(sync: sync, refresh: coordinator, arguments: ProcessInfo.processInfo.arguments)
     }
     #if DEBUG
-      applyFixture(ProcessInfo.processInfo.arguments)
+      fixture = TodayFixture.make(
+        arguments: ProcessInfo.processInfo.arguments, libraryAdditionsRefresh: libraryAdditionsRefresh)
     #endif
   }
 
@@ -68,7 +62,15 @@ final class TodayEnvironment {
   }
 
   func makeModel() -> TodayScreenModel {
-    TodayScreenModel(library: fixture ?? library, libraryAdditionsRefresh: libraryAdditionsRefresh, refresh: fixtureRefresh ?? refresh)
+    #if DEBUG
+      if let fixture {
+        let model = TodayScreenModel(
+          library: fixture.library, libraryAdditionsRefresh: libraryAdditionsRefresh, refresh: fixture.refresh)
+        fixture.attach(model)
+        return model
+      }
+    #endif
+    return TodayScreenModel(library: library, libraryAdditionsRefresh: libraryAdditionsRefresh, refresh: refresh)
   }
 
   func makeAddFeeds() -> TodayAddFeeds {
@@ -82,11 +84,8 @@ final class TodayEnvironment {
   }
 
   #if DEBUG
-    private var fixture: (any TodayLibraryProviding)?
-    private var fixtureRefresh: (@MainActor () async -> Void)?
-  #else
-    private var fixture: (any TodayLibraryProviding)? { nil }
-    private var fixtureRefresh: (@MainActor () async -> Void)? { nil }
+    /// `-PulseTodayFixture` (TodayFixtures.swift): an in-memory library instead of the store.
+    private var fixture: TodayFixture?
   #endif
 }
 
@@ -154,82 +153,3 @@ struct TodayScreen: View {
     Task { await model.reload() }
   }
 }
-
-#if DEBUG
-  // Debug-only launch argument (UI tests, QA). Release builds don't read it.
-  extension TodayEnvironment {
-    /// `noFeeds` / `stories` / `loading`: Today reads an in-memory library instead of the store
-    /// (nothing is written). Pull-to-refresh "fetches" the fixture stories. `loading` also holds
-    /// the first-run refresh running for a few seconds, over a library with nothing in it yet.
-    static let fixtureArgument = "-PulseTodayFixture"
-
-    fileprivate func applyFixture(_ arguments: [String]) {
-      guard let index = arguments.firstIndex(of: Self.fixtureArgument), index + 1 < arguments.count else { return }
-      let fixture: FixtureTodayLibrary
-      switch arguments[index + 1] {
-      case "noFeeds": fixture = FixtureTodayLibrary(.noFeeds)
-      case "stories": fixture = FixtureTodayLibrary(.stories)
-      case "loading":
-        // Held until the first pull, like a first-run refresh still fetching.
-        fixture = FixtureTodayLibrary(.noItems)
-        let pulled = FixturePull()
-        libraryAdditionsRefresh.track { await pulled.wait() }
-        self.fixture = fixture
-        fixtureRefresh = {
-          fixture.content = .stories
-          pulled.open()
-        }
-        return
-      default: return
-      }
-      self.fixture = fixture
-      fixtureRefresh = { fixture.content = .stories }
-    }
-  }
-
-  /// Resumes the fixture's held "first-run refresh" on the first pull.
-  @MainActor
-  private final class FixturePull {
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var isOpen = false
-    func wait() async {
-      if isOpen { return }
-      await withCheckedContinuation { continuation = $0 }
-    }
-    func open() {
-      isOpen = true
-      continuation?.resume()
-      continuation = nil
-    }
-  }
-
-  /// In-memory Today library for the fixture launch argument.
-  final class FixtureTodayLibrary: TodayLibraryProviding, @unchecked Sendable {
-    enum Content { case noFeeds, noItems, stories }
-    private let lock = NSLock()
-    private var _content: Content
-    init(_ content: Content) { _content = content }
-
-    var content: Content {
-      get { lock.withLock { _content } }
-      set { lock.withLock { _content = newValue } }
-    }
-
-    func todayInputs(now: Date) async throws -> TodayInputs {
-      let feed = TodayFeed(id: "https://fixture.example/feed", title: "Pulse Fixture")
-      switch content {
-      case .noFeeds: return TodayInputs()
-      case .noItems: return TodayInputs(library: TodayLibrarySnapshot(feeds: [feed]))
-      case .stories:
-        let items = (0..<6).map { index in
-          let date = now.addingTimeInterval(Double(-index) * 25 * 60 - 60)
-          return TodayItem(
-            id: "fixture-\(index)", feedID: feed.id, title: "Fixture story \(index)",
-            summary: "A story from the Today fixture.", published: date, firstSeenAt: date,
-            imageURL: nil, isUnread: true)
-        }
-        return TodayInputs(library: TodayLibrarySnapshot(feeds: [feed], items: items))
-      }
-    }
-  }
-#endif
