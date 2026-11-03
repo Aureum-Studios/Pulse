@@ -15,8 +15,9 @@ import TodayPresentation
 ///
 /// - Pull-to-refresh (and the Mac's Refresh / ⌘R) runs one `.pullToRefresh` pass on the app's
 ///   single `RefreshCoordinator`, then reads Today again.
-/// - `firstRunRefresh` is the first-run refresh (AUR-74, started by `FirstRunComposition`): while
-///   it runs and Today has nothing yet, Today shows its loading state instead of an empty one.
+/// - `libraryAdditionsRefresh` tracks the refresh of feeds just added: the first-run refresh (AUR-74,
+///   started by `FirstRunComposition`) and the one after Add Feeds closes. While one runs and Today
+///   has nothing yet, Today shows its loading state instead of an empty one.
 /// - Add Feeds (empty states) hosts the onboarding ways in (starter picks, Paste URL, OPML) over a
 ///   fresh `FirstRunLibrary`, then refreshes what it added. Interim until the in-app Add Feed flow
 ///   (AUR-51) replaces it.
@@ -24,7 +25,7 @@ import TodayPresentation
 ///   main; Today has no write path of its own.
 @MainActor
 final class TodayEnvironment {
-  let firstRunRefresh = TodayRefreshActivity()
+  let libraryAdditionsRefresh = TodayRefreshActivity()
   private let library: any TodayLibraryProviding
   private let refresh: @MainActor () async -> Void
   private let addFeedsActions: @MainActor () -> (OnboardingActions, finish: @MainActor () async -> Void)
@@ -47,7 +48,7 @@ final class TodayEnvironment {
   }
 
   func makeModel() -> TodayScreenModel {
-    TodayScreenModel(library: fixture ?? library, firstRunRefresh: firstRunRefresh, refresh: fixtureRefresh ?? refresh)
+    TodayScreenModel(library: fixture ?? library, libraryAdditionsRefresh: libraryAdditionsRefresh, refresh: fixtureRefresh ?? refresh)
   }
 
   func makeAddFeeds() -> TodayAddFeeds {
@@ -57,7 +58,7 @@ final class TodayEnvironment {
 
   /// Starts the refresh of the feeds Add Feeds added (once its sheet closes), shown as loading.
   func addFeedsDidClose(_ addFeeds: TodayAddFeeds) {
-    firstRunRefresh.track { await addFeeds.finish() }
+    libraryAdditionsRefresh.track { await addFeeds.finish() }
   }
 
   #if DEBUG
@@ -103,7 +104,7 @@ struct TodayScreen: View {
     })
       .task { await model.reload() }
       // The first-run (or Add Feeds) refresh ended: show what it stored, or the empty state.
-      .onChange(of: environment.firstRunRefresh.isRunning) { _, running in
+      .onChange(of: environment.libraryAdditionsRefresh.isRunning) { _, running in
         if !running { Task { await model.reload() } }
       }
       // Any library write (refresh, sync, first run): read again. Coalesced; the model keeps the
@@ -152,7 +153,7 @@ struct TodayScreen: View {
         // Held until the first pull, like a first-run refresh still fetching.
         fixture = FixtureTodayLibrary(.noItems)
         let pulled = FixturePull()
-        firstRunRefresh.track { await pulled.wait() }
+        libraryAdditionsRefresh.track { await pulled.wait() }
         self.fixture = fixture
         fixtureRefresh = {
           fixture.content = .stories

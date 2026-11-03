@@ -13,7 +13,7 @@ struct TodayScreenModelTests {
     refresh: @escaping @MainActor () async -> Void = {}
   ) -> TodayScreenModel {
     TodayScreenModel(
-      library: library, clock: clock, calendar: Fixture.utc, firstRunRefresh: activity, refresh: refresh)
+      library: library, clock: clock, calendar: Fixture.utc, libraryAdditionsRefresh: activity, refresh: refresh)
   }
 
   private func composed(_ inputs: TodayInputs, at now: Date = Fixture.now) -> TodayLayout {
