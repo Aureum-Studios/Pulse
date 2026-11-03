@@ -127,12 +127,33 @@ struct LastRefreshRecorderTests {
   }
 }
 
+/// A `UserDefaults` that keeps values in this object, so the rule tests exercise the store's
+/// read-compare-write without shared, process-external storage and leave no suites behind.
+///
+/// These calls stay in memory: `object(forKey:)`, `string(forKey:)`, `data(forKey:)`,
+/// `url(forKey:)`, `integer(forKey:)`, `double(forKey:)`, `bool(forKey:)`, `set(_:forKey:)` for
+/// `Any?`, `Int`, `Double`, `Bool` and `URL`, `removeObject(forKey:)` and
+/// `dictionaryRepresentation()`. Foundation routes the other typed getters and the `Int`,
+/// `Double` and `Bool` setters through `object(forKey:)` and `set(_:forKey:)`, so they need no
+/// override. Any other call reaches the real defaults; don't use one here.
+private final class InMemoryUserDefaults: UserDefaults {
+  private let lock = NSLock()
+  private var values: [String: Any] = [:]
+  init() { super.init(suiteName: nil)! }
+
+  override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
+  override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
+  override func dictionaryRepresentation() -> [String: Any] { lock.withLock { values } }
+  // Foundation doesn't route these through the overrides above: removeObject on Linux,
+  // set(URL) on both platforms, url(forKey:) on macOS.
+  override func removeObject(forKey key: String) { lock.withLock { values[key] = nil } }
+  override func set(_ url: URL?, forKey key: String) { set(url as Any?, forKey: key) }
+  override func url(forKey key: String) -> URL? { object(forKey: key) as? URL }
+}
+
 /// Both stores share the rules, so every rule runs against both.
 private func stores() -> [any LastRefreshStoring] {
-  let suite = "pulse.tests.\(UUID().uuidString)"
-  let defaults = UserDefaults(suiteName: suite)!
-  defaults.removePersistentDomain(forName: suite)
-  return [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: defaults)]
+  [InMemoryLastRefreshStore(), UserDefaultsLastRefreshStore(defaults: InMemoryUserDefaults())]
 }
 
 struct LastRefreshStoreTests {
@@ -162,13 +183,68 @@ struct LastRefreshStoreTests {
     }
   }
 
+  /// The test double's documented calls never reach the real defaults.
+  @Test func inMemoryUserDefaultsNeverTouchesStandard() {
+    let key = "pulse.tests.inMemory.\(UUID().uuidString)"
+    let standard = UserDefaults.standard
+    defer { standard.removeObject(forKey: key) }
+    let d = InMemoryUserDefaults()
+    let url = URL(string: "https://a.example/feed")!
+    let calls: [(String, (UserDefaults) -> Void, (UserDefaults) -> Bool)] = [
+      ("Date", { $0.set(t0, forKey: key) }, { $0.object(forKey: key) as? Date == t0 }),
+      ("Int", { $0.set(3, forKey: key) }, { $0.integer(forKey: key) == 3 }),
+      ("Double", { $0.set(1.5, forKey: key) }, { $0.double(forKey: key) == 1.5 }),
+      ("Bool", { $0.set(true, forKey: key) }, { $0.bool(forKey: key) }),
+      ("URL", { $0.set(url, forKey: key) }, { $0.url(forKey: key) == url }),
+      ("String", { $0.set("s", forKey: key) }, { $0.string(forKey: key) == "s" }),
+      ("Data", { $0.set(Data([1]), forKey: key) }, { $0.data(forKey: key) == Data([1]) }),
+      ("remove", { $0.removeObject(forKey: key) }, { $0.object(forKey: key) == nil }),
+    ]
+    for (name, write, read) in calls {
+      write(d)
+      #expect(read(d), "\(name) reads back from the double")
+      #expect(d.dictionaryRepresentation().keys.sorted() == (name == "remove" ? [] : [key]), "\(name)")
+      #expect(standard.object(forKey: key) == nil, "\(name) reached UserDefaults.standard")
+    }
+  }
+
   @Test func userDefaultsStorePersistsAcrossInstances() {
     let suite = "pulse.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
-    UserDefaultsLastRefreshStore(defaults: defaults).recordSuccess(at: t0, now: t0)
-    #expect(UserDefaultsLastRefreshStore(defaults: defaults).lastSuccessfulRefresh == t0)
+    let file = preferencesFile(forSuite: suite)
+    let writer = UserDefaults(suiteName: suite)!
+    UserDefaultsLastRefreshStore(defaults: writer).recordSuccess(at: t0, now: t0)
+    let reader = UserDefaults(suiteName: suite)!
+    #expect(UserDefaultsLastRefreshStore(defaults: reader).lastSuccessfulRefresh == t0)
+
+    // Delete the suite's plist file instead of calling removePersistentDomain: on macOS that
+    // leaves the file, and cfprefsd writes an empty one some seconds later. synchronize()
+    // flushes the pending write first, so nothing recreates the file after the delete.
+    writer.synchronize()
+    #expect(FileManager.default.fileExists(atPath: file.path), "no plist at \(file.path)")
+    try? FileManager.default.removeItem(at: file)
+    #expect(!FileManager.default.fileExists(atPath: file.path), "\(file.path) left behind")
   }
+
+  @Test func rulesRunAgainstTheUserDefaultsStore() {
+    #expect(stores().contains { $0 is UserDefaultsLastRefreshStore })
+  }
+}
+
+/// Where Foundation keeps a suite's plist: the home's Library/Preferences on Apple platforms
+/// (the app container on a simulator), and the XDG config directory on Linux, which
+/// swift-corelibs-foundation derives from `$HOME`, not from the passwd home.
+private func preferencesFile(forSuite suite: String) -> URL {
+  #if canImport(Darwin)
+    let directory = URL(fileURLWithPath: NSHomeDirectory())
+      .appendingPathComponent("Library/Preferences")
+  #elseif os(Linux)
+    let env = ProcessInfo.processInfo.environment
+    let directory = URL(fileURLWithPath: env["XDG_CONFIG_HOME"]
+      ?? env["HOME"].map { $0 + "/.config" } ?? NSHomeDirectory() + "/.config")
+  #else
+    #error("preferencesFile(forSuite:) doesn't know this platform's preferences directory")
+  #endif
+  return directory.appendingPathComponent("\(suite).plist")
 }
 
 private actor ReportSpy: RefreshCompletionHandling {
