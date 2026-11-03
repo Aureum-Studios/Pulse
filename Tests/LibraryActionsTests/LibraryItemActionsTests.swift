@@ -11,7 +11,7 @@ import Testing
 struct LibraryItemActionsTests {
   @Test func swipingStarOnASavedArticleShowsItInStarred() async throws {
     let container = try makeLibrary()
-    let model = ItemListModel(mutations: ItemStateEdits(context: container.mainContext), now: { t0 })
+    let model = ItemListModel(mutations: makeEdits(container), now: { t0 })
     let saved = try entries(.savedForLater, in: container)
     #expect(saved.map(\.id) == ["a3"])
 
@@ -25,7 +25,7 @@ struct LibraryItemActionsTests {
     let container = try makeLibrary()
     var changes = 0
     let model = ItemListModel(
-      mutations: ItemStateEdits(context: container.mainContext), now: { t0 }, didChange: { changes += 1 })
+      mutations: makeEdits(container), now: { t0 }, didChange: { changes += 1 })
     let rows = try entries(.allFollowing, in: container).map(\.row)
     model.beginSelecting()
     model.toggleSelection("a1")
@@ -41,9 +41,52 @@ struct LibraryItemActionsTests {
     #expect(!model.isSelecting)
   }
 
+  @Test func readSwipeGoesThroughLibraryMutationsSoTheWidgetHears() async throws {
+    let container = try makeLibrary()
+    let changes = LibraryChangeCounter()
+    let model = ItemListModel(mutations: makeEdits(container, changes: changes), now: { t0 })
+    let a1 = try #require(try entries(.allFollowing, in: container).first { $0.id == "a1" })
+
+    await model.perform(.toggleRead, on: a1.row)
+
+    #expect(try entries(.allFollowing, in: container).first { $0.id == "a1" }?.row.isRead == true)
+    #expect(await changes.count == 1, "LibraryMutations tells libraryChanges after the save")
+  }
+
+  @Test func bulkHideGoesThroughLibraryMutationsOncePerArticle() async throws {
+    let container = try makeLibrary()
+    let changes = LibraryChangeCounter()
+    let model = ItemListModel(mutations: makeEdits(container, changes: changes), now: { t0 })
+    let rows = try entries(.allFollowing, in: container).map(\.row)
+    model.beginSelecting()
+    model.toggleSelection("a1")
+    model.toggleSelection("b1")
+    await model.request(.hide, rows: rows)
+    #expect(await changes.count == 0, "nothing saved or announced before confirming")
+
+    await model.confirmPending(rows: rows)
+
+    #expect(try entries(.allFollowing, in: container).map(\.id) == ["a2", "a3"])
+    #expect(await changes.count == 2)
+  }
+
+  @Test func starAndSaveStayOutsideLibraryMutations() async throws {
+    let container = try makeLibrary()
+    let changes = LibraryChangeCounter()
+    let model = ItemListModel(mutations: makeEdits(container, changes: changes), now: { t0 })
+    let b1 = try #require(try entries(.allFollowing, in: container).first { $0.id == "b1" })
+
+    await model.perform(.toggleStar, on: b1.row)
+    await model.perform(.toggleSave, on: b1.row)
+
+    #expect(try entries(.starred, in: container).map(\.id).contains("b1"))
+    #expect(try entries(.savedForLater, in: container).map(\.id).contains("b1"))
+    #expect(await changes.count == 0, "LibraryMutations has no star/save; they don't notify the widget")
+  }
+
   @Test func swipeReadAndUnreadPersistAndBeatAMarkAllReadWatermark() async throws {
     let container = try makeLibrary()
-    let edits = ItemStateEdits(context: container.mainContext)
+    let edits = makeEdits(container)
     try SyncStoreSchema.advanceGlobalMarkAllRead(in: container.mainContext, to: t0)
     try container.mainContext.save()
     #expect(try entries(.allFollowing, in: container).allSatisfy(\.row.isRead))
@@ -57,7 +100,7 @@ struct LibraryItemActionsTests {
 
   @Test func editsStampTheChangeDateForSync() async throws {
     let container = try makeLibrary()
-    let edits = ItemStateEdits(context: container.mainContext)
+    let edits = makeEdits(container)
     let when = t0.addingTimeInterval(42)
     try await edits.setSavedForLater(true, itemID: "b1", at: when)
     let state = try #require(

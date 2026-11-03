@@ -47,3 +47,17 @@ func entries(_ scope: LibraryItemScope, in container: ModelContainer) throws -> 
     settings: try SyncStoreSchema.existingSettings(in: context),
     scope: scope)
 }
+
+/// Counts `libraryDidChange()` calls, i.e. saves that went through `LibraryMutations`.
+actor LibraryChangeCounter: LibraryChangeObserving {
+  private(set) var count = 0
+  func libraryDidChange() async { count += 1 }
+}
+
+/// The list's write path as the app builds it: read and hide through `LibraryMutations`.
+@MainActor
+func makeEdits(_ container: ModelContainer, changes: any LibraryChangeObserving = NoLibraryChangeObserver()) -> ItemStateEdits {
+  ItemStateEdits(
+    mutations: LibraryMutations(context: container.mainContext, libraryChanges: changes),
+    context: container.mainContext)
+}

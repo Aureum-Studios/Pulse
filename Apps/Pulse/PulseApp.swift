@@ -13,8 +13,9 @@ final class AppSession {
   let refresh: RefreshEnvironment
   /// First-run onboarding (AUR-70). Its decision starts here, once per loaded session.
   let firstRun: FirstRunComposition
-  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. No screen calls it
-  /// yet; the reader UI should use it rather than the model methods.
+  /// Read / hide / mark-all-read (AUR-55): saves, then tells the Today widget. The lists' read
+  /// swipe and bulk hide use it (AUR-52, via `library`); the reader UI should too, rather than the
+  /// model methods.
   let libraryMutations: LibraryMutations
   let library: LibraryEnvironment
 
@@ -27,7 +28,7 @@ final class AppSession {
     sync.libraryChanges.connect(refresh.libraryChanges)
     libraryMutations = LibraryMutations(context: sync.modelContainer.mainContext, libraryChanges: sync.libraryChanges)
     firstRun = FirstRunComposition(sync: sync, refresh: refresh.coordinator)
-    library = LibraryEnvironment(sync: sync, refresh: refresh)
+    library = LibraryEnvironment(sync: sync, refresh: refresh, mutations: libraryMutations)
   }
 }
 

@@ -291,7 +291,7 @@ let package = Package(
         ),
         // List actions (AUR-52): multi-select + bulk star/save/hide with confirmation for hide, row
         // swipes for read/star/save, the unread filter. Edits go through the `ItemStateMutating` seam
-        // (LibraryMutations, AUR-55, satisfies it). Pure Swift model; the SwiftUI list is behind
+        // (read/hide reach AUR-55's LibraryMutations through `LibraryActions.ItemStateEdits`). Pure Swift model; the SwiftUI list is behind
         // `#if canImport(SwiftUI)`, so it tests on Linux.
         .target(
             name: "ItemActions",
@@ -316,7 +316,7 @@ let package = Package(
             path: "Tests/SettingsPresentationTests"
         ),
         // Apple platforms only (SwiftData). Lists and settings over the store (AUR-52): the interim
-        // `ItemStateMutating` conformer, article rows per scope, cache + text size writers.
+        // `ItemStateMutating` conformer (read/hide via LibraryMutations), article rows per scope, cache + text size writers.
         .target(
             name: "LibraryActions",
             dependencies: ["SyncStore", "ItemActions", "SettingsPresentation", "RefreshCoordinator"],

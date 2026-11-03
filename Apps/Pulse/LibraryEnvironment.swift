@@ -6,9 +6,11 @@ import RefreshCoordinator
 import SettingsPresentation
 import SwiftData
 import SyncAvailability
+import SyncStore
 
 /// Session-wide list and settings wiring (AUR-52). Every list edit goes through one
-/// `ItemStateMutating` (interim `ItemStateEdits` until AUR-55's `LibraryMutations`), then tells
+/// `ItemStateMutating` (`ItemStateEdits`: read and hide via the session's `LibraryMutations`,
+/// which also tells the Today widget; star and save in place), then tells
 /// sync (fire-and-forget, like every local write) and recounts the app badge. Settings changes
 /// apply as they happen; nothing waits for a restart.
 @MainActor
@@ -21,7 +23,7 @@ final class LibraryEnvironment {
   private let refresh: RefreshEnvironment
   private let edits: ItemStateEdits
 
-  init(sync: SyncComposition, refresh: RefreshEnvironment) {
+  init(sync: SyncComposition, refresh: RefreshEnvironment, mutations: LibraryMutations) {
     let context = sync.modelContainer.mainContext
     controller = sync.controller
     badge = UnreadBadgeRefresher(context: context, badge: refresh.badge)
@@ -30,7 +32,7 @@ final class LibraryEnvironment {
     refreshInterval = RefreshIntervalSetting(
       context: context, defaults: .standard, key: RefreshEnvironment.intervalKey)
     self.refresh = refresh
-    edits = ItemStateEdits(context: context)
+    edits = ItemStateEdits(mutations: mutations, context: context)
   }
 
   /// A list's model; one per list screen.
