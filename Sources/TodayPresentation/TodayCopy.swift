@@ -34,6 +34,22 @@ public enum TodayCopy {
     NSLocalizedString("today.failed.message", value: "Your stories are safe. Try again, or refresh.", comment: "Today: read failure explanation")
   }
 
+  /// The failed-refresh banner when every feed failed (AUR-48 PQ2).
+  public static var refreshFailedMessage: String {
+    NSLocalizedString(
+      "today.refreshFailed.all", value: "Couldn’t refresh your feeds. Check your connection and try again.",
+      comment: "Today banner: a pull-to-refresh where every feed failed")
+  }
+
+  /// The failed-refresh banner when some feeds failed: plural in the catalog (AUR-48 PQ2).
+  public static func refreshPartlyFailedMessage(failed: Int) -> String {
+    String.localizedStringWithFormat(
+      NSLocalizedString(
+        "today.refreshFailed.some", value: "%lld feeds couldn’t refresh. Try again in a moment.",
+        comment: "Today banner: a pull-to-refresh where some feeds failed; the number of failed feeds"),
+      failed)
+  }
+
   public static var tryAgain: String {
     NSLocalizedString("today.failed.tryAgain", value: "Try Again", comment: "Today: reads the library again")
   }

@@ -10,7 +10,7 @@ struct TodayScreenModelTests {
   private func makeModel(
     _ library: any TodayLibraryProviding, clock: TestClock = TestClock(Fixture.now),
     activity: TodayRefreshActivity = TodayRefreshActivity(),
-    refresh: @escaping @MainActor () async -> Void = {}
+    refresh: @escaping @MainActor () async -> TodayRefreshOutcome = { .succeeded }
   ) -> TodayScreenModel {
     TodayScreenModel(
       library: library, clock: clock, calendar: Fixture.utc, libraryAdditionsRefresh: activity, refresh: refresh)
@@ -34,17 +34,19 @@ struct TodayScreenModelTests {
     #expect(!expected.sections.isEmpty)
   }
 
-  @Test func readsWithTheLibrarysOwnSettings() async {
+  /// Sectioning and window come from the library's settings; read stories follow Today's own
+  /// unread-only setting (PQ1), whatever the library says.
+  @Test func readsWithTheLibrarysSettingsButTodaysUnreadOnly() async {
     var inputs = Fixture.stories
-    inputs.settings = TodaySettings(includeRead: true)
+    inputs.settings = TodaySettings(sectioning: .folder, includeRead: true)
     inputs.library.items.append(Fixture.item("read", minutesAgo: 2, unread: false))
     let model = makeModel(FakeTodayLibrary(inputs))
     await model.reload()
-    guard case .layout(let layout) = model.content else {
-      Issue.record("expected a layout, got \(model.content)")
-      return
-    }
-    #expect(layout.orderedItemIDs.contains("read"))
+
+    var expected = inputs.settings
+    expected.includeRead = false
+    #expect(model.content == .layout(
+      TodayComposer.compose(inputs.library, settings: expected, now: Fixture.now, calendar: Fixture.utc)))
   }
 
   // MARK: Empty states: add-feed paths and the refresh hint
@@ -159,6 +161,7 @@ struct TodayScreenModelTests {
     let model = makeModel(library) {
       refreshes += 1
       library.inputs = Fixture.stories
+      return .succeeded
     }
     await model.reload()
     #expect(model.content == .empty(TodayEmptyContent(.noFeeds)))
@@ -175,6 +178,7 @@ struct TodayScreenModelTests {
       var inputs = Fixture.stories
       inputs.library.items.append(Fixture.item("new", minutesAgo: 1, seenMinutesAgo: 0))
       library.inputs = inputs
+      return .succeeded
     }
     await model.reload()
     await model.pullToRefresh()

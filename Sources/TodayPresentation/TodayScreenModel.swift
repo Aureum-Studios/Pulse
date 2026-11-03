@@ -11,8 +11,8 @@ import TodayComposer
 /// ``TodayScrollSession``, so the screen renders `session.displayed` and new stories wait behind the
 /// pill while the reader is scrolled down (AUR-31).
 ///
-/// Read-only: marking read / hiding / mark-all-read belong to `LibraryMutations` (AUR-55) once it's
-/// on main; this model never writes the library.
+/// Read-only: marking read / hiding / mark-all-read belong to `LibraryMutations` (AUR-55), not to
+/// Today (not in AUR-48's scope); this model never writes the library.
 @MainActor
 @Observable
 public final class TodayScreenModel {
@@ -31,6 +31,17 @@ public final class TodayScreenModel {
   public private(set) var session: TodayScrollSession?
   private var lastReadFailed = false
 
+  /// The failed-refresh banner (PQ2): set by a pull where some or every feed failed, cleared by the
+  /// next successful one; a cancelled pull leaves it as it is.
+  public private(set) var refreshProblem: TodayRefreshProblem?
+
+  /// Today's unread-only setting (PQ1): composes with `TodaySettings.includeRead = !unreadOnly`.
+  /// The stored value is ``TodayUnreadOnlySetting``; the screen passes changes in with
+  /// ``setUnreadOnly(_:)``.
+  public private(set) var unreadOnly: Bool
+  /// The next applied read starts a new session: a settings change shows at once, even scrolled down.
+  @ObservationIgnored private var restartSession = false
+
   /// Whether the list is scrolled to its top. Returning there shows the stories held back.
   public var isAtTop = true {
     didSet {
@@ -41,7 +52,7 @@ public final class TodayScreenModel {
   @ObservationIgnored private let library: any TodayLibraryProviding
   @ObservationIgnored private let clock: any TodayClock
   @ObservationIgnored private let calendar: Calendar
-  @ObservationIgnored private let refresh: @MainActor () async -> Void
+  @ObservationIgnored private let refresh: @MainActor () async -> TodayRefreshOutcome
   /// Bumped by every read; each read keeps the value it started with.
   @ObservationIgnored private var generation = 0
   /// The generation of the read whose result is on screen (0: none yet).
@@ -51,11 +62,15 @@ public final class TodayScreenModel {
   /// - Parameters:
   ///   - libraryAdditionsRefresh: the refresh of feeds just added, by first run (AUR-74) or by
   ///     Today's Add Feeds; Today shows loading while it runs and there is nothing to show yet.
-  ///   - refresh: one user-initiated refresh (`RefreshCoordinator` `.pullToRefresh` in the app).
+  ///   - unreadOnly: the stored ``TodayUnreadOnlySetting`` at launch.
+  ///   - refresh: one user-initiated refresh (`RefreshCoordinator` `.pullToRefresh` in the app) and
+  ///     what it did.
   public init(
     library: any TodayLibraryProviding, clock: any TodayClock = SystemTodayClock(), calendar: Calendar = .current,
-    libraryAdditionsRefresh: TodayRefreshActivity, refresh: @escaping @MainActor () async -> Void
+    libraryAdditionsRefresh: TodayRefreshActivity, unreadOnly: Bool = TodayUnreadOnlySetting.defaultValue,
+    refresh: @escaping @MainActor () async -> TodayRefreshOutcome
   ) {
+    self.unreadOnly = unreadOnly
     self.library = library
     self.clock = clock
     self.calendar = calendar
@@ -96,8 +111,11 @@ public final class TodayScreenModel {
     guard current > appliedGeneration else { return }
     appliedGeneration = current
     lastReadFailed = false
-    let layout = TodayComposer.compose(inputs.library, settings: inputs.settings, now: now, calendar: calendar)
-    if session == nil {
+    var settings = inputs.settings
+    settings.includeRead = !unreadOnly
+    let layout = TodayComposer.compose(inputs.library, settings: settings, now: now, calendar: calendar)
+    if session == nil || restartSession {
+      restartSession = false
       session = TodayScrollSession(initial: layout)
     } else {
       session?.receive(layout, isAtTop: isAtTop)
@@ -105,8 +123,29 @@ public final class TodayScreenModel {
   }
 
   /// Pull-to-refresh (and the Mac Refresh command): refresh every feed, then read Today again.
+  /// Some or every feed failing shows the banner; success clears it; cancelling changes nothing.
   public func pullToRefresh() async {
-    await refresh()
+    switch await refresh() {
+    case .succeeded:
+      refreshProblem = nil
+    case .failed(let failed, let attempted):
+      refreshProblem = TodayRefreshProblem(failed: failed, attempted: attempted)
+    case .cancelled:
+      break
+    }
+    await reload()
+  }
+
+  /// The banner's Try Again: the same pull again.
+  public func retryRefresh() async {
+    await pullToRefresh()
+  }
+
+  /// The unread-only setting changed: compose again with it, at once.
+  public func setUnreadOnly(_ value: Bool) async {
+    guard value != unreadOnly else { return }
+    unreadOnly = value
+    restartSession = true
     await reload()
   }
 
