@@ -210,24 +210,41 @@ struct LastRefreshStoreTests {
 
   @Test func userDefaultsStorePersistsAcrossInstances() {
     let suite = "pulse.tests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer {
-      // Delete the suite's plist file instead of calling removePersistentDomain: on macOS that
-      // leaves the file, and cfprefsd writes an empty one some seconds later. synchronize()
-      // flushes the pending write first, so nothing recreates the file after the delete.
-      defaults.synchronize()
-      #if os(macOS)
-        let prefs = FileManager.default.homeDirectoryForCurrentUser
-          .appendingPathComponent("Library/Preferences")
-      #else
-        let prefs = URL(fileURLWithPath: ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
-          ?? NSHomeDirectory() + "/.config")
-      #endif
-      try? FileManager.default.removeItem(at: prefs.appendingPathComponent("\(suite).plist"))
-    }
-    UserDefaultsLastRefreshStore(defaults: defaults).recordSuccess(at: t0, now: t0)
-    #expect(UserDefaultsLastRefreshStore(defaults: defaults).lastSuccessfulRefresh == t0)
+    let file = preferencesFile(forSuite: suite)
+    let writer = UserDefaults(suiteName: suite)!
+    UserDefaultsLastRefreshStore(defaults: writer).recordSuccess(at: t0, now: t0)
+    let reader = UserDefaults(suiteName: suite)!
+    #expect(UserDefaultsLastRefreshStore(defaults: reader).lastSuccessfulRefresh == t0)
+
+    // Delete the suite's plist file instead of calling removePersistentDomain: on macOS that
+    // leaves the file, and cfprefsd writes an empty one some seconds later. synchronize()
+    // flushes the pending write first, so nothing recreates the file after the delete.
+    writer.synchronize()
+    #expect(FileManager.default.fileExists(atPath: file.path), "no plist at \(file.path)")
+    try? FileManager.default.removeItem(at: file)
+    #expect(!FileManager.default.fileExists(atPath: file.path), "\(file.path) left behind")
   }
+
+  @Test func rulesRunAgainstTheUserDefaultsStore() {
+    #expect(stores().contains { $0 is UserDefaultsLastRefreshStore })
+  }
+}
+
+/// Where Foundation keeps a suite's plist: the home's Library/Preferences on Apple platforms
+/// (the app container on a simulator), and the XDG config directory on Linux, which
+/// swift-corelibs-foundation derives from `$HOME`, not from the passwd home.
+private func preferencesFile(forSuite suite: String) -> URL {
+  #if canImport(Darwin)
+    let directory = URL(fileURLWithPath: NSHomeDirectory())
+      .appendingPathComponent("Library/Preferences")
+  #elseif os(Linux)
+    let env = ProcessInfo.processInfo.environment
+    let directory = URL(fileURLWithPath: env["XDG_CONFIG_HOME"]
+      ?? env["HOME"].map { $0 + "/.config" } ?? NSHomeDirectory() + "/.config")
+  #else
+    #error("preferencesFile(forSuite:) doesn't know this platform's preferences directory")
+  #endif
+  return directory.appendingPathComponent("\(suite).plist")
 }
 
 private actor ReportSpy: RefreshCompletionHandling {
