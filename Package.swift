@@ -67,6 +67,11 @@ let package = Package(
             name: "TodayPresentation",
             targets: ["TodayPresentation"]
         ),
+        // Settings sections beyond Refresh. AUR-48 adds Today's (unread-only); AUR-52 adds the rest.
+        .library(
+            name: "SettingsPresentation",
+            targets: ["SettingsPresentation"]
+        ),
         .library(
             name: "ReaderPresentation",
             targets: ["ReaderPresentation"]
@@ -235,6 +240,17 @@ let package = Package(
             name: "TodayPresentationTests",
             dependencies: ["TodayPresentation", "TodayComposer"],
             path: "Tests/TodayPresentationTests"
+        ),
+        // Settings sections beyond Refresh: Settings → Today "Show only unread" (AUR-48 PQ1). Pure
+        // copy; SwiftUI behind `#if`, so it tests on Linux.
+        .target(
+            name: "SettingsPresentation",
+            path: "Sources/SettingsPresentation"
+        ),
+        .testTarget(
+            name: "SettingsPresentationTests",
+            dependencies: ["SettingsPresentation"],
+            path: "Tests/SettingsPresentationTests"
         ),
         // OPMLLibraryStore conformer over SyncStore's SwiftData models.
         // Apple platforms only: SwiftData doesn't exist on Linux.

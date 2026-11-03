@@ -61,6 +61,8 @@ targets:
         product: TodayPresentation
       - package: PulsePackage
         product: SyncStoreToday
+      - package: PulsePackage
+        product: SettingsPresentation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
