@@ -32,6 +32,8 @@ final class FeedManagementJourneyTests: XCTestCase {
     static func folderRename(_ name: String) -> String { "feeds.folderRow.\(name).rename" }
     static func folderDelete(_ name: String) -> String { "feeds.folderRow.\(name).delete" }
     static let deleteConfirm = "feeds.folder.delete.confirm"
+    /// `FeedManagementCopy.deleteFolderConfirm` (en).
+    static let deleteConfirmLabel = "Delete Folder"
     static func feedRow(_ name: String) -> String { "feeds.feedRow.\(name)" }
     static let feedNameField = "feeds.edit.name"
     static let feedSave = "feeds.edit.save"
@@ -130,8 +132,9 @@ final class FeedManagementJourneyTests: XCTestCase {
     XCTAssertFalse(element(ID.folderRow("Reading")).exists)
 
     // Deleting a folder keeps its feeds.
-    tap(ID.folderDelete("Imported"), until: ID.deleteConfirm)
-    tap(ID.deleteConfirm)
+    let confirm = deleteConfirmButton()
+    tap(element(ID.folderDelete("Imported")), until: confirm)
+    confirm.tap()
     XCTAssertTrue(element(ID.folderRow("Imported")).waitForNonExistence(timeout: timeout), "folder not deleted")
     assertShows(ID.feedRow("Stub Imported A"))
     assertShows(ID.feedRow("Stub Imported B"))
@@ -236,6 +239,14 @@ final class FeedManagementJourneyTests: XCTestCase {
       attachHierarchy()
       XCTFail("\(id) not shown", file: file, line: line)
     }
+  }
+
+  /// The delete confirmation's destructive button. Matched by label too: a confirmation dialog's
+  /// buttons don't always carry their SwiftUI identifier into the accessibility tree.
+  private func deleteConfirmButton() -> XCUIElement {
+    app.buttons.matching(
+      NSPredicate(format: "identifier == %@ OR label == %@", ID.deleteConfirm, ID.deleteConfirmLabel)
+    ).firstMatch
   }
 
   private func element(_ id: String) -> XCUIElement {

@@ -118,6 +118,8 @@ private struct FolderRow: View {
   let model: FeedManagementModel
 
   var body: some View {
+    // Read in `body` so the row redraws when its confirmation opens or closes.
+    let isPendingDeletion = model.folderPendingDeletion?.id == folder.id
     HStack {
       Label(folder.name, systemImage: "folder")
       Spacer()
@@ -129,6 +131,22 @@ private struct FolderRow: View {
       }
       actionButton(Copy.deleteFolder, systemImage: "trash", id: ID.folderDelete(folder.name), role: .destructive) {
         model.requestDelete(folder)
+      }
+      // On the row's own delete button, not the whole sheet: iOS 26 anchors a confirmation dialog
+      // to the view it's attached to, and one on the Manage sheet's NavigationStack never showed
+      // (AUR-51 journey). The swipe action asks through the same button.
+      .confirmationDialog(
+        Copy.deleteFolderTitle(folder.name),
+        isPresented: Binding(
+          get: { isPendingDeletion },
+          set: { if !$0, isPendingDeletion { model.folderPendingDeletion = nil } }),
+        titleVisibility: .visible
+      ) {
+        Button(Copy.deleteFolderConfirm, role: .destructive) { model.confirmDelete() }
+          .accessibilityIdentifier(ID.deleteConfirm)
+        Button(Copy.cancel, role: .cancel) { model.folderPendingDeletion = nil }
+      } message: {
+        Text(Copy.deleteFolderMessage)
       }
     }
     .accessibilityElement(children: .contain)
@@ -173,7 +191,7 @@ private struct FeedRowLabel: View {
 // MARK: - Presentations
 
 extension View {
-  /// The sheets, delete confirmation, file importer and alerts behind ``FeedManagementMenu`` and
+  /// The sheets, file importer and alerts behind ``FeedManagementMenu`` and
   /// ``FeedManagementView``. `library` lists the folders the Edit Feed sheet offers.
   public func feedManagementPresentations(_ model: FeedManagementModel, library: ManagedLibrary) -> some View {
     modifier(FeedManagementPresentations(model: model, library: library))
@@ -191,20 +209,6 @@ private struct FeedManagementPresentations: ViewModifier {
           #if os(macOS)
           .frame(minWidth: 420, minHeight: 320)
           #endif
-      }
-      .confirmationDialog(
-        model.folderPendingDeletion.map { Copy.deleteFolderTitle($0.name) } ?? "",
-        isPresented: Binding(
-          get: { model.folderPendingDeletion != nil },
-          set: { if !$0 { model.folderPendingDeletion = nil } }),
-        titleVisibility: .visible,
-        presenting: model.folderPendingDeletion
-      ) { _ in
-        Button(Copy.deleteFolderConfirm, role: .destructive) { model.confirmDelete() }
-          .accessibilityIdentifier(ID.deleteConfirm)
-        Button(Copy.cancel, role: .cancel) { model.folderPendingDeletion = nil }
-      } message: { _ in
-        Text(Copy.deleteFolderMessage)
       }
       .fileImporter(isPresented: $model.isImportingOPML, allowedContentTypes: opmlImportTypes) { result in
         let file = result.flatMap { url in Result { try Self.read(url) } }
