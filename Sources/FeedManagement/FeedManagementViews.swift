@@ -122,32 +122,34 @@ private struct FolderRow: View {
       Label(folder.name, systemImage: "folder")
       Spacer()
       Text(Copy.feedCount(feedCount)).foregroundStyle(.secondary)
-      Menu {
-        actions
-      } label: {
-        Image(systemName: "ellipsis.circle")
-          .frame(minWidth: 44, minHeight: 44)  // the minimum hit target
-          .contentShape(Rectangle())
-          .accessibilityLabel(Text(folder.name))
+      // Plain buttons, not a `Menu`: in a List row inside the Manage sheet the menu's tap opened
+      // nothing under XCUITest (AUR-51 journey), and two direct targets are one tap fewer anyway.
+      actionButton(Copy.renameFolder, systemImage: "pencil", id: ID.folderRename(folder.name)) {
+        model.showRename(folder)
       }
-      .menuStyle(.borderlessButton)
-      .fixedSize()
-      .accessibilityIdentifier(ID.folderRow(folder.name) + ".actions")
+      actionButton(Copy.deleteFolder, systemImage: "trash", id: ID.folderDelete(folder.name), role: .destructive) {
+        model.requestDelete(folder)
+      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier(ID.folderRow(folder.name))
-    .contextMenu { actions }
     .swipeActions {
       Button(Copy.deleteFolder, role: .destructive) { model.requestDelete(folder) }
       Button(Copy.renameFolder) { model.showRename(folder) }
     }
   }
 
-  @ViewBuilder private var actions: some View {
-    Button(Copy.renameFolder, systemImage: "pencil") { model.showRename(folder) }
-      .accessibilityIdentifier(ID.folderRename(folder.name))
-    Button(Copy.deleteFolder, systemImage: "trash", role: .destructive) { model.requestDelete(folder) }
-      .accessibilityIdentifier(ID.folderDelete(folder.name))
+  private func actionButton(
+    _ title: String, systemImage: String, id: String, role: ButtonRole? = nil, action: @escaping () -> Void
+  ) -> some View {
+    Button(role: role, action: action) {
+      Image(systemName: systemImage)
+        .frame(minWidth: 44, minHeight: 44)  // the minimum hit target
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)  // only the icon taps, not the whole row
+    .accessibilityLabel(Text("\(title) \(folder.name)"))
+    .accessibilityIdentifier(id)
   }
 }
 

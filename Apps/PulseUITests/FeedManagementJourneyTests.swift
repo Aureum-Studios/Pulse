@@ -29,7 +29,8 @@ final class FeedManagementJourneyTests: XCTestCase {
     static let folderNameField = "feeds.folder.name"
     static let folderNameSave = "feeds.folder.save"
     static func folderRow(_ name: String) -> String { "feeds.folderRow.\(name)" }
-    static func folderActions(_ name: String) -> String { "feeds.folderRow.\(name).actions" }
+    static func folderRename(_ name: String) -> String { "feeds.folderRow.\(name).rename" }
+    static func folderDelete(_ name: String) -> String { "feeds.folderRow.\(name).delete" }
     static let deleteConfirm = "feeds.folder.delete.confirm"
     static func feedRow(_ name: String) -> String { "feeds.feedRow.\(name)" }
     static let feedNameField = "feeds.edit.name"
@@ -118,9 +119,8 @@ final class FeedManagementJourneyTests: XCTestCase {
     type("Reading", into: ID.folderNameField)
     tap(ID.folderNameSave)
     assertShows(ID.folderRow("Reading"))
-    folderAction("Rename", on: "Reading")
+    tap(ID.folderRename("Reading"), until: ID.folderNameField)
     let field = element(ID.folderNameField)
-    XCTAssertTrue(field.waitForExistence(timeout: timeout))
     field.tap()
     dismissKeyboardIntro()
     field.clearText()
@@ -130,7 +130,7 @@ final class FeedManagementJourneyTests: XCTestCase {
     XCTAssertFalse(element(ID.folderRow("Reading")).exists)
 
     // Deleting a folder keeps its feeds.
-    folderAction("Delete", on: "Imported")
+    tap(ID.folderDelete("Imported"), until: ID.deleteConfirm)
     tap(ID.deleteConfirm)
     XCTAssertTrue(element(ID.folderRow("Imported")).waitForNonExistence(timeout: timeout), "folder not deleted")
     assertShows(ID.feedRow("Stub Imported A"))
@@ -171,12 +171,6 @@ final class FeedManagementJourneyTests: XCTestCase {
   private func add(_ address: String) {
     type(address, into: ID.addField)
     tap(ID.addConfirm)
-  }
-
-  private func folderAction(_ label: String, on folder: String) {
-    let button = app.buttons[label].firstMatch
-    tap(element(ID.folderActions(folder)), until: button)
-    button.tap()
   }
 
   private func type(_ text: String, into id: String) {
