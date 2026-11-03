@@ -147,7 +147,7 @@ final class ListActionsJourneyTests: XCTestCase {
     element(ID.select).tap()
     element(ID.row(Seed.savedUnreadOne)).tap()
     element(ID.row(Seed.savedReadTwo)).tap()
-    XCTAssertEqual(element(ID.selectedCount).label, "2 selected")
+    XCTAssertTrue(element(ID.selectedCount).waitFor(label: "2 selected", timeout: timeout), "both rows selected")
 
     element(ID.bulkHide).tap()
     XCTAssertTrue(app.staticTexts["Hide 2 articles?"].waitForExistence(timeout: timeout), "confirmation shown")
@@ -227,6 +227,11 @@ final class ListActionsJourneyTests: XCTestCase {
 }
 
 extension XCUIElement {
+  fileprivate func waitFor(label: String, timeout: TimeInterval) -> Bool {
+    let predicate = NSPredicate(format: "label == %@", label)
+    return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
+  }
+
   fileprivate func waitFor(value: String, timeout: TimeInterval) -> Bool {
     let predicate = NSPredicate(format: "value == %@", value)
     return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
