@@ -47,7 +47,16 @@ final class TodayJourneyTests: XCTestCase {
     app.launch()
     let skip = app.buttons[ID.skip]
     XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown", file: file, line: line)
+    waitForHittable(skip, "Skip not hittable", file: file, line: line)
     skip.tap()
+    // On a loaded simulator a synthesized tap can be dropped while onboarding settles (the
+    // hierarchy still showed onboarding); tap once more if Skip is still there, and say so.
+    if !element(ID.home).waitForExistence(timeout: timeout), skip.exists, skip.isHittable {
+      let note = "launchToday: Skip tapped again (the first tap didn't land)"
+      print(note)
+      XCTContext.runActivity(named: note) { _ in }
+      skip.tap()
+    }
     assertShows(ID.home, "Today not shown after onboarding", file: file, line: line)
   }
 
@@ -105,10 +114,12 @@ final class TodayJourneyTests: XCTestCase {
     }
   }
 
-  /// Pull-to-refresh on Today's scroll view until `id` shows. The drag starts on `anchor` once it's
-  /// hittable (resolved content, so never on the large-title navigation bar that overlays the
-  /// scroll view's top, where a drag doesn't scroll) and ends near the bottom. A synthesized drag on
-  /// a loaded simulator can still miss, so up to three; the attempt count is logged either way.
+  /// Pull-to-refresh on Today's scroll view until `id` shows. Waits for `anchor` to be hittable
+  /// (resolved content), then drags from the higher of the anchor's center and just below the
+  /// navigation bar (never on the large-title bar that overlays the scroll view's top, where a drag
+  /// doesn't scroll; an empty state's hint sits low, too short a pull) to near the bottom. A
+  /// synthesized drag on a loaded simulator can still miss, so up to three; the attempt count is
+  /// logged either way.
   private func pullToRefresh(
     from anchor: String, until id: String, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -116,7 +127,10 @@ final class TodayJourneyTests: XCTestCase {
     for attempt in 1...3 {
       let start = element(anchor)
       waitForHittable(start, "\(anchor) not hittable to pull from", file: file, line: line)
-      start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      let bar = app.navigationBars.firstMatch
+      let startY = bar.exists ? min(start.frame.midY, bar.frame.maxY + 24) : start.frame.midY
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      origin.withOffset(CGVector(dx: screen.frame.midX, dy: startY))
         .press(
           forDuration: 0.2, thenDragTo: screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
           withVelocity: .slow, thenHoldForDuration: 0.5)

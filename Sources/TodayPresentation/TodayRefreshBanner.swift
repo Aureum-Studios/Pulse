@@ -10,17 +10,16 @@ struct TodayRefreshBanner: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Label {
-        Text(problem.message)
-          .font(.subheadline)
-          .fixedSize(horizontal: false, vertical: true)
-      } icon: {
-        Image(systemName: "exclamationmark.triangle.fill")
-          .foregroundStyle(.orange)
-          .accessibilityHidden(true)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityIdentifier(TodayAccessibilityID.refreshFailedMessage)
+      // Icon and text side by side, not a `Label`: a Label hands its identifier to the icon too,
+      // so the icon (read "Warning") would answer for the message.
+      Image(systemName: "exclamationmark.triangle.fill")
+        .foregroundStyle(.orange)
+        .accessibilityHidden(true)
+      Text(problem.message)
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier(TodayAccessibilityID.refreshFailedMessage)
       Button(problem.actionTitle, action: tryAgain)
         .buttonStyle(.bordered)
         .accessibilityIdentifier(TodayAccessibilityID.refreshFailedTryAgain)
