@@ -58,8 +58,10 @@ public final class StorageSettingsModel {
     isConfirmingClear = false
   }
 
+  /// Called by the dialog's destructive button. SwiftUI dismisses the dialog (`cancelClear`)
+  /// before that button's work runs, so this doesn't require `isConfirmingClear`.
   public func confirmClear() async {
-    guard isConfirmingClear, !isClearing else { return }
+    guard !isClearing else { return }
     isConfirmingClear = false
     isClearing = true
     defer { isClearing = false }

@@ -67,6 +67,19 @@ struct BulkTests {
     #expect(!list.isSelecting)
   }
 
+  /// SwiftUI dismisses a confirmation dialog (its binding goes false → `cancelPending`) before
+  /// the destructive button's `Task` runs, so the dialog hands back the confirmation it showed.
+  @Test func theConfirmButtonStillHidesAfterTheDialogDismissed() async throws {
+    let mutations = RecordingMutations()
+    let list = selecting(["a", "b"], mutations)
+    await list.request(.hide, rows: rows)
+    let pending = try #require(list.pendingConfirmation)
+    list.cancelPending()  // dialog dismissal
+    await list.confirm(pending, rows: rows)
+    #expect(mutations.edits == [.hidden(true, "a"), .hidden(true, "b")])
+    #expect(!list.isSelecting)
+  }
+
   @Test func cancellingHideKeepsTheItemsAndTheSelection() async {
     let mutations = RecordingMutations()
     let list = selecting(["a"], mutations)

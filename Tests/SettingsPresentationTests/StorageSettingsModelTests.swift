@@ -59,6 +59,19 @@ struct StorageSettingsModelTests {
     #expect(changes.count == 1)
   }
 
+  /// SwiftUI dismisses the dialog (binding false → `cancelClear`) before the confirm button's
+  /// `Task` runs; the confirmed clear must still happen.
+  @Test func theConfirmButtonStillClearsAfterTheDialogDismissed() async {
+    let cache = FakeCache(bytes: 5_000)
+    let model = StorageSettingsModel(cache: cache)
+    await model.reload()
+    model.requestClear()
+    model.cancelClear()  // dialog dismissal
+    await model.confirmClear()
+    #expect(cache.clears == 1)
+    #expect(model.size == .bytes(120))
+  }
+
   @Test func aFailedClearSaysSoAndKeepsTheSize() async {
     let cache = FakeCache(bytes: 5_000)
     cache.failClear = true

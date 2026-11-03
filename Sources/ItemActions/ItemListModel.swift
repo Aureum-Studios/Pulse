@@ -97,6 +97,12 @@ public final class ItemListModel {
   /// Confirms the pending action, applied to those of its rows that still exist.
   public func confirmPending(rows: [ItemRow]) async {
     guard let pending = pendingConfirmation else { return }
+    await confirm(pending, rows: rows)
+  }
+
+  /// Runs the confirmation a dialog showed. The dialog passes it back because SwiftUI dismisses
+  /// it (`cancelPending`) before the destructive button's work runs.
+  public func confirm(_ pending: ItemBulkConfirmation, rows: [ItemRow]) async {
     pendingConfirmation = nil
     let ids = Set(pending.itemIDs)
     await runBulk(pending.action, on: rows.filter { ids.contains($0.id) }, isSelection: pending.isSelection)

@@ -68,7 +68,7 @@ public struct ItemList<RowContent: View>: View {
       presenting: model.pendingConfirmation
     ) { pending in
       Button(pending.confirmTitle, role: .destructive) {
-        Task { await model.confirmPending(rows: rows) }
+        Task { await model.confirm(pending, rows: rows) }
       }
       .accessibilityIdentifier("itemList.confirm.hide")
       Button(ItemActionsCopy.cancel, role: .cancel) { model.cancelPending() }

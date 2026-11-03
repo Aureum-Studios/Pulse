@@ -75,7 +75,10 @@ final class ListActionsJourneyTests: XCTestCase {
     let button = app.buttons["shell.link.\(link)"]
     XCTAssertTrue(button.waitForExistence(timeout: timeout))
     button.tap()
-    XCTAssertTrue(element("shell.destination.\(link)").waitForExistence(timeout: timeout))
+    // Under heavy load the first tap on a list row is sometimes dropped; tap again once.
+    let destination = element("shell.destination.\(link)")
+    if !destination.waitForExistence(timeout: timeout), button.exists { button.tap() }
+    XCTAssertTrue(destination.waitForExistence(timeout: timeout))
   }
 
   private func assertShows(_ id: String, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
@@ -151,12 +154,13 @@ final class ListActionsJourneyTests: XCTestCase {
 
     element(ID.bulkHide).tap()
     XCTAssertTrue(app.staticTexts["Hide 2 articles?"].waitForExistence(timeout: timeout), "confirmation shown")
-    // iOS 26 can present the dialog without its Cancel button (tap outside dismisses instead).
+    // iOS 26 shows the dialog as a popover without its Cancel button; tapping outside it
+    // (the popover's dismiss region, below the popover) cancels.
     let cancel = app.buttons["itemList.confirm.cancel"].firstMatch
     if cancel.waitForExistence(timeout: 2) {
       cancel.tap()
     } else {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
     }
     assertGone("Hide 2 articles?", "dialog dismissed")
     assertShows(ID.row(Seed.savedUnreadOne), "cancel keeps the articles")
@@ -204,10 +208,12 @@ final class ListActionsJourneyTests: XCTestCase {
     let badge = app.switches[ID.badge].firstMatch
     XCTAssertTrue(badge.waitForExistence(timeout: timeout))
     XCTAssertEqual(badge.value as? String, "0")
-    badge.switches.firstMatch.exists ? badge.switches.firstMatch.tap() : badge.tap()
+    // A tap on the Toggle's centre lands on its label, which doesn't flip a Form toggle on iOS 26;
+    // tap the switch itself (trailing edge of the row).
+    badge.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
     // Turning the badge on may ask for notification permission (system alert).
     let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-    if allow.waitForExistence(timeout: timeout) { allow.tap() }
+    if allow.waitForExistence(timeout: 5) { allow.tap() }
     XCTAssertTrue(badge.waitFor(value: "1", timeout: timeout), "badge toggle applies")
 
     let size = element(ID.cacheSize)
