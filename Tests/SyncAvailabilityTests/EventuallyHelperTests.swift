@@ -2,10 +2,11 @@ import Foundation
 import Testing
 @testable import SyncAvailability
 
-/// Pins the module's shared `eventually(timeout:)` wait helper (Eventually.swift),
-/// which the gated recovery tests rely on (AUR-76 r4): a never-true condition fails, one that only
-/// holds after the deadline passes via the final look, a true condition is checked once, and on an
-/// injected clock the timeout path polls until the deadline, takes one final look and stops (AUR-85).
+/// Pins the module's shared `eventually(timeout:pollInterval:clock:sourceLocation:_:)` wait helper
+/// (Eventually.swift), which the gated recovery tests rely on (AUR-76 r4): a never-true condition
+/// fails, one that only holds after the deadline passes via the final look, a true condition is
+/// checked once, and on an injected clock the timeout path polls until the deadline, takes one final
+/// look and stops (AUR-85).
 /// The suite time limit turns a helper that stops stopping into a named failure instead of a hang.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
@@ -43,11 +44,12 @@ struct EventuallyHelperTests {
   /// `swift test` process can't stretch it (AUR-85: a wall-clock bound failed at 2.55 s under load).
   /// Each poll sleep advances the clock by exactly `pollInterval`, so with a timeout that is a whole
   /// number of intervals the helper polls `timeout / pollInterval` times before the deadline, then
-  /// takes the one final look, and never sleeps past the deadline.
-  @Test
-  func timeoutPathPollsAndStopsPromptly() async {
+  /// takes the one final look, and never sleeps past the deadline. The expected counts are literal
+  /// and the intervals differ, so a helper that ignores `pollInterval` fails at least one case (AUR-87).
+  @Test(arguments: [(pollIntervalMs: 5, expectedCalls: 11), (pollIntervalMs: 10, expectedCalls: 6)])
+  func timeoutPathPollsAndStopsPromptly(pollIntervalMs: Int, expectedCalls: Int) async {
     let timeout = Duration.milliseconds(50)
-    let pollInterval = Duration.milliseconds(5)
+    let pollInterval = Duration.milliseconds(pollIntervalMs)
     let clock = StepClock()
     let start = clock.now
     var calls = 0
@@ -57,7 +59,7 @@ struct EventuallyHelperTests {
         return false
       }
     }
-    #expect(calls == Int(timeout / pollInterval) + 1)
+    #expect(calls == expectedCalls)
     #expect(start.duration(to: clock.now) == timeout)
   }
 }
