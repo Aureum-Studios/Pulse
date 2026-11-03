@@ -45,7 +45,7 @@ struct EventuallyHelperTests {
   /// Each poll sleep advances the clock by exactly `pollInterval`, so with a timeout that is a whole
   /// number of intervals the helper polls `timeout / pollInterval` times before the deadline, then
   /// takes the one final look, and never sleeps past the deadline. The expected counts are literal
-  /// and the intervals differ, so a helper that ignores `pollInterval` fails the 10 ms case (AUR-87).
+  /// and the intervals differ, so a helper that ignores `pollInterval` fails at least one case (AUR-87).
   @Test(arguments: [(pollIntervalMs: 5, expectedCalls: 11), (pollIntervalMs: 10, expectedCalls: 6)])
   func timeoutPathPollsAndStopsPromptly(pollIntervalMs: Int, expectedCalls: Int) async {
     let timeout = Duration.milliseconds(50)

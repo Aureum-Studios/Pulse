@@ -11,6 +11,7 @@ import Testing
 ///
 /// `pollInterval` and `clock` exist so EventuallyHelperTests can pin the poll-then-stop contract on a
 /// clock it controls; real call sites keep the defaults (5 ms on `ContinuousClock`).
+/// `pollInterval` must be positive; a zero or negative value traps (precondition).
 @MainActor
 func eventually(
   timeout: Duration = .seconds(10),
