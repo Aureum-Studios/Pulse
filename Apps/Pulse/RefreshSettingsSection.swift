@@ -1,6 +1,8 @@
 import RefreshCoordinator
 import RefreshPresentation
+import SettingsPresentation
 import SwiftUI
+import TodayPresentation
 
 /// Settings → Refresh (AUR-41): interval picker (a request to the OS, applied via
 /// `RefreshEnvironment.intervalDidChange`), best-effort explanation, and last successful refresh.
@@ -39,6 +41,7 @@ struct SettingsView: View {
   var body: some View {
     Form {
       RefreshSettingsSection(refresh: refresh)
+      TodaySettingsSection(unreadOnly: Bindable(TodayUnreadOnlySetting.shared).unreadOnly)
     }
     .formStyle(.grouped)
     .navigationTitle("Settings")
