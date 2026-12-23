@@ -20,18 +20,21 @@ concurrency:
 env:
   # Pinned Xcode (Swift 6 toolchain, needed for swift-tools-version 6.0,
   # Swift Testing and the objectVersion 77 project). Bump together with runs-on.
-  XCODE_VERSION: "26.6"
+  # macos-15 ships Xcode 26.3; its runner pool is often picked up faster than macos-26.
+  XCODE_VERSION: "26.3"
 
 defaults:
   run:
     # Explicit bash => `-eo pipefail`, so `cmd | xcbeautify` fails when cmd fails.
     shell: bash
 
+# All checks run sequentially in ONE macOS job, so each PR waits for a single
+# runner pickup (the free plan allows 5 concurrent macOS jobs per org).
 jobs:
-  package:
-    name: Package tests (macOS)
-    runs-on: macos-26
-    timeout-minutes: 30
+  ci:
+    name: CI (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -47,35 +50,24 @@ jobs:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+            SourcePackages
+          key: spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Pulse.xcodeproj/project.pbxproj') }}
           restore-keys: |
             spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
 
+      # xcbeautify (preinstalled on the runner) turns compiler warnings and
+      # errors into inline PR annotations.
       - name: Resolve dependencies
         run: swift package resolve
 
-      # xcbeautify (preinstalled on the runner) turns compiler warnings and
-      # errors into inline PR annotations.
       - name: Build package and tests
         run: swift build --build-tests 2>&1 | xcbeautify --renderer github-actions
 
       - name: Run package tests (all test targets)
         run: swift test --skip-build
 
-  reader-ios:
-    # The Pulse app target doesn't link ReaderPresentation, so its iOS-only glue
-    # (SafariServices `SafariView`) is compiled only here.
-    name: Build ReaderPresentation (iOS)
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
-        run: |
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          xcodebuild -version
-
+      # The Pulse app target doesn't link ReaderPresentation, so its iOS-only glue
+      # (SafariServices `SafariView`) is compiled only here.
       # Built from a copy without Pulse.xcodeproj: with both present, xcodebuild
       # picks the app project and the package scheme isn't found.
       - name: Build ReaderPresentation (iOS Simulator)
@@ -91,93 +83,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | xcbeautify --renderer github-actions
 
-  app:
-    name: Build app (${{ matrix.platform }})
-    runs-on: macos-26
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: iOS
-            destination: generic/platform=iOS Simulator
-          - platform: macOS
-            destination: generic/platform=macOS
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
-        run: |
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          xcodebuild -version
-
-      - name: Cache SwiftPM packages
-        uses: actions/cache@v6
-        with:
-          path: SourcePackages
-          key: xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Pulse.xcodeproj/project.pbxproj') }}
-          restore-keys: |
-            xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
-
       # Builds the committed Pulse.xcodeproj (scheme "Pulse"), which also
       # compiles the FeedFetching/SyncStore packages for the target platform.
       # No signing in CI (out of scope).
-      - name: Build Pulse (${{ matrix.platform }})
+      - name: Build Pulse (macOS)
         run: |
           xcodebuild build \
             -project Pulse.xcodeproj \
             -scheme Pulse \
             -configuration Debug \
-            -destination "${{ matrix.destination }}" \
-            -derivedDataPath DerivedData \
-            -clonedSourcePackagesDirPath SourcePackages \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | xcbeautify --renderer github-actions
-
-      # Compiles the PulseUITests bundle (AUR-70 onboarding journey) so a break in the UI tests
-      # fails CI. The ui-tests job below runs them on a booted simulator.
-      - name: Build Pulse UI tests (iOS)
-        if: matrix.platform == 'iOS'
-        run: |
-          xcodebuild build-for-testing \
-            -project Pulse.xcodeproj \
-            -scheme Pulse \
-            -configuration Debug \
-            -destination "${{ matrix.destination }}" \
-            -derivedDataPath DerivedData \
-            -clonedSourcePackagesDirPath SourcePackages \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | xcbeautify --renderer github-actions
-
-  ui-tests:
-    # Runs PulseUITests (onboarding journey + app shell smoke) on a booted iOS
-    # Simulator, so UI tests no longer need a local Mac.
-    name: UI tests (iOS Simulator)
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
-        run: |
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          xcodebuild -version
-
-      - name: Cache SwiftPM packages
-        uses: actions/cache@v6
-        with:
-          path: SourcePackages
-          key: xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Pulse.xcodeproj/project.pbxproj') }}
-          restore-keys: |
-            xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
-
-      - name: Build Pulse and PulseUITests for testing (iOS Simulator)
-        run: |
-          xcodebuild build-for-testing \
-            -project Pulse.xcodeproj \
-            -scheme Pulse \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination 'generic/platform=macOS' \
             -derivedDataPath DerivedData \
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
@@ -214,6 +129,22 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
 
+      # Builds the app for iOS and compiles the PulseUITests bundle (AUR-70
+      # onboarding journey) for the booted simulator.
+      - name: Build Pulse and PulseUITests for testing (iOS Simulator)
+        run: |
+          xcodebuild build-for-testing \
+            -project Pulse.xcodeproj \
+            -scheme Pulse \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions
+
+      # Runs PulseUITests (onboarding journey + app shell smoke) on the booted
+      # iOS Simulator, reusing the build above, so UI tests no longer need a local Mac.
       - name: Run PulseUITests
         run: |
           xcodebuild test-without-building \
