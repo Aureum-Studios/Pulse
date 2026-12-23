@@ -135,7 +135,7 @@ jobs:
             2>&1 | xcbeautify --renderer github-actions
 
       # Compiles the PulseUITests bundle (AUR-70 onboarding journey) so a break in the UI tests
-      # fails CI. Running them needs a booted simulator; that stays a local / Mac step.
+      # fails CI. The ui-tests job below runs them on a booted simulator.
       - name: Build Pulse UI tests (iOS)
         if: matrix.platform == 'iOS'
         run: |
@@ -148,3 +148,91 @@ jobs:
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | xcbeautify --renderer github-actions
+
+  ui-tests:
+    # Runs PulseUITests (onboarding journey + app shell smoke) on a booted iOS
+    # Simulator, so UI tests no longer need a local Mac.
+    name: UI tests (iOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Pulse.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+
+      - name: Build Pulse and PulseUITests for testing (iOS Simulator)
+        run: |
+          xcodebuild build-for-testing \
+            -project Pulse.xcodeproj \
+            -scheme Pulse \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions
+
+      # Pick a simulator at run time instead of hardcoding a device/OS that a
+      # runner image update could remove: newest iOS runtime, prefer an iPhone
+      # Pro (not Pro Max), else any iPhone.
+      - name: Pick and boot an iPhone simulator
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          def ver(rt):
+              m = re.search(r"iOS-(\d+(?:-\d+)*)", rt)
+              return tuple(int(x) for x in m.group(1).split("-")) if m else ()
+          runtimes = sorted((rt for rt in data if "SimRuntime.iOS-" in rt), key=ver, reverse=True)
+          for rt in runtimes:
+              phones = [d for d in data[rt] if d.get("isAvailable", True) and d["name"].startswith("iPhone")]
+              if not phones:
+                  continue
+              pro = [d for d in phones if d["name"].endswith(" Pro")]
+              pick = (pro or phones)[0]
+              print(pick["udid"])
+              print("selected %s on %s (%s)" % (pick["name"], rt, pick["udid"]), file=sys.stderr)
+              break
+          else:
+              sys.exit("no available iPhone simulator")
+          ')
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          # Stop the host keyboard from changing the software keyboard layout in tests.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Run PulseUITests
+        run: |
+          xcodebuild test-without-building \
+            -project Pulse.xcodeproj \
+            -scheme Pulse \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            -only-testing:PulseUITests \
+            -resultBundlePath PulseUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions
+
+      - name: Upload UI test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseUITests-xcresult
+          path: PulseUITests.xcresult
+          retention-days: 7
+          if-no-files-found: warn
