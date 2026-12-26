@@ -41,7 +41,7 @@ final class WidgetDeepLinkTests: XCTestCase {
     continueAfterFailure = false
     XCUIDevice.shared.orientation = .portrait
     app = XCUIApplication()
-    app.launchArguments += ["-PulseResetFirstRun", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchArguments += ["-PulseUITest", "-PulseResetFirstRun", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
   }
 
@@ -49,6 +49,9 @@ final class WidgetDeepLinkTests: XCTestCase {
     let skip = app.buttons[ID.skip]
     XCTAssertTrue(skip.waitForExistence(timeout: timeout), "onboarding not shown")
     skip.tap()
+    // `XCUIApplication.open(_:)` forwards `app.launchArguments`; drop the one-shot reset flag so
+    // opening a deep link after onboarding stays past first run while keeping `-PulseUITest`.
+    app.launchArguments.removeAll { $0 == "-PulseResetFirstRun" }
   }
 
   func testDeepLinkOpensOverTodayAndDoneReturns() throws {
