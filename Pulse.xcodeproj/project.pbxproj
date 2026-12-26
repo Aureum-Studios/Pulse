@@ -32,7 +32,7 @@
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
 		A56F0000000000000000B001 /* WidgetArticleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F001 /* WidgetArticleView.swift */; };
-		A56F0000000000000000B008 /* WidgetArticleLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F012 /* WidgetArticleLoader.swift */; };
+		A56F0000000000000000B008 /* WidgetArticleLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F017 /* WidgetArticleLoader.swift */; };
 		A56F0000000000000000B002 /* WidgetIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F002 /* WidgetIsolation.swift */; };
 		A56F0000000000000000B003 /* WidgetDeepLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */; };
 		A56F0000000000000000B004 /* WidgetBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D004 /* WidgetBridge */; };
@@ -77,7 +77,7 @@
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
 		A56F0000000000000000F001 /* WidgetArticleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArticleView.swift; sourceTree = "<group>"; };
-		A56F0000000000000000F012 /* WidgetArticleLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArticleLoader.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F017 /* WidgetArticleLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArticleLoader.swift; sourceTree = "<group>"; };
 		A56F0000000000000000F002 /* WidgetIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIsolation.swift; sourceTree = "<group>"; };
 		A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDeepLinkTests.swift; sourceTree = "<group>"; };
 		A56F0000000000000000F004 /* Pulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Pulse.entitlements; sourceTree = "<group>"; };
@@ -155,7 +155,7 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
-				A56F0000000000000000F012 /* WidgetArticleLoader.swift */,
+				A56F0000000000000000F017 /* WidgetArticleLoader.swift */,
 				A56F0000000000000000F001 /* WidgetArticleView.swift */,
 				A56F0000000000000000F002 /* WidgetIsolation.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
