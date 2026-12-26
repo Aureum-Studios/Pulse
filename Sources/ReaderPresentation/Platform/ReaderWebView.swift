@@ -171,7 +171,7 @@ public struct ReaderWebView {
 #if canImport(UIKit)
 extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
   /// Whether the reader pages on swipes (the app passes `onSwipe` only where it does).
-  private var pagesOnSwipe: Bool {
+  private nonisolated var pagesOnSwipe: Bool {
     MainActor.assumeIsolated { parent?.onSwipe != nil }
   }
 
