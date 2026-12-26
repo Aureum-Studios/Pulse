@@ -51,7 +51,7 @@ final class TodayEnvironment {
     }
     #if DEBUG
       if ProcessInfo.processInfo.arguments.contains(TodayFixture.resetSettingsArgument) {
-        UserDefaults.standard.removeObject(forKey: TodayUnreadOnlySetting.key)
+        unreadOnly.reset()
       }
       fixture = TodayFixture.make(
         arguments: ProcessInfo.processInfo.arguments, libraryAdditionsRefresh: libraryAdditionsRefresh)

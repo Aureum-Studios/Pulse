@@ -55,6 +55,8 @@ public final class TodayScreenModel {
   @ObservationIgnored private let refresh: @MainActor () async -> TodayRefreshOutcome
   /// Bumped by every read; each read keeps the value it started with.
   @ObservationIgnored private var generation = 0
+  /// Bumped by every pull; a pull that finishes after a later one started leaves the banner alone.
+  @ObservationIgnored private var pullSequence = 0
   /// The generation of the read whose result is on screen (0: none yet).
   @ObservationIgnored private var appliedGeneration = 0
   public let libraryAdditionsRefresh: TodayRefreshActivity
@@ -125,7 +127,18 @@ public final class TodayScreenModel {
   /// Pull-to-refresh (and the Mac Refresh command): refresh every feed, then read Today again.
   /// Some or every feed failing shows the banner; success clears it; cancelling changes nothing.
   public func pullToRefresh() async {
-    switch await refresh() {
+    pullSequence += 1
+    let pull = pullSequence
+    let outcome = await refresh()
+    // Overlapping pulls (if the refresh doesn't coalesce them): only the latest one started decides.
+    if pull == pullSequence {
+      apply(outcome)
+    }
+    await reload()
+  }
+
+  private func apply(_ outcome: TodayRefreshOutcome) {
+    switch outcome {
     case .succeeded:
       refreshProblem = nil
     case .failed(let failed, let attempted):
@@ -133,7 +146,6 @@ public final class TodayScreenModel {
     case .cancelled:
       break
     }
-    await reload()
   }
 
   /// The banner's Try Again: the same pull again.
@@ -162,7 +174,7 @@ public final class TodayScreenModel {
   nonisolated private static func logReadFailure(_ error: any Error, generation: Int, newest: Int) {
     #if canImport(os)
       log.error(
-        "Today read \(generation, privacy: .public) of \(newest, privacy: .public) failed: \(String(describing: error), privacy: .public)"
+        "Today read \(generation, privacy: .public) of \(newest, privacy: .public) failed: \(String(describing: error), privacy: .private)"
       )
     #endif
   }

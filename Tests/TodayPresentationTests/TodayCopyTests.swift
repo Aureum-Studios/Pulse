@@ -14,6 +14,7 @@ struct TodayCopyTests {
       TodayCopy.failedMessage, TodayCopy.tryAgain, TodayCopy.refresh, TodayCopy.newStories(2),
       TodayCopy.moreInSection(4), TodayCopy.untitled, TodayCopy.sectionTitle(.unfiled),
       TodayCopy.readState(isUnread: true), TodayCopy.readState(isUnread: false),
+      TodayCopy.refreshFailedMessage, TodayCopy.refreshPartlyFailedMessage(failed: 2),
     ]
   }
 

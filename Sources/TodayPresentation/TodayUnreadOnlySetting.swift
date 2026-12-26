@@ -26,4 +26,11 @@ public final class TodayUnreadOnlySetting {
     self.defaults = defaults
     unreadOnly = defaults.object(forKey: Self.key) as? Bool ?? Self.defaultValue
   }
+
+  /// Back to the default, as if never changed: restores the default (observers see it) and forgets
+  /// the stored choice. Debug UI tests launch with the reset-settings argument for this.
+  public func reset() {
+    unreadOnly = Self.defaultValue
+    defaults.removeObject(forKey: Self.key)
+  }
 }

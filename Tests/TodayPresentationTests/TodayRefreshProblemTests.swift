@@ -18,6 +18,19 @@ struct TodayRefreshProblemTests {
     }
   }
 
+  /// A refresh whose pulls wait until the test releases them, in any order.
+  @MainActor
+  private final class GatedRefresh {
+    private var waiting: [CheckedContinuation<TodayRefreshOutcome, Never>] = []
+    var waitingCount: Int { waiting.count }
+    func run() async -> TodayRefreshOutcome {
+      await withCheckedContinuation { waiting.append($0) }
+    }
+    func release(_ index: Int, with outcome: TodayRefreshOutcome) {
+      waiting.remove(at: index).resume(returning: outcome)
+    }
+  }
+
   private func makeModel(_ script: ScriptedRefresh, library: FakeTodayLibrary = FakeTodayLibrary(Fixture.stories))
     -> TodayScreenModel
   {
@@ -120,6 +133,49 @@ struct TodayRefreshProblemTests {
     await model.pullToRefresh()
 
     #expect(model.refreshProblem == TodayRefreshProblem(failed: 1, attempted: 1))
+  }
+
+  /// Overlapping pulls that finish out of order: the one that started last decides the banner,
+  /// even when an earlier one finishes after it.
+  @Test func aLaterPullThatFinishesFirstDecidesTheBanner() async {
+    let gate = GatedRefresh()
+    let model = TodayScreenModel(
+      library: FakeTodayLibrary(Fixture.stories), clock: TestClock(Fixture.now), calendar: Fixture.utc,
+      libraryAdditionsRefresh: TodayRefreshActivity(), refresh: { await gate.run() })
+    await model.reload()
+
+    let older = Task { await model.pullToRefresh() }
+    await waitUntil { gate.waitingCount == 1 }
+    let newer = Task { await model.pullToRefresh() }
+    await waitUntil { gate.waitingCount == 2 }
+
+    gate.release(1, with: .succeeded)
+    await newer.value
+    gate.release(0, with: .failed(failed: 2, attempted: 2))
+    await older.value
+
+    #expect(model.refreshProblem == nil)
+  }
+
+  @Test func anEarlierPullThatFinishesFirstDoesNotDecideTheBanner() async {
+    let gate = GatedRefresh()
+    let model = TodayScreenModel(
+      library: FakeTodayLibrary(Fixture.stories), clock: TestClock(Fixture.now), calendar: Fixture.utc,
+      libraryAdditionsRefresh: TodayRefreshActivity(), refresh: { await gate.run() })
+    await model.reload()
+
+    let older = Task { await model.pullToRefresh() }
+    await waitUntil { gate.waitingCount == 1 }
+    let newer = Task { await model.pullToRefresh() }
+    await waitUntil { gate.waitingCount == 2 }
+
+    gate.release(0, with: .succeeded)
+    await older.value
+    #expect(model.refreshProblem == nil)
+    gate.release(0, with: .failed(failed: 1, attempted: 2))
+    await newer.value
+
+    #expect(model.refreshProblem == TodayRefreshProblem(failed: 1, attempted: 2))
   }
 
   @Test func theBannerShowsOverEmptyStatesToo() async {

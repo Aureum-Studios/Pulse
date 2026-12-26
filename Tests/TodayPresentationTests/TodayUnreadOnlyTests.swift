@@ -112,6 +112,40 @@ struct TodayUnreadOnlyTests {
     #expect(TodayUnreadOnlySetting(defaults: freshDefaults()).unreadOnly == true)
   }
 
+  @Test func resetGoesBackToTheDefaultAndForgetsTheStoredChoice() {
+    let defaults = freshDefaults()
+    let setting = TodayUnreadOnlySetting(defaults: defaults)
+    setting.unreadOnly = false
+
+    setting.reset()
+
+    #expect(setting.unreadOnly == TodayUnreadOnlySetting.defaultValue)
+    #expect(defaults.object(forKey: TodayUnreadOnlySetting.key) == nil)
+    #expect(TodayUnreadOnlySetting(defaults: defaults).unreadOnly == TodayUnreadOnlySetting.defaultValue)
+  }
+
+  /// After the toggle restarted the session, later arrivals follow the scroll again: scrolled down,
+  /// a new story waits behind the pill instead of restarting the session under the reader.
+  @Test func afterAToggleWhileScrolledDownANewStoryStillWaitsBehindThePill() async {
+    let library = FakeTodayLibrary(Self.mixed)
+    let model = TodayScreenModel(
+      library: library, clock: TestClock(Fixture.now), calendar: Fixture.utc,
+      libraryAdditionsRefresh: TodayRefreshActivity(), unreadOnly: true, refresh: { .succeeded })
+    await model.reload()
+    model.isAtTop = false
+    await model.setUnreadOnly(false)
+    let shown = Set(shownIDs(model))
+    #expect(shown == ["unread", "read"])
+
+    var inputs = Self.mixed
+    inputs.library.items.append(Fixture.item("new", minutesAgo: 1, seenMinutesAgo: -0.5))
+    library.inputs = inputs
+    await model.reload()
+
+    #expect(model.newStories?.itemIDs == ["new"])
+    #expect(Set(shownIDs(model)) == shown)
+  }
+
   @Test func remembersTheChoiceOnThisDevice() {
     let defaults = freshDefaults()
     let setting = TodayUnreadOnlySetting(defaults: defaults)
