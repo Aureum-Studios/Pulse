@@ -10,7 +10,7 @@ struct ReaderSessionTests {
   let now = Date(timeIntervalSince1970: 1_800_000_000)
 
   func session(
-    _ library: FakeReaderLibrary, readState: FakeReadStateWriter = FakeReadStateWriter(),
+    _ library: FakeReaderLibrary, readState: any ReaderReadStateWriting = FakeReadStateWriter(),
     ids: [String] = ["a", "b", "c"], open: String = "b", source: ReaderPagingSource = .starred
   ) -> ReaderSession {
     let context = ReaderPagingContext(source: source, orderedItemIDs: ids, openedItemID: open)!
@@ -119,7 +119,7 @@ struct ReaderSessionTests {
     let full = session(library, open: "a")
     await full.open()
     #expect(full.bodyHTML == "<p>Full</p>")
-    #expect(full.headerHTML.contains("reader-title"))
+    #expect(full.header.map { ReaderHeaderRenderer.html($0) }?.contains("reader-title") == true)
     let summary = session(library, open: "b")
     await summary.open()
     #expect(summary.bodyHTML == "Summary")
@@ -131,7 +131,7 @@ struct ReaderSessionTests {
     let reader = session(library, readState: readState)
     await reader.open()
     #expect(reader.article == nil)
-    #expect(reader.isMissing)
+    #expect(reader.loadState == .missing)
     await reader.toggleRead()
     reader.toggleStar()
     #expect(readState.writes.isEmpty && library.writes.isEmpty)
@@ -153,11 +153,120 @@ struct ReaderSessionTests {
     #expect(reader.article?.isRead == true)
   }
 
+  // MARK: Review round 1
+
+  @Test func aFailedFetchIsLoadFailedNotMissingAndTryAgainReloads() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)])
+    library.failReads = true
+    let readState = FakeReadStateWriter(library: library)
+    let reader = session(library, readState: readState)
+    #expect(reader.loadState == .loading)
+    await reader.open()
+    #expect(reader.loadState == .loadFailed)
+    #expect(reader.article == nil)
+    #expect(!reader.actionFailed)
+    #expect(readState.writes.isEmpty)
+
+    library.failReads = false
+    await reader.open()  // Try Again
+    #expect(reader.loadState == .loaded)
+    #expect(reader.article != nil)
+  }
+
+  @Test func aLoadedArticleIsLoadedAndAMissingOneIsMissing() async {
+    let reader = session(FakeReaderLibrary(["b": .fixture(isRead: true)]))
+    await reader.open()
+    #expect(reader.loadState == .loaded)
+    let missing = session(FakeReaderLibrary([:]))
+    await missing.open()
+    #expect(missing.loadState == .missing)
+  }
+
+  @Test func rapidReadTogglesAlternateInsteadOfRepeatingTheStaleState() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)])
+    let readState = SuspendingReadStateWriter(library: library)
+    let reader = session(library, readState: readState)
+    await reader.open()
+    let first = Task { await reader.toggleRead() }
+    await readState.waitUntilWriteStarts()
+    let second = Task { await reader.toggleRead() }
+    // Let the second tap reach its write (or queue behind the first).
+    for _ in 0..<20 { await Task.yield() }
+    readState.finishWrites()
+    await first.value
+    await second.value
+    #expect(readState.writes == [false, true])
+    #expect(reader.article?.isRead == true)
+  }
+
+  @Test func markingUnreadWhileOpeningSupersedesTheAutomaticMarkRead() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: false)])
+    let readState = SuspendingReadStateWriter(library: library)
+    let reader = session(library, readState: readState)
+    let opening = Task { await reader.open() }
+    await readState.waitUntilWriteStarts()
+    #expect(readState.writes == [true])
+    // Shown unread while the automatic mark is in flight: the tap means "mark read"? No: the
+    // user sees "Mark as Read" only if unread; here the tap is a toggle of the shown state.
+    // Two taps return to unread, which the automatic mark must not undo.
+    let t1 = Task { await reader.toggleRead() }
+    for _ in 0..<20 { await Task.yield() }
+    let t2 = Task { await reader.toggleRead() }
+    for _ in 0..<20 { await Task.yield() }
+    readState.finishWrites()
+    await opening.value
+    await t1.value
+    await t2.value
+    #expect(reader.article?.isRead == false)
+    #expect(readState.writes.last == false)
+  }
+
+  @Test func textSizeAtTheBoundsIsNotWrittenAgain() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)], textSize: 3.0)
+    let reader = session(library)
+    await reader.open()
+    reader.adjustTextSize(by: 1)
+    #expect(reader.textSize == 3.0)
+    #expect(library.writes.isEmpty)
+
+    let small = FakeReaderLibrary(["b": .fixture(isRead: true)], textSize: 0.5)
+    let smallest = session(small)
+    await smallest.open()
+    smallest.adjustTextSize(by: -1)
+    #expect(smallest.textSize == 0.5)
+    #expect(small.writes.isEmpty)
+  }
+
+  @Test func aFailedTextSizeWriteIsReportedAndKeepsTheShownSize() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)], textSize: 1.0)
+    let reader = session(library)
+    await reader.open()
+    library.failWrites = true
+    reader.adjustTextSize(by: 1)
+    #expect(reader.actionFailed)
+    #expect(reader.textSize == 1.0)
+    #expect(library.textSize == 1.0)
+  }
+
+  @Test func theHeaderAndControlsMatchTheRenderedDocument() async throws {
+    let library = FakeReaderLibrary(["b": .fixture()])
+    let reader = session(library)
+    await reader.open()
+    let article = try #require(reader.article)
+    let document = ReaderDocumentBuilder.build(article: article, textSize: reader.textSize)
+    #expect(reader.header == document.header)
+    #expect(reader.controls == document.controls)
+  }
+
   @Test("a drag pages only when it's long and mostly horizontal; leftward is next")
   func swipeClassification() {
     #expect(ReaderSwipe(dx: -80, dy: 10) == .next)
     #expect(ReaderSwipe(dx: 80, dy: -10) == .previous)
     #expect(ReaderSwipe(dx: -59, dy: 0) == nil)
+    // Exactly the minimum distance pages (M01).
+    #expect(ReaderSwipe(dx: -ReaderSwipe.minimumDistance, dy: 0) == .next)
+    #expect(ReaderSwipe(dx: ReaderSwipe.minimumDistance, dy: 0) == .previous)
+    #expect(ReaderSwipe(dx: -ReaderSwipe.minimumDistance + 0.5, dy: 0) == nil)
     #expect(ReaderSwipe(dx: -100, dy: 60) == nil)
     #expect(ReaderSwipe(dx: 0, dy: -300) == nil)
     #expect(ReaderSwipe(dx: 120, dy: 60) == .previous)
@@ -190,13 +299,17 @@ final class FakeReaderLibrary: ReaderLibrary {
   var textSize: Double
   var writes: [Write] = []
   var failWrites = false
+  var failReads = false
 
   init(_ articles: [String: ReaderArticle], textSize: Double = 1.0) {
     self.articles = articles
     self.textSize = textSize
   }
 
-  func article(id: String) throws -> ReaderArticle? { articles[id] }
+  func article(id: String) throws -> ReaderArticle? {
+    if failReads { throw FakeWriteFailure() }
+    return articles[id]
+  }
   func storedTextSize() throws -> Double { textSize }
 
   func setTextSize(_ size: Double) throws {
@@ -236,5 +349,38 @@ final class FakeReadStateWriter: ReaderReadStateWriting {
     if fail { throw FakeWriteFailure() }
     library?.articles[itemID]?.isRead = read
     writes.append(Write(read: read, itemID: itemID, at: date))
+  }
+}
+
+/// A read-state writer whose writes suspend until the test lets them finish, to interleave taps.
+@MainActor
+final class SuspendingReadStateWriter: ReaderReadStateWriting {
+  weak var library: FakeReaderLibrary?
+  var writes: [Bool] = []
+  private var held: [CheckedContinuation<Void, Never>] = []
+  private var startWaiters: [CheckedContinuation<Void, Never>] = []
+  private var released = false
+
+  init(library: FakeReaderLibrary?) { self.library = library }
+
+  func setRead(_ read: Bool, itemID: String, at date: Date) async throws {
+    writes.append(read)
+    startWaiters.forEach { $0.resume() }
+    startWaiters = []
+    if !released {
+      await withCheckedContinuation { held.append($0) }
+    }
+    library?.articles[itemID]?.isRead = read
+  }
+
+  func waitUntilWriteStarts() async {
+    if !writes.isEmpty { return }
+    await withCheckedContinuation { startWaiters.append($0) }
+  }
+
+  func finishWrites() {
+    released = true
+    held.forEach { $0.resume() }
+    held = []
   }
 }

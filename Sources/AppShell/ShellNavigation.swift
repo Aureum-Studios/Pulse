@@ -82,11 +82,13 @@ public final class ShellNavigation {
 
   /// Which list the Saved area shows (a bare Saved root shows Starred). Setting it switches lists
   /// in place: the Saved stack becomes just that list (a reader open over the other list closes),
-  /// never a push, so flipping back and forth doesn't grow the stack. Non-Saved values are ignored.
+  /// never a push, so flipping back and forth doesn't grow the stack. Non-Saved values are ignored,
+  /// and so is writing back the list already shown (a `Picker` echoing its selection), which keeps
+  /// an open reader and never takes the selected tab.
   public var savedSwitch: ShellDestination {
     get { ShellSidebar.row(for: path(for: .saved).first ?? ShellTab.saved.root) }
     set {
-      guard Self.savedSwitchOptions.contains(newValue) else { return }
+      guard Self.savedSwitchOptions.contains(newValue), newValue != savedSwitch else { return }
       selection = newValue
     }
   }
@@ -132,8 +134,12 @@ public final class ShellNavigation {
   ///
   /// Writing back a tab's unchanged path is a no-op: `TabView` keeps every tab's
   /// `NavigationStack` alive, and a hidden tab echoing its path must not take over the window.
+  ///
+  /// The reader is only ever the top of a stack (``openReader(_:)`` replaces it, never stacks
+  /// it): a path with a reader below the top, or with more than one, is rejected whole.
   public func setPath(_ path: [ShellDestination], for tab: ShellTab) {
     guard tabs.contains(tab), path.allSatisfy({ $0.tab == tab }) else { return }
+    guard path.dropLast().allSatisfy({ !$0.isReader }) else { return }
     guard path != self.path(for: tab) else { return }
     stacks[tab] = path
     selectedTab = tab
@@ -142,11 +148,12 @@ public final class ShellNavigation {
   /// Folders changed (sync, delete): a stack is cut below the first folder that's gone, so a
   /// deleted folder falls back to whatever was under it. On iPhone that's the Following root list
   /// (or All Following, if it was pushed under the folder); in the split view the sidebar row
-  /// falls back to All Following, the bare Following root's row.
+  /// falls back to All Following, the bare Following root's row. A reader opened from a folder
+  /// counts as that folder, so a reader left over a deleted folder goes too.
   public func foldersDidChange(ids: Set<String>) {
     for (tab, stack) in stacks {
       let gone = stack.firstIndex {
-        if case .folder(let id) = $0 { return !ids.contains(id) }
+        if case .folder(let id) = $0.listDestination { return !ids.contains(id) }
         return false
       }
       if let gone { stacks[tab] = Array(stack[..<gone]) }

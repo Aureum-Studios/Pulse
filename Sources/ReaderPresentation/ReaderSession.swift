@@ -37,6 +37,12 @@ public enum ReaderSwipe: Sendable, Equatable {
   }
 }
 
+/// Where loading the reader page stands (AUR-50 r1, B4). A failed fetch (`loadFailed`) is not a
+/// missing item: the view offers Try Again for it.
+public enum ReaderLoadState: Sendable, Equatable {
+  case loading, loaded, missing, loadFailed
+}
+
 /// One open reader page: the article, its controls and their actions (stories 65–77). Swiping is
 /// a new page: the caller opens ``next`` / ``previous`` and gets a new session.
 @MainActor
@@ -45,8 +51,8 @@ public final class ReaderSession {
   public let context: ReaderPagingContext<String>
   public private(set) var article: ReaderArticle?
   public private(set) var textSize: Double = 1.0
-  /// `true` after ``open()`` found no item for ``context``'s current id.
-  public private(set) var isMissing = false
+  /// Loading / loaded / missing (no item for ``context``'s current id) / loadFailed (the fetch threw).
+  public private(set) var loadState: ReaderLoadState = .loading
   /// A write failed; the shown state is re-read from the library, so it never claims a change
   /// that was not stored. The view shows an alert and resets this.
   public var actionFailed = false
@@ -55,6 +61,13 @@ public final class ReaderSession {
   @ObservationIgnored private let readState: any ReaderReadStateWriting
   @ObservationIgnored private let titles: ReaderControl.Titles
   @ObservationIgnored private let clock: () -> Date
+  /// Tail of the serialized read-state writes (B5): each waits for the one before it.
+  @ObservationIgnored private var readWrites: Task<Void, Never>?
+  /// The read value the queued toggles lead to, so a tap during an in-flight write flips from the
+  /// intended state, not the stale stored one. `nil` when no toggle is queued.
+  @ObservationIgnored private var intendedRead: Bool?
+  /// An explicit toggle was asked for; ``open()``'s auto-mark-read then yields to it.
+  @ObservationIgnored private var userToggledRead = false
 
   public init(
     context: ReaderPagingContext<String>, library: any ReaderLibrary, readState: any ReaderReadStateWriting,
@@ -79,18 +92,51 @@ public final class ReaderSession {
     }
   }
 
-  /// Loads the article and text size, then marks an unread article read (story 74).
+  /// Loads the article and text size, then marks an unread article read (story 74). Also Try Again
+  /// after ``ReaderLoadState/loadFailed``.
   public func open() async {
+    loadState = .loading
     textSize = (try? library.storedTextSize()) ?? 1.0
-    reload()
-    isMissing = article == nil
-    guard let document, document.marksReadOnOpen else { return }
-    await writeRead(true)
+    do {
+      article = try library.article(id: itemID)
+      loadState = article == nil ? .missing : .loaded
+    } catch {
+      article = nil
+      loadState = .loadFailed
+      return
+    }
+    guard let article, !article.isRead else { return }
+    await serializeRead {
+      // An explicit toggle decides the read state; the automatic mark never overrides it.
+      guard !self.userToggledRead, self.article?.isRead == false else { return }
+      await self.writeRead(true)
+    }
   }
 
+  /// Flips read / unread. Taps are serialized: each flips the state the taps before it lead to,
+  /// so rapid taps alternate instead of repeating a stale value.
   public func toggleRead() async {
     guard let article else { return }
-    await writeRead(!article.isRead)
+    userToggledRead = true
+    let target = !(intendedRead ?? article.isRead)
+    intendedRead = target
+    await serializeRead {
+      if self.article?.isRead != target {
+        await self.writeRead(target)
+      }
+      if self.intendedRead == target { self.intendedRead = nil }
+    }
+  }
+
+  /// Runs `operation` after every read-state write queued before it.
+  private func serializeRead(_ operation: @escaping @MainActor () async -> Void) async {
+    let previous = readWrites
+    let task = Task { @MainActor in
+      await previous?.value
+      await operation()
+    }
+    readWrites = task
+    await task.value
   }
 
   public func toggleStar() {
@@ -117,12 +163,12 @@ public final class ReaderSession {
   public var canIncreaseTextSize: Bool { ReaderStylesheet.adjustedTextSize(textSize, by: 1) != textSize }
   public var canDecreaseTextSize: Bool { ReaderStylesheet.adjustedTextSize(textSize, by: -1) != textSize }
 
-  public var document: ReaderRenderedDocument? {
-    article.map { ReaderDocumentBuilder.build(article: $0, textSize: textSize) }
-  }
+  // Controls, header and Share are derived from the article directly: building the rendered
+  // document would sanitize the whole body on every read (B7). `ReaderWebView` renders the body.
 
-  public var controls: [ReaderControl] { document?.controls ?? [] }
-  public var headerHTML: String { document.map { ReaderHeaderRenderer.html($0.header) } ?? "" }
+  public var controls: [ReaderControl] { article.map(ReaderDocumentBuilder.controls(for:)) ?? [] }
+  /// The header above the body; ``ReaderWebView`` renders it (escaped) itself.
+  public var header: ReaderHeader? { article.map { ReaderDocumentBuilder.header(for: $0) } }
   /// Unsanitized feed HTML (or summary); ``ReaderWebView`` sanitizes it.
   public var bodyHTML: String {
     guard let article else { return "" }
@@ -156,9 +202,14 @@ public final class ReaderSession {
     reload()
   }
 
+  /// Re-reads the shown state after a write. A failed re-read keeps the last shown article and is
+  /// reported as a failed change; it never turns the page into "missing".
   private func reload() {
     do {
       article = try library.article(id: itemID)
+      if loadState == .loaded || loadState == .missing {
+        loadState = article == nil ? .missing : .loaded
+      }
     } catch {
       actionFailed = true
     }

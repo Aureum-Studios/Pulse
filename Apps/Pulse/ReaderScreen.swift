@@ -24,6 +24,12 @@ struct ReaderScreen: View {
       self.session = session
       await session.open()
     }
+    #if os(iOS)
+      // The controls live in the bottom bar; with the tab bar still shown it sits on top of them,
+      // so a tap on Save / Star / read reached the Saved tab and popped back to the Saved root.
+      // On the screen itself (not its content), so it stays hidden through loading and swipes.
+      .toolbar(.hidden, for: .tabBar)
+    #endif
   }
 }
 
@@ -39,15 +45,23 @@ private struct ReaderContent: View {
       if let article = session.article {
         ReaderWebView(
           html: session.bodyHTML, baseURL: article.link, textSize: session.textSize,
-          headerHTML: session.headerHTML, onSwipe: { go(session.context(after: $0)) }
+          header: session.header, onSwipe: { go(session.context(after: $0)) }
         )
         .accessibilityIdentifier("reader.content")
         // The article's title, so VoiceOver and UI tests know which item is open before WebKit
         // has rendered (web content's own accessibility tree arrives late, or not at all, under load).
         .accessibilityValue(Text(verbatim: article.title ?? ""))
-      } else if session.isMissing {
+      } else if session.loadState == .missing {
         ContentUnavailableView("Article unavailable", systemImage: "doc.questionmark")
           .accessibilityIdentifier("reader.missing")
+      } else if session.loadState == .loadFailed {
+        ContentUnavailableView {
+          Label("Couldn't load the article", systemImage: "exclamationmark.triangle")
+        } actions: {
+          Button("Try Again") { Task { await session.open() } }
+            .accessibilityIdentifier("reader.tryAgain")
+        }
+        .accessibilityIdentifier("reader.loadFailed")
       } else {
         ProgressView()
       }
@@ -55,9 +69,6 @@ private struct ReaderContent: View {
     .toolbar { toolbar }
     #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
-      // The controls live in the bottom bar; with the tab bar still shown it sits on top of them,
-      // so a tap on Save / Star / read reached the Saved tab and popped back to the Saved root.
-      .toolbar(.hidden, for: .tabBar)
       .sheet(item: $safariPage) { SafariView(url: $0.url).ignoresSafeArea() }
     #endif
     .alert("Couldn't save the change", isPresented: $session.actionFailed) {
@@ -138,22 +149,12 @@ private struct ReaderContent: View {
   }
 
   private func openOriginal() {
-    switch session.openOriginal(on: .current) {
-    case .safariViewController(let url):
-      #if os(iOS)
-        safariPage = SafariPage(url: url)
-      #else
-        _ = url
-      #endif
-    case .defaultBrowser(let url):
-      #if os(macOS)
-        OpenOriginal.openInDefaultBrowser(.defaultBrowser(url))
-      #else
-        _ = url
-      #endif
-    case nil:
-      break
-    }
+    guard let destination = session.openOriginal(on: .current) else { return }
+    #if os(iOS)
+      if case .safariViewController(let url) = destination { safariPage = SafariPage(url: url) }
+    #else
+      if case .defaultBrowser = destination { OpenOriginal.openInDefaultBrowser(destination) }
+    #endif
   }
 }
 

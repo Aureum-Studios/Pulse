@@ -23,7 +23,9 @@ public final class SyncStoreReaderLibrary: ReaderLibrary {
     let settings = try SyncStoreSchema.existingSettings(in: context)
     return ReaderArticle(
       title: item.title, author: item.author, sourceName: item.feed?.customTitle ?? item.feed?.title,
-      published: item.published, link: item.link.flatMap(URL.init(string:)), contentHTML: item.contentHTML,
+      published: item.published,
+      link: item.link.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) },
+      contentHTML: item.contentHTML,
       summary: item.summary, isRead: ReadState.isRead(item, state: state, settings: settings),
       isStarred: state?.isStarred ?? false, isSavedForLater: state?.isSavedForLater ?? false)
   }

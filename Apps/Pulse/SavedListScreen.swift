@@ -14,9 +14,11 @@ struct SavedListScreen: View {
   @Environment(\.modelContext) private var modelContext
   /// Observed so the rows re-read when a star / save / read changes anywhere (also from sync).
   @Query(filter: #Predicate<ItemState> { $0.isStarred || $0.isSavedForLater }) private var states: [ItemState]
+  /// Observed too: synced state can arrive before its item, and the row appears once the item does.
+  @Query private var items: [Item]
 
   var body: some View {
-    let rows = currentRows
+    let (rows, loadFailed) = currentRows
     List {
       Section {
         Picker(selection: $navigation.savedSwitch) {
@@ -45,20 +47,32 @@ struct SavedListScreen: View {
     }
     .accessibilityIdentifier(destination.accessibilityID)
     .overlay {
-      if rows.isEmpty {
+      if loadFailed {
+        ContentUnavailableView("Couldn't load Saved", systemImage: "exclamationmark.triangle")
+          .accessibilityIdentifier("saved.loadFailed")
+          .allowsHitTesting(false)
+      } else if rows.isEmpty {
         ContentUnavailableView(emptyTitle, systemImage: list == .starred ? "star" : "bookmark")
           .accessibilityIdentifier("saved.empty")
           .allowsHitTesting(false)
       }
     }
+
   }
 
   private var destination: ShellDestination { list == .starred ? .starred : .readLater }
   private var source: ReaderPagingSource { list == .starred ? .starred : .readLater }
 
-  private var currentRows: [SavedRow] {
+  /// The rows, and whether reading them failed (shown as such, not as an empty list). Reading
+  /// the observed states and items here re-runs it when either changes.
+  private var currentRows: (rows: [SavedRow], loadFailed: Bool) {
     _ = states
-    return (try? SavedQueries.rows(list, in: modelContext)) ?? []
+    _ = items
+    do {
+      return (try SavedQueries.rows(list, in: modelContext), false)
+    } catch {
+      return ([], true)
+    }
   }
 
   private var emptyTitle: LocalizedStringKey {

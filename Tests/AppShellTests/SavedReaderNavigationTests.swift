@@ -142,4 +142,53 @@ struct SavedReaderNavigationTests {
       #expect(navigation.reader == opened, "\(source)")
     }
   }
+
+  // MARK: Review round 1
+
+  @Test func echoingTheShownSavedListKeepsAnOpenReader() {
+    let navigation = ShellNavigation(selection: .starred, platform: .phone)
+    let opened = context(.starred)
+    navigation.openReader(opened)
+    navigation.savedSwitch = .starred
+    #expect(navigation.path(for: .saved) == [.starred, .reader(opened)])
+    #expect(navigation.reader == opened)
+  }
+
+  @Test func echoingTheSavedSwitchFromAnotherTabKeepsThatTab() {
+    let navigation = ShellNavigation(selection: .starred, platform: .phone)
+    navigation.selectedTab = .today
+    navigation.savedSwitch = navigation.savedSwitch
+    #expect(navigation.selectedTab == .today)
+    #expect(navigation.path(for: .saved) == [.starred])
+  }
+
+  @Test func deletingTheFolderOfAReaderLeftWithoutItsFolderClearsIt() {
+    let navigation = ShellNavigation(platform: .phone)
+    let folder = context(.folder("gone"))
+    navigation.setPath([.reader(folder)], for: .following)
+    #expect(navigation.path(for: .following) == [.reader(folder)])
+    navigation.foldersDidChange(ids: ["other"])
+    #expect(navigation.path(for: .following) == [])
+    #expect(navigation.splitDestination != .folder(id: "gone"))
+  }
+
+  @Test func replacingAReaderKeepsTheScreensBeneathIt() {
+    let navigation = ShellNavigation(platform: .phone)
+    let first = context(.folder("x"))
+    navigation.setPath([.following, .folder(id: "x"), .reader(first)], for: .following)
+    let second = first.advanced()!
+    navigation.openReader(second)
+    #expect(navigation.path(for: .following) == [.following, .folder(id: "x"), .reader(second)])
+  }
+
+  @Test func aPathWithAReaderBelowTheTopOrTwoReadersIsRejected() {
+    let navigation = ShellNavigation(selection: .starred, platform: .phone)
+    let a = context(.starred)
+    let b = a.advanced()!
+    navigation.setPath([.starred, .reader(a)], for: .saved)
+    navigation.setPath([.starred, .reader(a), .readLater], for: .saved)
+    #expect(navigation.path(for: .saved) == [.starred, .reader(a)])
+    navigation.setPath([.starred, .reader(a), .reader(b)], for: .saved)
+    #expect(navigation.path(for: .saved) == [.starred, .reader(a)])
+  }
 }

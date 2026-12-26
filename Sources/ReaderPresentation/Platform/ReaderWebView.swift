@@ -20,8 +20,9 @@ public struct ReaderWebView {
   public var baseURL: URL?
   public var textSize: Double
   public var preferInAppBrowser: Bool
-  /// Already-escaped header markup (``ReaderHeaderRenderer``) placed above the sanitized body.
-  public var headerHTML: String
+  /// Header metadata placed above the sanitized body, rendered (and escaped) here by
+  /// ``ReaderHeaderRenderer``; callers never pass markup, so no unsanitized HTML can get in.
+  public var header: ReaderHeader?
   /// Horizontal swipes on iOS / iPadOS (AUR-50: next / previous item). macOS has none; the app
   /// offers buttons and shortcuts there.
   public var onSwipe: (@MainActor (ReaderSwipe) -> Void)?
@@ -34,7 +35,7 @@ public struct ReaderWebView {
     baseURL: URL?,
     textSize: Double = 1.0,
     preferInAppBrowser: Bool = false,
-    headerHTML: String = "",
+    header: ReaderHeader? = nil,
     onSwipe: (@MainActor (ReaderSwipe) -> Void)? = nil,
     onOpenLink: @escaping @MainActor (URL, ReaderLinkPolicy.Route) -> Void = ReaderWebView.openExternally
   ) {
@@ -42,7 +43,7 @@ public struct ReaderWebView {
     self.baseURL = baseURL
     self.textSize = textSize
     self.preferInAppBrowser = preferInAppBrowser
-    self.headerHTML = headerHTML
+    self.header = header
     self.onSwipe = onSwipe
     self.onOpenLink = onOpenLink
   }
@@ -59,7 +60,7 @@ public struct ReaderWebView {
   var document: String {
     let body = HTMLSanitizer.sanitize(html, baseURL: baseURL)
     return ReaderDocument.html(
-      body: headerHTML + body,
+      body: (header.map(ReaderHeaderRenderer.html) ?? "") + body,
       baseURL: baseURL,
       direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: Self.dynamicTypeScale)
@@ -169,26 +170,62 @@ public struct ReaderWebView {
 
 #if canImport(UIKit)
 extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
+  /// Whether the reader pages on swipes (the app passes `onSwipe` only where it does).
+  private var pagesOnSwipe: Bool {
+    MainActor.assumeIsolated { parent?.onSwipe != nil }
+  }
+
+  /// No paging handler, no reader pan: the navigation gestures keep their normal behaviour.
+  public nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    pagesOnSwipe
+  }
+
+  /// Runs alongside the web view's own scrolling, but never alongside the left-edge back swipe
+  /// (`interactivePopGestureRecognizer`): that swipe goes back, and must not also page to the
+  /// previous item (which would re-push it).
   public nonisolated func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-  ) -> Bool { true }
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard let navigation = Self.navigationController(of: gestureRecognizer.view) else { return true }
+      return otherGestureRecognizer !== navigation.interactivePopGestureRecognizer
+    }
+  }
+
+  /// The reader pan waits for the left-edge back swipe to fail, so an edge swipe that goes back
+  /// never also ends as a reader page.
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard let navigation = Self.navigationController(of: gestureRecognizer.view) else { return false }
+      return otherGestureRecognizer === navigation.interactivePopGestureRecognizer
+    }
+  }
 
   /// iOS 26's navigation controllers pop on a horizontal swipe anywhere in the content
   /// (`interactiveContentPopGestureRecognizer`), which takes a right swipe (previous) away from the
   /// reader and cancels its pan. In the reader that swipe pages; the content pop waits for the
   /// pan to fail, so it never wins there. The edge swipe (`interactivePopGestureRecognizer`) still
-  /// goes back.
+  /// goes back. Only while the reader pages: otherwise the content pop is left alone.
   public nonisolated func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
     MainActor.assumeIsolated {
-      guard #available(iOS 26.0, *), let view = gestureRecognizer.view else { return false }
-      let navigation = sequence(first: view as UIResponder, next: \.next)
-        .lazy.compactMap { $0 as? UINavigationController }.first
-      return navigation.map { otherGestureRecognizer === $0.interactiveContentPopGestureRecognizer } ?? false
+      guard #available(iOS 26.0, *), pagesOnSwipe,
+        let navigation = Self.navigationController(of: gestureRecognizer.view)
+      else { return false }
+      return otherGestureRecognizer === navigation.interactiveContentPopGestureRecognizer
     }
+  }
+
+  @MainActor private static func navigationController(of view: UIView?) -> UINavigationController? {
+    guard let view else { return nil }
+    return sequence(first: view as UIResponder, next: \.next)
+      .lazy.compactMap { $0 as? UINavigationController }.first
   }
 }
 #endif

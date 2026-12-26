@@ -90,6 +90,14 @@ struct SyncStoreReaderTests {
     #expect(try f.library.article(id: "missing") == nil)
   }
 
+  @Test func articleLinkIsTrimmedBeforeBecomingAURL() throws {
+    let f = try Fixture()
+    let item = try #require(try SavedQueries.item("a", in: f.context))
+    item.link = "  https://example.com/a\n"
+    try f.context.save()
+    #expect(try f.library.article(id: "a")?.link == URL(string: "https://example.com/a"))
+  }
+
   @Test func readStateRespectsMarkAllReadWatermarks() throws {
     let f = try Fixture()
     _ = f.feed.advanceMarkAllRead(to: .now.addingTimeInterval(60))

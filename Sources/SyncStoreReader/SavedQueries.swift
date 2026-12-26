@@ -32,6 +32,7 @@ public enum SavedQueries {
       let l = keptAt(lhs, list), r = keptAt(rhs, list)
       return l == r ? lhs.itemID < rhs.itemID : l > r
     }
+    guard !states.isEmpty else { return [] }
     let ids = states.map(\.itemID)
     let items = try context.fetch(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))
     let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
