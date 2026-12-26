@@ -90,20 +90,32 @@ public struct ReaderRenderedDocument: Sendable, Equatable {
 
 /// Builds the renderable reader document from a stored item and `Settings.textSize`.
 public enum ReaderDocumentBuilder {
+  /// The header metadata, without touching the body HTML.
+  public static func header(
+    for article: ReaderArticle, timeZone: TimeZone = .current, locale: Locale = .current
+  ) -> ReaderHeader {
+    ReaderHeader(
+      title: nonBlank(article.title), author: nonBlank(article.author), source: nonBlank(article.sourceName),
+      publishDate: article.published.map { formatDate($0, timeZone: timeZone, locale: locale) })
+  }
+
+  /// The toolbar actions: Share and Open Original only when the item has a web link.
+  public static func controls(for article: ReaderArticle) -> [ReaderControl] {
+    let hasWebLink = article.link.map(ReaderWebLink.isWebURL) ?? false
+    return ReaderControl.allCases.filter { hasWebLink || ($0 != .share && $0 != .openOriginal) }
+  }
+
   public static func build(
     article: ReaderArticle, textSize: Double, dynamicTypeScale: Double = 1.0,
     timeZone: TimeZone = .current, locale: Locale = .current
   ) -> ReaderRenderedDocument {
-    let header = ReaderHeader(
-      title: nonBlank(article.title), author: nonBlank(article.author), source: nonBlank(article.sourceName),
-      publishDate: article.published.map { formatDate($0, timeZone: timeZone, locale: locale) })
+    let header = header(for: article, timeZone: timeZone, locale: locale)
     let raw = nonBlank(article.contentHTML) ?? nonBlank(article.summary) ?? ""
     let body = HTMLSanitizer.sanitize(raw, baseURL: article.link)
     let html = ReaderDocument.html(
       body: ReaderHeaderRenderer.html(header) + body, baseURL: article.link, direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: dynamicTypeScale))
-    let hasWebLink = article.link.map(ReaderWebLink.isWebURL) ?? false
-    let controls = ReaderControl.allCases.filter { hasWebLink || ($0 != .share && $0 != .openOriginal) }
+    let controls = controls(for: article)
     return ReaderRenderedDocument(html: html, header: header, controls: controls, marksReadOnOpen: !article.isRead,
       isStarred: article.isStarred, isSavedForLater: article.isSavedForLater)
   }

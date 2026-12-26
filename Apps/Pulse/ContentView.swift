@@ -14,6 +14,7 @@ struct ContentView: View {
   /// A widget deep link (AUR-56) from `RootView`; this window opens it and clears it.
   @Binding var pendingLink: ArticleDeepLink?
   let today: TodayEnvironment
+  let reader: ReaderComposition
   /// Per window, so each Mac window / iPad scene keeps its own place.
   @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
@@ -26,9 +27,19 @@ struct ContentView: View {
   var body: some View {
     let shellFolders = folders.map(ShellFolder.init)
     AppShellView(navigation: navigation, folders: shellFolders) { destination in
-      ShellScreen(destination: destination, folders: shellFolders, refresh: refresh, today: today)
+      ShellScreen(
+        destination: destination, folders: shellFolders, refresh: refresh, today: today, reader: reader,
+        navigation: navigation)
     } detail: {
-      ReaderPlaceholder()
+      // iPad / Mac: the reader opened from the list in the middle column (AUR-50).
+      if let context = navigation.reader {
+        NavigationStack {
+          ReaderScreen(context: context, reader: reader, navigation: navigation)
+            .navigationTitle(ShellDestination.reader(context).title(folders: shellFolders))
+        }
+      } else {
+        ReaderPlaceholder()
+      }
     }
     .onChange(of: Set(shellFolders.map(\.id))) { _, ids in
       navigation.foldersDidChange(ids: ids)

@@ -12,13 +12,14 @@ struct RootView: View {
   /// once onboarding is dismissed, with no relaunch.
   @State private var pendingLink: ArticleDeepLink?
   let today: TodayEnvironment
+  let reader: ReaderComposition
 
   var body: some View {
     let presentation = firstRun.presentation
     Group {
       switch presentation.phase {
       case .dismissed:
-        ContentView(refresh: refresh, library: library, pendingLink: $pendingLink, today: today)
+        ContentView(refresh: refresh, library: library, pendingLink: $pendingLink, today: today, reader: reader)
       case .deciding:
         // First launch only, while the gate confirms a sync round (capped, see
         // FirstRunPresentation.decisionTimeout). The decision itself is started by

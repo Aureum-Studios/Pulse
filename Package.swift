@@ -85,6 +85,10 @@ let package = Package(
             targets: ["ReaderPresentation"]
         ),
         .library(
+            name: "SyncStoreReader",
+            targets: ["SyncStoreReader"]
+        ),
+        .library(
             name: "Onboarding",
             targets: ["Onboarding"]
         ),
@@ -292,6 +296,13 @@ let package = Package(
             dependencies: ["SyncStore", "OPMLService"],
             path: "Sources/SyncStoreOPML"
         ),
+        // Reader library over SyncStore's SwiftData models (AUR-50): Saved lists, the reader's
+        // article snapshot, star / save / text-size writes. Apple platforms only.
+        .target(
+            name: "SyncStoreReader",
+            dependencies: ["SyncStore", "ReaderPresentation"],
+            path: "Sources/SyncStoreReader"
+        ),
         // Reader presentation: HTML sanitizing + shared reader stylesheet (AUR-36), reader document
         // building from a stored item with header metadata (AUR-33), reference-only re-fetch /
         // fallback and Open Original (AUR-35). Pure Swift; the WebKit view and the
@@ -334,16 +345,17 @@ let package = Package(
             path: "Sources/LibraryLoading"
         ),
         // App shell (AUR-47): one destination model for the iPhone tab bar and the iPad/Mac sidebar,
-        // and the layout choice (platform + width class). Pure Swift model; the SwiftUI shell is
-        // behind `#if canImport(SwiftUI)`, so it tests on Linux.
+        // and the layout choice (platform + width class). AUR-50: the reader is a destination
+        // carrying ReaderPresentation's paging context, so it sits on its source list's stack.
+        // Pure Swift model; the SwiftUI shell is behind `#if canImport(SwiftUI)`, so it tests on Linux.
         .target(
             name: "AppShell",
-            dependencies: ["PulseDeepLink"],
+            dependencies: ["PulseDeepLink", "ReaderPresentation"],
             path: "Sources/AppShell"
         ),
         .testTarget(
             name: "AppShellTests",
-            dependencies: ["AppShell", "PulseDeepLink"],
+            dependencies: ["AppShell", "PulseDeepLink", "ReaderPresentation"],
             path: "Tests/AppShellTests"
         ),
         .testTarget(
@@ -447,6 +459,11 @@ let package = Package(
             name: "SyncStoreOPMLTests",
             dependencies: ["SyncStoreOPML", "SyncStore", "OPMLService"],
             path: "Tests/SyncStoreOPMLTests"
+        ),
+        .testTarget(
+            name: "SyncStoreReaderTests",
+            dependencies: ["SyncStoreReader", "SyncStore", "ReaderPresentation"],
+            path: "Tests/SyncStoreReaderTests"
         ),
     ]
 )

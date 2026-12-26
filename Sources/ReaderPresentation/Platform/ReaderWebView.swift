@@ -20,6 +20,12 @@ public struct ReaderWebView {
   public var baseURL: URL?
   public var textSize: Double
   public var preferInAppBrowser: Bool
+  /// Header metadata placed above the sanitized body, rendered (and escaped) here by
+  /// ``ReaderHeaderRenderer``; callers never pass markup, so no unsanitized HTML can get in.
+  public var header: ReaderHeader?
+  /// Horizontal swipes on iOS / iPadOS (AUR-50: next / previous item). macOS has none; the app
+  /// offers buttons and shortcuts there.
+  public var onSwipe: (@MainActor (ReaderSwipe) -> Void)?
   public var onOpenLink: @MainActor (URL, ReaderLinkPolicy.Route) -> Void
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -29,12 +35,16 @@ public struct ReaderWebView {
     baseURL: URL?,
     textSize: Double = 1.0,
     preferInAppBrowser: Bool = false,
+    header: ReaderHeader? = nil,
+    onSwipe: (@MainActor (ReaderSwipe) -> Void)? = nil,
     onOpenLink: @escaping @MainActor (URL, ReaderLinkPolicy.Route) -> Void = ReaderWebView.openExternally
   ) {
     self.html = html
     self.baseURL = baseURL
     self.textSize = textSize
     self.preferInAppBrowser = preferInAppBrowser
+    self.header = header
+    self.onSwipe = onSwipe
     self.onOpenLink = onOpenLink
   }
 
@@ -50,7 +60,7 @@ public struct ReaderWebView {
   var document: String {
     let body = HTMLSanitizer.sanitize(html, baseURL: baseURL)
     return ReaderDocument.html(
-      body: body,
+      body: (header.map(ReaderHeaderRenderer.html) ?? "") + body,
       baseURL: baseURL,
       direction: TextDirection.detect(in: body),
       stylesheet: ReaderStylesheet(textSize: textSize, dynamicTypeScale: Self.dynamicTypeScale)
@@ -131,13 +141,122 @@ public struct ReaderWebView {
       let route = ReaderLinkPolicy.route(url, preferInApp: parent.preferInAppBrowser)
       if route != .ignore { parent.onOpenLink(url, route) }
     }
+
+    #if canImport(UIKit)
+    /// A horizontal-swipe recognizer that runs alongside the web view's own scrolling. A pan judged
+    /// on distance and direction when it ends, not a `UISwipeGestureRecognizer`, so a slow or
+    /// late-delivered swipe (VoiceOver users, a loaded device) still pages.
+    ///
+    /// It goes on the container *above* the web view, never on the `WKWebView` itself: WebKit's
+    /// deferring gesture recognizers hold back every pan installed on or under the web view until
+    /// the web process has handled the touch, so on a busy device a quick swipe there ends before
+    /// it is allowed to recognize and never pages. Gestures above the web view are not deferred.
+    func addSwipeRecognizers(to container: ReaderWebContainerView) {
+      let recognizer = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+      recognizer.delegate = self
+      recognizer.cancelsTouchesInView = false
+      container.addGestureRecognizer(recognizer)
+    }
+
+    @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
+      guard recognizer.state == .ended, let view = recognizer.view else { return }
+      let translation = recognizer.translation(in: view)
+      guard let swipe = ReaderSwipe(dx: translation.x, dy: translation.y) else { return }
+      parent?.onSwipe?(swipe)
+    }
+    #endif
   }
 }
 
 #if canImport(UIKit)
+extension ReaderWebView.Coordinator: UIGestureRecognizerDelegate {
+  /// Whether the reader pages on swipes (the app passes `onSwipe` only where it does).
+  private nonisolated var pagesOnSwipe: Bool {
+    MainActor.assumeIsolated { parent?.onSwipe != nil }
+  }
+
+  /// No paging handler, no reader pan: the navigation gestures keep their normal behaviour.
+  public nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    pagesOnSwipe
+  }
+
+  /// Runs alongside the web view's own scrolling, but never alongside the left-edge back swipe
+  /// (`interactivePopGestureRecognizer`): that swipe goes back, and must not also page to the
+  /// previous item (which would re-push it).
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard let navigation = Self.navigationController(of: gestureRecognizer.view) else { return true }
+      return otherGestureRecognizer !== navigation.interactivePopGestureRecognizer
+    }
+  }
+
+  /// The reader pan waits for the left-edge back swipe to fail, so an edge swipe that goes back
+  /// never also ends as a reader page.
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard let navigation = Self.navigationController(of: gestureRecognizer.view) else { return false }
+      return otherGestureRecognizer === navigation.interactivePopGestureRecognizer
+    }
+  }
+
+  /// iOS 26's navigation controllers pop on a horizontal swipe anywhere in the content
+  /// (`interactiveContentPopGestureRecognizer`), which takes a right swipe (previous) away from the
+  /// reader and cancels its pan. In the reader that swipe pages; the content pop waits for the
+  /// pan to fail, so it never wins there. The edge swipe (`interactivePopGestureRecognizer`) still
+  /// goes back. Only while the reader pages: otherwise the content pop is left alone.
+  public nonisolated func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      guard #available(iOS 26.0, *), pagesOnSwipe,
+        let navigation = Self.navigationController(of: gestureRecognizer.view)
+      else { return false }
+      return otherGestureRecognizer === navigation.interactiveContentPopGestureRecognizer
+    }
+  }
+
+  @MainActor private static func navigationController(of view: UIView?) -> UINavigationController? {
+    guard let view else { return nil }
+    return sequence(first: view as UIResponder, next: \.next)
+      .lazy.compactMap { $0 as? UINavigationController }.first
+  }
+}
+#endif
+
+#if canImport(UIKit)
+/// Holds the reader's `WKWebView` edge to edge, so the swipe recognizer can sit above it (see
+/// ``ReaderWebView/Coordinator/addSwipeRecognizers(to:)``).
+public final class ReaderWebContainerView: UIView {
+  public let webView: WKWebView
+
+  init(webView: WKWebView) {
+    self.webView = webView
+    super.init(frame: .zero)
+    webView.frame = bounds
+    webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(webView)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
 extension ReaderWebView: UIViewRepresentable {
-  public func makeUIView(context: Context) -> WKWebView { Self.makeWebView(navigationDelegate: context.coordinator) }
-  public func updateUIView(_ webView: WKWebView, context: Context) { update(webView, context: context) }
+  public func makeUIView(context: Context) -> ReaderWebContainerView {
+    let container = ReaderWebContainerView(webView: Self.makeWebView(navigationDelegate: context.coordinator))
+    context.coordinator.addSwipeRecognizers(to: container)
+    return container
+  }
+  public func updateUIView(_ container: ReaderWebContainerView, context: Context) {
+    update(container.webView, context: context)
+  }
 }
 #elseif canImport(AppKit)
 extension ReaderWebView: NSViewRepresentable {
