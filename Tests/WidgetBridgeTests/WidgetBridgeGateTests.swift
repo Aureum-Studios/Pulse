@@ -45,6 +45,11 @@ struct WidgetSnapshotIsolationTests {
     #expect(!WidgetSnapshotIsolation.isIsolated(arguments: ["Pulse"], environment: ["XCODE_RUNNING_FOR_PREVIEWS": "0"]))
   }
 
+  @Test(arguments: ["/tmp/foo-Pulse/bar", "/Users/me/-Pulse/Pulse", "foo-PulseResetFirstRun"])
+  func aMidStringPulseArgumentIsNotIsolated(argument: String) {
+    #expect(!WidgetSnapshotIsolation.isIsolated(arguments: [argument], environment: [:]))
+  }
+
   @Test func anIsolatedEntitledLaunchNeverProbesTheContainer() {
     var probed = false
     #expect(WidgetBridgeGate.resolve(appGroupEntitled: true, isolated: true) { probed = true; return true } == .isolated)

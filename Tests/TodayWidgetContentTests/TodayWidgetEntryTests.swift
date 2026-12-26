@@ -140,4 +140,28 @@ struct TodayWidgetEntryTests {
     #expect(entry.isSample)
     #expect(!TodayWidgetEntry(snapshot: Self.snapshot(), family: family, thumbnailURL: Self.local).isSample)
   }
+
+  @Test func withoutAHeroDuplicateCardsDoNotRepeatThePromotedHero() throws {
+    let dup = Self.card(1)
+    let snapshot = TodayWidgetSnapshot(generatedAt: .init(), hero: nil, cards: [dup, dup, Self.card(2)])
+    let (hero, rows) = try #require(Self.articles(TodayWidgetEntry(snapshot: snapshot, family: .large, thumbnailURL: Self.local)))
+    #expect(hero.itemID == "i1")
+    #expect(rows.map(\.itemID) == ["i2"])
+  }
+
+  @Test func duplicateItemIDsInsideTheCardsAreShownOnce() throws {
+    let snapshot = TodayWidgetSnapshot(
+      generatedAt: .init(), hero: Self.card(0), cards: [Self.card(1), Self.card(1), Self.card(2)])
+    let (_, rows) = try #require(Self.articles(TodayWidgetEntry(snapshot: snapshot, family: .large, thumbnailURL: Self.local)))
+    #expect(rows.map(\.itemID) == ["i1", "i2"])
+  }
+
+  @Test func aRealCardWhoseFeedIDIsSampleIsNotSampleContent() throws {
+    var card = Self.card(0)
+    card.feedID = "sample"
+    let snapshot = TodayWidgetSnapshot(generatedAt: .init(), hero: card, cards: [])
+    let entry = TodayWidgetEntry(snapshot: snapshot, family: .small, thumbnailURL: Self.local)
+    #expect(!entry.isSample)
+    #expect(TodayWidgetEntry.sample(family: .small).isSample)
+  }
 }

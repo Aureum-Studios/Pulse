@@ -66,6 +66,9 @@ public struct TodayWidgetEntry: Equatable, Sendable {
   public var date: Date
   public var family: TodayWidgetFamily
   public var content: Content
+  /// True only for ``sample(family:now:)`` content, whose links must not be presented as real
+  /// articles. Stored explicitly, so a real card whose feed id happens to be "sample" is not one.
+  public private(set) var isSample: Bool
 
   /// - Parameters:
   ///   - snapshot: the app-group snapshot, or nil when the app hasn't written one (or it's unreadable).
@@ -76,24 +79,34 @@ public struct TodayWidgetEntry: Equatable, Sendable {
   ) {
     self.family = family
     date = snapshot?.generatedAt ?? now
+    isSample = false
     guard let snapshot, snapshot.version == TodayWidgetSnapshot.currentVersion else {
       content = .empty(message: TodayWidgetCopy.noSnapshot)
       return
     }
-    var cards = snapshot.cards
+    let cards = snapshot.cards
     let heroCard: TodayWidgetCard
     if let hero = snapshot.hero {
       heroCard = hero
-      cards.removeAll { $0.itemID == hero.itemID }
-    } else if !cards.isEmpty {
-      heroCard = cards.removeFirst()
+    } else if let first = cards.first {
+      heroCard = first
     } else {
       content = .empty(message: TodayWidgetCopy.message(for: snapshot.emptyState ?? .noItems))
       return
     }
+    // One row per item: the hero is never repeated, and duplicate item ids keep their first card,
+    // so SwiftUI's ForEach (id == itemID) never sees the same id twice. Deduplicate before the
+    // row limit so a duplicate doesn't take a slot from a later distinct card.
+    let rows = Self.uniqueCards(cards, excluding: heroCard.itemID)
     content = .articles(
       hero: TodayWidgetRow(card: heroCard, thumbnailURL: thumbnailURL),
-      rows: cards.prefix(family.rowLimit).map { TodayWidgetRow(card: $0, thumbnailURL: thumbnailURL) })
+      rows: rows.prefix(family.rowLimit).map { TodayWidgetRow(card: $0, thumbnailURL: thumbnailURL) })
+  }
+
+  /// `cards` without the hero and without later repeats of an `itemID`, in first-seen order.
+  static func uniqueCards(_ cards: [TodayWidgetCard], excluding heroID: String) -> [TodayWidgetCard] {
+    var seen: Set<String> = [heroID]
+    return cards.filter { seen.insert($0.itemID).inserted }
   }
 
   /// Where a tap on the widget outside any row goes (WidgetKit's `widgetURL`): the hero's article,
@@ -111,11 +124,8 @@ public struct TodayWidgetEntry: Equatable, Sendable {
         date: now.addingTimeInterval(TimeInterval(-1_800 * (index + 1))))
     }
     let snapshot = TodayWidgetSnapshot(generatedAt: now, hero: cards.first, cards: Array(cards.dropFirst()))
-    return TodayWidgetEntry(snapshot: snapshot, family: family, now: now) { _ in nil }
-  }
-
-  /// True for ``sample(family:now:)`` content, whose links must not be presented as real articles.
-  public var isSample: Bool {
-    if case .articles(let hero, _) = content { hero.feedID == "sample" } else { false }
+    var entry = TodayWidgetEntry(snapshot: snapshot, family: family, now: now) { _ in nil }
+    entry.isSample = true
+    return entry
   }
 }

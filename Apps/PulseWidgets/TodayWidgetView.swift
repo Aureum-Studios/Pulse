@@ -55,9 +55,11 @@ private struct SmallTodayView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Thumbnail(url: hero.thumbnailURL)
-        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 64)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      if hero.thumbnailURL != nil {
+        Thumbnail(url: hero.thumbnailURL)
+          .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 64)
+          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      }
       Spacer(minLength: 0)
       Text(hero.title)
         .font(.subheadline.weight(.semibold))
@@ -77,9 +79,11 @@ private struct MediumTodayView: View {
     HStack(alignment: .top, spacing: 12) {
       Link(destination: hero.url) {
         VStack(alignment: .leading, spacing: 4) {
-          Thumbnail(url: hero.thumbnailURL)
-            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 72)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+          if hero.thumbnailURL != nil {
+            Thumbnail(url: hero.thumbnailURL)
+              .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 72)
+              .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+          }
           Text(hero.title)
             .font(.subheadline.weight(.semibold))
             .lineLimit(hero.thumbnailURL == nil ? 5 : 3)

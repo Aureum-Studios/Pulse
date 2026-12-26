@@ -57,4 +57,32 @@ struct ArticleDeepLinkTests {
     let url = try #require(URL(string: "studios.aureum.pulse://article?item=abc&source=widget"))
     #expect(ArticleDeepLink(url: url) == ArticleDeepLink(itemID: "abc"))
   }
+
+  @Test func aPasswordIsRejected() throws {
+    let url = try #require(URL(string: "studios.aureum.pulse://:pass@article?item=abc"))
+    #expect(ArticleDeepLink(url: url) == nil)
+  }
+
+  @Test func duplicateFeedParametersAreRejected() throws {
+    let url = try #require(URL(string: "studios.aureum.pulse://article?item=abc&feed=a&feed=b"))
+    #expect(ArticleDeepLink(url: url) == nil)
+  }
+
+  @Test func aFragmentIsRejected() throws {
+    let url = try #require(URL(string: "studios.aureum.pulse://article?item=abc#frag"))
+    #expect(ArticleDeepLink(url: url) == nil)
+  }
+
+  @Test func reservedCharactersArePercentEncodedInTheQuery() {
+    let url = ArticleDeepLink(itemID: "a+b&c=d/e?f#g", feedID: "x+y").url
+    #expect(url.absoluteString == "studios.aureum.pulse://article?item=a%2Bb%26c%3Dd%2Fe%3Ff%23g&feed=x%2By")
+    #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery
+      == "item=a%2Bb%26c%3Dd%2Fe%3Ff%23g&feed=x%2By")
+  }
+
+  @Test func anEmptyFeedIDIsOmittedFromTheURL() {
+    let url = ArticleDeepLink(itemID: "abc", feedID: "").url
+    #expect(url.absoluteString == "studios.aureum.pulse://article?item=abc")
+    #expect(!url.absoluteString.contains("feed="))
+  }
 }

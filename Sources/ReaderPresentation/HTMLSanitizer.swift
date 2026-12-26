@@ -194,7 +194,7 @@ public enum HTMLSanitizer {
   }
 
   /// Escapes text content (element bodies): `&`, `<`, `>`. Use ``escapeAttribute(_:)`` inside quotes.
-  static func escapeText(_ s: String) -> String {
+  public static func escapeText(_ s: String) -> String {
     s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
       .replacingOccurrences(of: ">", with: "&gt;")
   }

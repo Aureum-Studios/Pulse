@@ -7,7 +7,7 @@ import Foundation
 /// bundle ID (reverse DNS, so it can't collide with another app's). The widget builds the URL with
 /// ``url``; the app parses it with ``init(url:)``. Both use this one type, so the format can't drift.
 ///
-/// Parsing is strict: only this scheme and host, no path, user, password or port, exactly one
+/// Parsing is strict: only this scheme and host, no path, user, password, port or fragment, exactly one
 /// non-empty `item`. `feed` is optional (an empty one counts as absent) and other query items are
 /// ignored, so a later widget can add fields without breaking an older app.
 public struct ArticleDeepLink: Hashable, Sendable, Identifiable {
@@ -35,7 +35,6 @@ public struct ArticleDeepLink: Hashable, Sendable, Identifiable {
     components.host = Self.articleHost
     var query = [URLQueryItem(name: Self.itemKey, value: itemID)]
     if let feedID, !feedID.isEmpty { query.append(URLQueryItem(name: Self.feedKey, value: feedID)) }
-    components.queryItems = query
     // `URLQueryItem` leaves `+`, `&`-free reserved characters, etc. as they are; encode everything
     // outside the unreserved set so the value can't be misread by any parser.
     components.percentEncodedQuery = query.map { "\($0.name)=\(Self.encode($0.value ?? ""))" }
@@ -52,7 +51,8 @@ public struct ArticleDeepLink: Hashable, Sendable, Identifiable {
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
       components.scheme?.lowercased() == Self.scheme,
       components.host?.lowercased() == Self.articleHost,
-      components.path.isEmpty, components.user == nil, components.password == nil, components.port == nil
+      components.path.isEmpty, components.user == nil, components.password == nil, components.port == nil,
+      components.fragment == nil
     else { return nil }
     let query = components.queryItems ?? []
     let items = query.filter { $0.name == Self.itemKey }
