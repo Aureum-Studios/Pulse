@@ -14,8 +14,9 @@ struct SavedListScreen: View {
   @Environment(\.modelContext) private var modelContext
   /// Observed so the rows re-read when a star / save / read changes anywhere (also from sync).
   @Query(filter: #Predicate<ItemState> { $0.isStarred || $0.isSavedForLater }) private var states: [ItemState]
-  /// Observed too: synced state can arrive before its item, and the row appears once the item does.
-  @Query private var items: [Item]
+  /// Bumped on every store save, so the rows re-read when a synced item arrives after its state
+  /// (which leaves `states` unchanged) without loading every `Item` into the view (B2-r2).
+  @State private var saveCount = 0
 
   var body: some View {
     let (rows, loadFailed) = currentRows
@@ -46,6 +47,9 @@ struct SavedListScreen: View {
       }
     }
     .accessibilityIdentifier(destination.accessibilityID)
+    .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+      saveCount &+= 1
+    }
     .overlay {
       if loadFailed {
         ContentUnavailableView("Couldn't load Saved", systemImage: "exclamationmark.triangle")
@@ -64,10 +68,10 @@ struct SavedListScreen: View {
   private var source: ReaderPagingSource { list == .starred ? .starred : .readLater }
 
   /// The rows, and whether reading them failed (shown as such, not as an empty list). Reading
-  /// the observed states and items here re-runs it when either changes.
+  /// the observed states and the save count here re-runs it when either changes.
   private var currentRows: (rows: [SavedRow], loadFailed: Bool) {
     _ = states
-    _ = items
+    _ = saveCount
     do {
       return (try SavedQueries.rows(list, in: modelContext), false)
     } catch {

@@ -221,6 +221,45 @@ struct ReaderSessionTests {
     #expect(readState.writes.last == false)
   }
 
+  @Test func aFourthReadToggleWhileTheThirdWriteIsInFlightIsNotDropped() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)])
+    let readState = SuspendingReadStateWriter(library: library)
+    let reader = session(library, readState: readState)
+    await reader.open()
+    // Taps 1-3 queue while write 1 is held: false -> true -> false.
+    let first = Task { await reader.toggleRead() }
+    await readState.waitUntilWriteStarts()
+    let second = Task { await reader.toggleRead() }
+    for _ in 0..<20 { await Task.yield() }
+    let third = Task { await reader.toggleRead() }
+    for _ in 0..<20 { await Task.yield() }
+    // Let writes 1 and 2 finish, so write 3 is in flight.
+    readState.releaseNextWrite()
+    await readState.waitUntilWrites(2)
+    readState.releaseNextWrite()
+    await readState.waitUntilWrites(3)
+    let fourth = Task { await reader.toggleRead() }
+    for _ in 0..<20 { await Task.yield() }
+    readState.finishWrites()
+    await first.value
+    await second.value
+    await third.value
+    await fourth.value
+    #expect(readState.writes == [false, true, false, true])
+    #expect(reader.article?.isRead == true)
+  }
+
+  @Test func aWriteAfterTheOpenItemWasDeletedShowsItMissing() async {
+    let library = FakeReaderLibrary(["b": .fixture(isRead: true)])
+    let reader = session(library)
+    await reader.open()
+    #expect(reader.loadState == .loaded)
+    library.articles["b"] = nil
+    reader.toggleStar()
+    #expect(reader.loadState == .missing)
+    #expect(reader.article == nil)
+  }
+
   @Test func textSizeAtTheBoundsIsNotWrittenAgain() async {
     let library = FakeReaderLibrary(["b": .fixture(isRead: true)], textSize: 3.0)
     let reader = session(library)
@@ -376,6 +415,16 @@ final class SuspendingReadStateWriter: ReaderReadStateWriting {
   func waitUntilWriteStarts() async {
     if !writes.isEmpty { return }
     await withCheckedContinuation { startWaiters.append($0) }
+  }
+
+  /// Lets the oldest held write finish; later writes still wait until ``finishWrites()``.
+  func releaseNextWrite() {
+    guard !held.isEmpty else { return }
+    held.removeFirst().resume()
+  }
+
+  func waitUntilWrites(_ count: Int) async {
+    for _ in 0..<10_000 where writes.count < count { await Task.yield() }
   }
 
   func finishWrites() {

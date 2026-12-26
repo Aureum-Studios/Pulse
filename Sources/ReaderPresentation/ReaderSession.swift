@@ -66,6 +66,9 @@ public final class ReaderSession {
   /// The read value the queued toggles lead to, so a tap during an in-flight write flips from the
   /// intended state, not the stale stored one. `nil` when no toggle is queued.
   @ObservationIgnored private var intendedRead: Bool?
+  /// Counts queued toggles. A finished write clears ``intendedRead`` only if no newer toggle was
+  /// queued after it, so a value that repeats (false -> true -> false) can't clear it early (B1-r2).
+  @ObservationIgnored private var readToggleGeneration: UInt64 = 0
   /// An explicit toggle was asked for; ``open()``'s auto-mark-read then yields to it.
   @ObservationIgnored private var userToggledRead = false
 
@@ -120,11 +123,13 @@ public final class ReaderSession {
     userToggledRead = true
     let target = !(intendedRead ?? article.isRead)
     intendedRead = target
+    readToggleGeneration &+= 1
+    let generation = readToggleGeneration
     await serializeRead {
       if self.article?.isRead != target {
         await self.writeRead(target)
       }
-      if self.intendedRead == target { self.intendedRead = nil }
+      if self.readToggleGeneration == generation { self.intendedRead = nil }
     }
   }
 
