@@ -55,6 +55,9 @@ private struct ReaderContent: View {
     .toolbar { toolbar }
     #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
+      // The controls live in the bottom bar; with the tab bar still shown it sits on top of them,
+      // so a tap on Save / Star / read reached the Saved tab and popped back to the Saved root.
+      .toolbar(.hidden, for: .tabBar)
       .sheet(item: $safariPage) { SafariView(url: $0.url).ignoresSafeArea() }
     #endif
     .alert("Couldn't save the change", isPresented: $session.actionFailed) {
