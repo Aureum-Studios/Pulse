@@ -35,7 +35,8 @@ struct OnboardingStringCatalogTests {
       struct Entry: Decodable {
         struct Localization: Decodable {
           struct StringUnit: Decodable { let value: String }
-          let stringUnit: StringUnit
+          /// Optional: a plural entry (Today's counted strings, AUR-48) has `variations` instead.
+          let stringUnit: StringUnit?
         }
         let localizations: [String: Localization]?
       }
@@ -46,7 +47,7 @@ struct OnboardingStringCatalogTests {
     let catalog = try JSONDecoder().decode(Catalog.self, from: data)
     #expect(catalog.sourceLanguage == "en")
     return catalog.strings.reduce(into: [:]) { result, item in
-      result[item.key] = item.value.localizations?["en"]?.stringUnit.value
+      result[item.key] = item.value.localizations?["en"]?.stringUnit?.value
     }
   }
 
