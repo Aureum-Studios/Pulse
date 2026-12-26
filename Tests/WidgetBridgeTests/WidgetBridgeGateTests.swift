@@ -23,3 +23,38 @@ struct WidgetBridgeGateTests {
     #expect(WidgetBridgeGate.resolve(appGroupEntitled: true) { false } == .misconfigured)
   }
 }
+
+/// AUR-56 (Osniel, Nov 2): UI-test and sample-data runs never write the real widget or snapshot.
+struct WidgetSnapshotIsolationTests {
+  @Test(arguments: [
+    ["-PulseResetFirstRun"], ["-PulseOnboardingStub", "succeed"], ["-PulseTodayFixture"],
+    ["-PulseUITestLibrary"], ["-PulseInMemoryStore"], ["-PulseSeedSavedFixture"], ["/path/Pulse", "-PulseAnythingNew"],
+  ])
+  func anyPulseLaunchSwitchIsolates(arguments: [String]) {
+    #expect(WidgetSnapshotIsolation.isIsolated(arguments: arguments, environment: [:]))
+  }
+
+  @Test func xcTestHostedAndPreviewRunsAreIsolated() {
+    #expect(WidgetSnapshotIsolation.isIsolated(arguments: [], environment: ["XCTestConfigurationFilePath": "/x.xctestconfiguration"]))
+    #expect(WidgetSnapshotIsolation.isIsolated(arguments: [], environment: ["XCODE_RUNNING_FOR_PREVIEWS": "1"]))
+  }
+
+  @Test func aNormalLaunchIsNotIsolated() {
+    #expect(!WidgetSnapshotIsolation.isIsolated(arguments: ["/Applications/Pulse.app/Contents/MacOS/Pulse"], environment: ["HOME": "/Users/x"]))
+    #expect(!WidgetSnapshotIsolation.isIsolated(arguments: ["Pulse", "-NSDocumentRevisionsDebugMode", "YES"], environment: [:]))
+    #expect(!WidgetSnapshotIsolation.isIsolated(arguments: ["Pulse"], environment: ["XCODE_RUNNING_FOR_PREVIEWS": "0"]))
+  }
+
+  @Test(arguments: ["/tmp/foo-Pulse/bar", "/Users/me/-Pulse/Pulse", "foo-PulseResetFirstRun"])
+  func aMidStringPulseArgumentIsNotIsolated(argument: String) {
+    #expect(!WidgetSnapshotIsolation.isIsolated(arguments: [argument], environment: [:]))
+  }
+
+  @Test func anIsolatedEntitledLaunchNeverProbesTheContainer() {
+    var probed = false
+    #expect(WidgetBridgeGate.resolve(appGroupEntitled: true, isolated: true) { probed = true; return true } == .isolated)
+    #expect(!probed)
+    #expect(WidgetBridgeGate.resolve(appGroupEntitled: false, isolated: true, containerReachable: true) == .off)
+    #expect(WidgetBridgeGate.resolve(appGroupEntitled: true, isolated: false, containerReachable: true) == .bridge)
+  }
+}

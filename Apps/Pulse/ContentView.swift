@@ -1,4 +1,5 @@
 import AppShell
+import PulseDeepLink
 import RefreshCoordinator
 import SwiftData
 import SwiftUI
@@ -9,6 +10,9 @@ import SyncStore
 /// feed screens and (macOS) the timer while this window is open.
 struct ContentView: View {
   let refresh: RefreshEnvironment
+  let library: LibraryMutations
+  /// A widget deep link (AUR-56) from `RootView`; this window opens it and clears it.
+  @Binding var pendingLink: ArticleDeepLink?
   /// Per window, so each Mac window / iPad scene keeps its own place.
   @State private var navigation = ShellNavigation(platform: .current)
   /// Unsorted: `ShellSidebar` owns the folder order.
@@ -27,6 +31,14 @@ struct ContentView: View {
     }
     .onChange(of: Set(shellFolders.map(\.id))) { _, ids in
       navigation.foldersDidChange(ids: ids)
+    }
+    .onChange(of: pendingLink, initial: true) { _, link in
+      guard let link else { return }
+      navigation.openArticle(link)
+      pendingLink = nil
+    }
+    .sheet(item: Binding(get: { navigation.openedArticle }, set: { if $0 == nil { navigation.dismissArticle() } })) { link in
+      WidgetArticleView(link: link, library: library, onDone: navigation.dismissArticle)
     }
     #if os(macOS)
     .task(id: interval) {

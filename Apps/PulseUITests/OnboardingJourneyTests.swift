@@ -39,6 +39,9 @@ final class OnboardingJourneyTests: XCTestCase {
   private func launch(resetFirstRun: Bool = true, stub: Stub? = nil) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
+    // AUR-56: isolate every UI-test launch from the real app-group widget snapshot, including
+    // relaunches with `resetFirstRun: false` (which omit `-PulseResetFirstRun`).
+    app.launchArguments += ["-PulseUITest"]
     if resetFirstRun { app.launchArguments += ["-PulseResetFirstRun"] }
     if let stub { app.launchArguments += ["-PulseOnboardingStub", stub.rawValue] }
     app.launch()

@@ -13,14 +13,22 @@ public enum WidgetBridgeGate: Equatable, Sendable {
   /// Entitled but the container can't be reached: a provisioning bug. The app asserts in debug
   /// builds and runs without widgets.
   case misconfigured
+  /// A UI-test, test-hosted, preview or sample-data run (``WidgetSnapshotIsolation``, AUR-56): no
+  /// bridge, and the container is never asked for, so the real widget and snapshot stay untouched.
+  case isolated
 
-  public static func resolve(appGroupEntitled: Bool, containerReachable: Bool) -> WidgetBridgeGate {
-    resolve(appGroupEntitled: appGroupEntitled) { containerReachable }
+  public static func resolve(
+    appGroupEntitled: Bool, isolated: Bool = false, containerReachable: Bool
+  ) -> WidgetBridgeGate {
+    resolve(appGroupEntitled: appGroupEntitled, isolated: isolated) { containerReachable }
   }
 
-  /// As above, asking for the container only when entitled.
-  public static func resolve(appGroupEntitled: Bool, containerReachable: () -> Bool) -> WidgetBridgeGate {
+  /// As above, asking for the container only when entitled and not isolated.
+  public static func resolve(
+    appGroupEntitled: Bool, isolated: Bool = false, containerReachable: () -> Bool
+  ) -> WidgetBridgeGate {
     guard appGroupEntitled else { return .off }
+    guard !isolated else { return .isolated }
     return containerReachable() ? .bridge : .misconfigured
   }
 }

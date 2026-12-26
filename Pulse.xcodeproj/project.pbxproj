@@ -31,7 +31,34 @@
 		A47F0000000000000000B001 /* ShellScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F001 /* ShellScreen.swift */; };
 		A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47F0000000000000000F002 /* AppShellSmokeTests.swift */; };
 		A47F0000000000000000B003 /* AppShell in Frameworks */ = {isa = PBXBuildFile; productRef = A47F0000000000000000D003 /* AppShell */; };
+		A56F0000000000000000B001 /* WidgetArticleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F001 /* WidgetArticleView.swift */; };
+		A56F0000000000000000B008 /* WidgetArticleLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F017 /* WidgetArticleLoader.swift */; };
+		A56F0000000000000000B002 /* WidgetIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F002 /* WidgetIsolation.swift */; };
+		A56F0000000000000000B003 /* WidgetDeepLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */; };
+		A56F0000000000000000B004 /* WidgetBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D004 /* WidgetBridge */; };
+		A56F0000000000000000B005 /* PulseDeepLink in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D005 /* PulseDeepLink */; };
+		A56F0000000000000000B006 /* ReaderPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D006 /* ReaderPresentation */; };
+		A56F0000000000000000B007 /* PulseWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F010 /* PulseWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A56F0000000000000000B010 /* PulseWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F011 /* PulseWidgetsBundle.swift */; };
+		A56F0000000000000000B011 /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F012 /* TodayWidget.swift */; };
+		A56F0000000000000000B012 /* TodayWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56F0000000000000000F013 /* TodayWidgetView.swift */; };
+		A56F0000000000000000B013 /* WidgetBridge in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D013 /* WidgetBridge */; };
+		A56F0000000000000000B014 /* TodayWidgetContent in Frameworks */ = {isa = PBXBuildFile; productRef = A56F0000000000000000D014 /* TodayWidgetContent */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A56F0000000000000000E030 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A56F0000000000000000B007 /* PulseWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		13FEF2D2118D74C3572DF349 /* Pulse.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Pulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -49,6 +76,19 @@
 		A70F0000000000000000F006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A47F0000000000000000F001 /* ShellScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScreen.swift; sourceTree = "<group>"; };
 		A47F0000000000000000F002 /* AppShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellSmokeTests.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F001 /* WidgetArticleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArticleView.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F017 /* WidgetArticleLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArticleLoader.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F002 /* WidgetIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIsolation.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDeepLinkTests.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F004 /* Pulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Pulse.entitlements; sourceTree = "<group>"; };
+		A56F0000000000000000F005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A56F0000000000000000F010 /* PulseWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PulseWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A56F0000000000000000F011 /* PulseWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseWidgetsBundle.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F012 /* TodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidget.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F013 /* TodayWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidgetView.swift; sourceTree = "<group>"; };
+		A56F0000000000000000F014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A56F0000000000000000F015 /* PulseWidgets-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-iOS.entitlements"; sourceTree = "<group>"; };
+		A56F0000000000000000F016 /* PulseWidgets-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "PulseWidgets-macOS.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +108,9 @@
 				A70F0000000000000000B005 /* StarterCatalog in Frameworks */,
 				A1F0072000000000000000B1 /* LibraryLoading in Frameworks */,
 				A47F0000000000000000B003 /* AppShell in Frameworks */,
+				A56F0000000000000000B004 /* WidgetBridge in Frameworks */,
+				A56F0000000000000000B005 /* PulseDeepLink in Frameworks */,
+				A56F0000000000000000B006 /* ReaderPresentation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,6 +118,15 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A56F0000000000000000E042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A56F0000000000000000B013 /* WidgetBridge in Frameworks */,
+				A56F0000000000000000B014 /* TodayWidgetContent in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -86,6 +138,7 @@
 			children = (
 				13FEF2D2118D74C3572DF349 /* Pulse.app */,
 				A70F0000000000000000F010 /* PulseUITests.xctest */,
+				A56F0000000000000000F010 /* PulseWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -102,6 +155,9 @@
 				A70F0000000000000000F001 /* FirstRunComposition.swift */,
 				A70F0000000000000000F002 /* RootView.swift */,
 				A47F0000000000000000F001 /* ShellScreen.swift */,
+				A56F0000000000000000F017 /* WidgetArticleLoader.swift */,
+				A56F0000000000000000F001 /* WidgetArticleView.swift */,
+				A56F0000000000000000F002 /* WidgetIsolation.swift */,
 				A70F0000000000000000F006 /* Localizable.xcstrings */,
 			);
 			path = Pulse;
@@ -129,6 +185,8 @@
 			children = (
 				5EFDEA3788DC276A63AFD352 /* Pulse */,
 				A70F0000000000000000C010 /* PulseUITests */,
+				A56F0000000000000000C020 /* PulseWidgets */,
+				A56F0000000000000000C021 /* PulseSupport */,
 			);
 			path = Apps;
 			sourceTree = "<group>";
@@ -138,8 +196,31 @@
 			children = (
 				A70F0000000000000000F011 /* OnboardingJourneyTests.swift */,
 				A47F0000000000000000F002 /* AppShellSmokeTests.swift */,
+				A56F0000000000000000F003 /* WidgetDeepLinkTests.swift */,
 			);
 			path = PulseUITests;
+			sourceTree = "<group>";
+		};
+		A56F0000000000000000C020 /* PulseWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				A56F0000000000000000F011 /* PulseWidgetsBundle.swift */,
+				A56F0000000000000000F012 /* TodayWidget.swift */,
+				A56F0000000000000000F013 /* TodayWidgetView.swift */,
+				A56F0000000000000000F014 /* Info.plist */,
+				A56F0000000000000000F015 /* PulseWidgets-iOS.entitlements */,
+				A56F0000000000000000F016 /* PulseWidgets-macOS.entitlements */,
+			);
+			path = PulseWidgets;
+			sourceTree = "<group>";
+		};
+		A56F0000000000000000C021 /* PulseSupport */ = {
+			isa = PBXGroup;
+			children = (
+				A56F0000000000000000F005 /* Info.plist */,
+				A56F0000000000000000F004 /* Pulse.entitlements */,
+			);
+			path = PulseSupport;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -152,10 +233,12 @@
 				D70CFAE236269B6E146109F4 /* Sources */,
 				1C9078D005D61D91A0E0C7F8 /* Frameworks */,
 				A70F0000000000000000E020 /* Resources */,
+				A56F0000000000000000E030 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A56F0000000000000000E032 /* PBXTargetDependency */,
 			);
 			name = Pulse;
 			packageProductDependencies = (
@@ -171,6 +254,9 @@
 				A70F0000000000000000D005 /* StarterCatalog */,
 				A1F0072000000000000000D1 /* LibraryLoading */,
 				A47F0000000000000000D003 /* AppShell */,
+				A56F0000000000000000D004 /* WidgetBridge */,
+				A56F0000000000000000D005 /* PulseDeepLink */,
+				A56F0000000000000000D006 /* ReaderPresentation */,
 			);
 			productName = Pulse;
 			productReference = 13FEF2D2118D74C3572DF349 /* Pulse.app */;
@@ -193,6 +279,26 @@
 			productReference = A70F0000000000000000F010 /* PulseUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A56F0000000000000000E040 /* PulseWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A56F0000000000000000E045 /* Build configuration list for PBXNativeTarget "PulseWidgets" */;
+			buildPhases = (
+				A56F0000000000000000E041 /* Sources */,
+				A56F0000000000000000E042 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PulseWidgets;
+			packageProductDependencies = (
+				A56F0000000000000000D013 /* WidgetBridge */,
+				A56F0000000000000000D014 /* TodayWidgetContent */,
+			);
+			productName = PulseWidgets;
+			productReference = A56F0000000000000000F010 /* PulseWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXContainerItemProxy section */
@@ -203,6 +309,13 @@
 			remoteGlobalIDString = CF79B1BAD3D70F54153FE0B3;
 			remoteInfo = Pulse;
 		};
+		A56F0000000000000000E031 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 84FEC84833EC6BF77563A3F6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A56F0000000000000000E040;
+			remoteInfo = PulseWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
@@ -210,6 +323,11 @@
 			isa = PBXTargetDependency;
 			target = CF79B1BAD3D70F54153FE0B3 /* Pulse */;
 			targetProxy = A70F0000000000000000E013 /* PBXContainerItemProxy */;
+		};
+		A56F0000000000000000E032 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A56F0000000000000000E040 /* PulseWidgets */;
+			targetProxy = A56F0000000000000000E031 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -244,6 +362,7 @@
 			targets = (
 				CF79B1BAD3D70F54153FE0B3 /* Pulse */,
 				A70F0000000000000000E010 /* PulseUITests */,
+				A56F0000000000000000E040 /* PulseWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -273,6 +392,9 @@
 				A70F0000000000000000B001 /* FirstRunComposition.swift in Sources */,
 				A70F0000000000000000B002 /* RootView.swift in Sources */,
 				A47F0000000000000000B001 /* ShellScreen.swift in Sources */,
+				A56F0000000000000000B008 /* WidgetArticleLoader.swift in Sources */,
+				A56F0000000000000000B001 /* WidgetArticleView.swift in Sources */,
+				A56F0000000000000000B002 /* WidgetIsolation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,6 +404,17 @@
 			files = (
 				A70F0000000000000000B011 /* OnboardingJourneyTests.swift in Sources */,
 				A47F0000000000000000B002 /* AppShellSmokeTests.swift in Sources */,
+				A56F0000000000000000B003 /* WidgetDeepLinkTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A56F0000000000000000E041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A56F0000000000000000B010 /* PulseWidgetsBundle.swift in Sources */,
+				A56F0000000000000000B011 /* TodayWidget.swift in Sources */,
+				A56F0000000000000000B012 /* TodayWidgetView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -349,6 +482,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Apps/PulseSupport/Pulse.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -372,6 +506,7 @@
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PULSE_APP_GROUP";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -381,6 +516,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Apps/PulseSupport/Pulse.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -404,6 +540,7 @@
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PULSE_APP_GROUP";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -519,6 +656,76 @@
 			};
 			name = Release;
 		};
+		A56F0000000000000000E046 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Apps/PulseWidgets/PulseWidgets-iOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/PulseWidgets/PulseWidgets-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/PulseWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Pulse;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = studios.aureum.pulse.widgets;
+				PRODUCT_NAME = PulseWidgets;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A56F0000000000000000E047 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Apps/PulseWidgets/PulseWidgets-iOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/PulseWidgets/PulseWidgets-macOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/PulseWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Pulse;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = studios.aureum.pulse.widgets;
+				PRODUCT_NAME = PulseWidgets;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -545,6 +752,15 @@
 			buildConfigurations = (
 				A70F0000000000000000E016 /* Debug */,
 				A70F0000000000000000E017 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A56F0000000000000000E045 /* Build configuration list for PBXNativeTarget "PulseWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A56F0000000000000000E046 /* Debug */,
+				A56F0000000000000000E047 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -606,6 +822,26 @@
 		A70F0000000000000000D005 /* StarterCatalog */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = StarterCatalog;
+		};
+		A56F0000000000000000D004 /* WidgetBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WidgetBridge;
+		};
+		A56F0000000000000000D005 /* PulseDeepLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PulseDeepLink;
+		};
+		A56F0000000000000000D006 /* ReaderPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ReaderPresentation;
+		};
+		A56F0000000000000000D013 /* WidgetBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WidgetBridge;
+		};
+		A56F0000000000000000D014 /* TodayWidgetContent */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TodayWidgetContent;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

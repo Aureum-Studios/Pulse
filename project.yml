@@ -30,7 +30,16 @@ targets:
         # XcodeGen otherwise hard-codes 1.0 / 1 here, overriding the build settings below.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Today widget deep links (AUR-56): studios.aureum.pulse://article?item=…&feed=…
+        # (PulseDeepLink.ArticleDeepLink).
+        CFBundleURLTypes:
+          - CFBundleURLName: studios.aureum.pulse
+            CFBundleURLSchemes:
+              - studios.aureum.pulse
     dependencies:
+      # Widgets (AUR-56), embedded in PlugIns on iOS and Contents/PlugIns on macOS.
+      - target: PulseWidgets
+        embed: true
       - package: PulsePackage
         product: FeedFetching
       - package: PulsePackage
@@ -55,9 +64,17 @@ targets:
         product: LibraryLoading
       - package: PulsePackage
         product: AppShell
+      - package: PulsePackage
+        product: WidgetBridge
+      - package: PulsePackage
+        product: PulseDeepLink
+      - package: PulsePackage
+        product: ReaderPresentation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse
+        # App group group.studios.aureum.pulse (AUR-55/56), the same ID on iOS and macOS.
+        CODE_SIGN_ENTITLEMENTS: Apps/PulseSupport/Pulse.entitlements
         PRODUCT_NAME: Pulse
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pulse
@@ -69,10 +86,11 @@ targets:
         # CloudKit: add `SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PULSE_CLOUDKIT"` only
         # together with the iCloud/CloudKit entitlement (CKContainer traps without it). Until then
         # the app runs local-only (AUR-69, Apps/Pulse/SyncComposition.swift).
-        # Widgets: add `PULSE_APP_GROUP` to the same setting only together with the app-group
-        # entitlement (group.studios.aureum.pulse, the same ID on iOS and macOS; both profiles must
-        # carry it). Until then no Today widget snapshot is written on any platform (AUR-55,
-        # Apps/Pulse/RefreshEnvironment.swift).
+        # Widgets (AUR-56): `PULSE_APP_GROUP` is on, together with the app-group entitlement
+        # (group.studios.aureum.pulse, the same ID on iOS and macOS; the app's and the widget
+        # extension's profiles must both carry it). Remove the flag and the entitlement together.
+        # Test and sample-data launches never write the snapshot (Apps/Pulse/WidgetIsolation.swift).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PULSE_APP_GROUP"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         LD_RUNPATH_SEARCH_PATHS:
@@ -81,6 +99,48 @@ targets:
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
+  # Widget extension (AUR-56): the Today widget today; AUR-57/58/73 add widgets to
+  # Apps/PulseWidgets/PulseWidgetsBundle.swift. Reads only the app-group snapshot and thumbnails.
+  PulseWidgets:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Apps/PulseWidgets
+    info:
+      path: Apps/PulseWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Pulse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - package: PulsePackage
+        product: WidgetBridge
+      - package: PulsePackage
+        product: TodayWidgetContent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studios.aureum.pulse.widgets
+        PRODUCT_NAME: PulseWidgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # macOS widget extensions must be sandboxed; iOS has no such entitlement.
+        CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Apps/PulseWidgets/PulseWidgets-iOS.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Apps/PulseWidgets/PulseWidgets-macOS.entitlements
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
   # First-run journey (AUR-70). iOS only; launch arguments are honoured by Debug builds.
   PulseUITests:
     type: bundle.ui-testing

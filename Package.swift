@@ -58,6 +58,14 @@ let package = Package(
             name: "WidgetBridge",
             targets: ["WidgetBridge"]
         ),
+        .library(
+            name: "PulseDeepLink",
+            targets: ["PulseDeepLink"]
+        ),
+        .library(
+            name: "TodayWidgetContent",
+            targets: ["TodayWidgetContent"]
+        ),
         // Apple platforms only (SwiftData).
         .library(
             name: "SyncStoreToday",
@@ -206,6 +214,31 @@ let package = Package(
             dependencies: ["WidgetBridge", "TodayComposer"],
             path: "Tests/WidgetBridgeTests"
         ),
+        // Pulse deep links (AUR-56): `studios.aureum.pulse://article?item=…`, built by the widget and
+        // parsed by the app. Foundation only, so it builds and tests on Linux.
+        .target(
+            name: "PulseDeepLink",
+            dependencies: [],
+            path: "Sources/PulseDeepLink"
+        ),
+        .testTarget(
+            name: "PulseDeepLinkTests",
+            dependencies: ["PulseDeepLink"],
+            path: "Tests/PulseDeepLinkTests"
+        ),
+        // What each Today widget size shows (AUR-56): snapshot → entry rows with local thumbnails
+        // and deep links. Plain logic, so it builds and tests on Linux; the widget extension only
+        // renders it.
+        .target(
+            name: "TodayWidgetContent",
+            dependencies: ["WidgetBridge", "PulseDeepLink"],
+            path: "Sources/TodayWidgetContent"
+        ),
+        .testTarget(
+            name: "TodayWidgetContentTests",
+            dependencies: ["TodayWidgetContent", "WidgetBridge", "PulseDeepLink", "AppShell"],
+            path: "Tests/TodayWidgetContentTests"
+        ),
         // Today's inputs read from SyncStore (AUR-55): SwiftData rows → TodayComposer values, for
         // the widget bridge (and the Today screen). Apple platforms only (SwiftData).
         .target(
@@ -271,12 +304,12 @@ let package = Package(
         // behind `#if canImport(SwiftUI)`, so it tests on Linux.
         .target(
             name: "AppShell",
-            dependencies: [],
+            dependencies: ["PulseDeepLink"],
             path: "Sources/AppShell"
         ),
         .testTarget(
             name: "AppShellTests",
-            dependencies: ["AppShell"],
+            dependencies: ["AppShell", "PulseDeepLink"],
             path: "Tests/AppShellTests"
         ),
         .testTarget(

@@ -274,4 +274,24 @@ struct LibraryChangeWidgetTests {
     guard case .misconfigured = FeedRefreshPipeline.appWidgetHandOff(container: container, appGroupEntitled: true, appGroupStore: { nil })
     else { Issue.record("expected .misconfigured"); return }
   }
+
+  /// AUR-56 (Osniel, Nov 2): a UI-test / sample-data launch never writes the real snapshot or
+  /// reloads the real widget: the hand-off is `.isolated` and the app group is never asked for,
+  /// even in an entitled build.
+  @Test func anIsolatedLaunchNeverTouchesTheAppGroup() throws {
+    let container = try makeContainer()
+    for entitled in [true, false] {
+      var probed = false
+      let handOff = FeedRefreshPipeline.appWidgetHandOff(container: container, appGroupEntitled: entitled, isolated: true) {
+        probed = true
+        return InMemoryWidgetSnapshotStore()
+      }
+      switch handOff {
+      case .isolated: #expect(entitled)
+      case .off: #expect(!entitled)
+      default: Issue.record("expected .isolated or .off, got \(handOff)")
+      }
+      #expect(!probed)
+    }
+  }
 }
