@@ -23,7 +23,7 @@ final class RefreshEnvironment {
   /// Last successful feed refresh, shown in Settings (AUR-41). Persisted in UserDefaults.
   let lastRefreshStore: any LastRefreshStoring
   /// Told after read / hide / mark-all-read saves and applied sync rounds (AUR-55): the Today
-  /// widget bridge, or nobody when the bridge is off. `AppSession` connects it to the store's
+  /// widget bridge (when on) and the Today screen (AUR-48). `AppSession` connects it to the store's
   /// `LibraryChangeRelay`.
   let libraryChanges: any LibraryChangeObserving
   private var launchRefresh: Task<Void, Never>? = nil
@@ -36,7 +36,8 @@ final class RefreshEnvironment {
   /// `container` is the app's single store, opened by `SyncComposition` (`StoreOpener`), so
   /// refresh writes land in the store that sync reads. `backgroundRefresh` is the launch-scoped
   /// BGTask target (iOS; macOS uses `NSBackgroundActivityScheduler` and ignores it).
-  init(container: ModelContainer, backgroundRefresh: BackgroundRefreshForwarder) {
+  /// `todayChanges` hears every refresh write and library change too, next to the widget bridge.
+  init(container: ModelContainer, backgroundRefresh: BackgroundRefreshForwarder, todayChanges: TodayLibraryChanges) {
     self.container = container
     // Explicit app-level choice: last-refresh time lives in the standard defaults (AUR-41).
     let lastRefreshStore = UserDefaultsLastRefreshStore(defaults: .standard)
@@ -48,8 +49,8 @@ final class RefreshEnvironment {
     // built with `PULSE_APP_GROUP` (set together with the app-group entitlement); otherwise
     // `NoWidgetBridge` on every platform.
     let widgets = Self.widgetHandOff(container: container)
-    postRefresh.widgets = widgets.refresh
-    libraryChanges = widgets.libraryChanges
+    postRefresh.widgets = todayChanges.refreshWrites(alongside: widgets.refresh)
+    libraryChanges = todayChanges.libraryChanges(alongside: widgets.libraryChanges)
     let coordinator = FeedRefreshPipeline.makeCoordinator(
       container: container, postRefresh: postRefresh)
     self.coordinator = coordinator

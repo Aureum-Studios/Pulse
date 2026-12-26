@@ -7,6 +7,7 @@ import StarterCatalog
 import SwiftData
 import SyncAvailability
 import SyncStore
+import TodayPresentation
 
 /// First-run onboarding wiring (AUR-70). Wiring only: the policy lives in `FirstRunPresentation`
 /// (when to show / dismiss), `OnboardingGate` (AUR-43: skip when the library already has feeds
@@ -29,7 +30,9 @@ final class FirstRunComposition {
   /// Holds the first-run refresh task started on dismissal (AUR-74); empty until then.
   private let newFeedsRefresh: TaskSlot
 
-  init(sync: SyncComposition, refresh: RefreshCoordinator) {
+  /// - Parameter todayActivity: marked running for the first-run refresh, so Today shows its
+  ///   loading state (with the refresh hint) until the new feeds' stories land (AUR-48).
+  init(sync: SyncComposition, refresh: RefreshCoordinator, todayActivity: TodayRefreshActivity) {
     let store = UserDefaultsFirstRunCompletionStore(defaults: .standard)
     let library = Self.library(sync: sync, refresh: refresh)
     #if DEBUG
@@ -41,7 +44,7 @@ final class FirstRunComposition {
     let slot = TaskSlot()
     newFeedsRefresh = slot
     presentation = FirstRunPresentation(
-      store: store, onFinished: { slot.task = Task { await library.onboardingDidFinish() } })
+      store: store, onFinished: { slot.task = todayActivity.track { await library.onboardingDidFinish() } })
     router = OnboardingRouter(model: presentation.model, actions: actions)
 
     let presentation = presentation
@@ -53,6 +56,21 @@ final class FirstRunComposition {
         await OnboardingGate.decide(rounds: controller, presence: presence) == .showOnboarding
       }
     }
+  }
+
+  /// The onboarding ways in over a fresh library writer, and `finish`, which refreshes the feeds
+  /// they added (like first run's dismissal). Today's Add Feeds hosts them (AUR-48) until the in-app
+  /// Add Feed flow (AUR-51). Debug builds honor `-PulseOnboardingStub` here too.
+  static func addFeedsActions(
+    sync: SyncComposition, refresh: RefreshCoordinator, arguments: [String]
+  ) -> (OnboardingActions, finish: @MainActor () async -> Void) {
+    let library = library(sync: sync, refresh: refresh)
+    #if DEBUG
+      let actions = stubActions(arguments: arguments) ?? libraryActions(library)
+    #else
+      let actions = libraryActions(library)
+    #endif
+    return (actions, { await library.onboardingDidFinish() })
   }
 
   private static func library(sync: SyncComposition, refresh: RefreshCoordinator) -> FirstRunLibrary {

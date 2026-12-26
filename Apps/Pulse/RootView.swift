@@ -11,13 +11,14 @@ struct RootView: View {
   /// A widget deep link (AUR-56) waiting for the shell: one that arrives during first run opens
   /// once onboarding is dismissed, with no relaunch.
   @State private var pendingLink: ArticleDeepLink?
+  let today: TodayEnvironment
 
   var body: some View {
     let presentation = firstRun.presentation
     Group {
       switch presentation.phase {
       case .dismissed:
-        ContentView(refresh: refresh, library: library, pendingLink: $pendingLink)
+        ContentView(refresh: refresh, library: library, pendingLink: $pendingLink, today: today)
       case .deciding:
         // First launch only, while the gate confirms a sync round (capped, see
         // FirstRunPresentation.decisionTimeout). The decision itself is started by
